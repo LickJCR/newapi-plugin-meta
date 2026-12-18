@@ -15,6 +15,10 @@ class Catalog(service):
    assert wanted in allids
    assert self.authenticated() and self.headers.get('Content-Length','0')=='0'
    mark('GET DETAIL')
+   with (DIR/'detail-names').open('a') as f:f.write(wanted+'\n')
+   if (DIR/'gap-real').exists():return self.error(404,'not_found')
+   if (DIR/'gap-403').exists():return self.error(403,'permission_denied')
+   if (DIR/'gap-429').exists():return self.error(429,'rate_limit_exceeded')
    if (DIR/'detail-ok').exists():return self.reply(200,dict(object='model',id=wanted))
    if (DIR/'detail-one').exists() and wanted=='sam-3.1':return self.reply(200,dict(object='model',id=wanted))
    if (DIR/'detail-429').exists():return self.error(429,'rate_limit_exceeded')
@@ -40,6 +44,11 @@ class Catalog(service):
   if (DIR/'busy').exists():return self.error(429,'rate_limit_exceeded')
   if (DIR/'full').exists():
    items.extend(dict(id=m,object='model') for m in ['muse-ember-1.0','muse-ember-1.1','muse-image-1.0','muse-spark-1.2','muse-spark-1.1','muse-wonder-1.0','sam-3.1','muse-realtime-voice-1.0','muse-voice-transcribe-1.0'])
+  for flag in ['gap-real','gap-403','gap-429','gap-sam','gap-extra','gap-video']:
+   if (DIR/flag).exists():
+    skip=model if flag=='gap-video' else 'sam-3.1'
+    items=[dict(id=m,object='model') for m in allids if m!=skip]
+    if flag=='gap-extra':items.append(dict(id='new-official-id',object='model'))
   if (DIR/'late').exists():
    late=DIR/'late'
    reads=int(late.read_text() or '0')
@@ -48,7 +57,7 @@ class Catalog(service):
   catalog=dict(object='list',data=items)
   if (DIR/'partial').exists():
    k=int((DIR/'partial').read_text() or '0')
-   catalog['data']=[items[k]]
+   catalog['data']=[items[k%len(items)]]
    (DIR/'partial').write_text(str(k+1))
   if (DIR/'denied').exists():return self.error(403,'forbidden')
   if (DIR/'bad').exists():return self.error(401,'invalid_api_key')

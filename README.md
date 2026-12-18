@@ -1,6 +1,6 @@
 # New API Plugin for Meta
 
-**New API Meta 接入插件 · v2.0.1**　｜　[下载单文件](plugin.js)　｜　[安装](docs/installation.md)　｜　[配置](docs/configuration.md)　｜　[调用](docs/usage.md)　｜　[计费](docs/billing.md)　｜　[升级和回退](docs/upgrade.md)
+**New API Meta 接入插件 · v2.0.2**　｜　[下载单文件](plugin.js)　｜　[安装](docs/installation.md)　｜　[配置](docs/configuration.md)　｜　[调用](docs/usage.md)　｜　[计费](docs/billing.md)　｜　[升级和回退](docs/upgrade.md)
 
 在原版 New API 上，用一条官方渠道和一把 Meta Key 提供文本、图像和视频。后台插件显示为 **Meta**。内部标识 `meta-muse-video` 延续原有绑定。唯一需要上传的文件是根目录的 `plugin.js`。运行不需要额外进程、容器、源码补丁或 npm 依赖。验证基线是 [New API v1.0.0-rc.53](https://github.com/QuantumNous/new-api/releases/tag/v1.0.0-rc.53)。
 

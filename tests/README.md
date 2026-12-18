@@ -7,7 +7,7 @@
 准备独立、未修改的 [New API rc.53 源码](https://github.com/QuantumNous/new-api/tree/v1.0.0-rc.53) 及其要求的 Go 环境、Python 3。将 `NEW_API_SOURCE` 指向该检出目录。执行 `sh scripts/check.sh`。第一次构建可能拉取 Go 依赖。测试工具在临时目录构建，结束后清除，脚本前后确认原版工作树无修改。
 
 - [verify.go](verify.go) 是本项目的测试入口，引用原版运行时，仓库不包含宿主源码。
-- `fixture.json` 覆盖 125 个视频和任务钩子用例。`catalog_cases.py` 生成 125 个目录、目标校验、错误与凭据隔离用例，生成物为 `catalog-fixture.json`。
+- `fixture.json` 覆盖 125 个视频和任务钩子用例。`catalog_cases.py` 生成 133 个目录、目标校验、错误与凭据隔离用例，生成物为 `catalog-fixture.json`。
 - [离线结果](evidence/offline.txt) 对应发布脚本的 SHA-256。
 
 ## 2. 原版 Docker 端到端
@@ -20,9 +20,9 @@
 
 ## 3. 升级演练
 
-另取一份空白副本，用 `git show v2.0.0:plugin.js > previous.js` 准备上一版脚本。若另有原 1.4.0 交付物，可放置 `legacy-seed.js`，用于从旧版本建立历史停用渠道。两者都校验摘要。当前仓库不携带旧执行分支。前一个测试项目清理完毕后执行 `sh tests/run-isolated.sh upgrade`。
+另取一份空白副本，用 `git show v2.0.1:plugin.js > previous.js` 准备上一版脚本。若另有原 1.4.0 交付物，可放置 `legacy-seed.js`，用于从旧版本建立历史停用渠道。两者都校验摘要。当前仓库不携带旧执行分支。前一个测试项目清理完毕后执行 `sh tests/run-isolated.sh upgrade`。
 
-`upgrade.py` 在隔离宿主准备旧版渠道，测试来回激活。`endpoints.py` 测新建预览与已保存目录。`legacy.py` 在旧版生成合成任务，切换正式版后验证同用户下载、跨用户拒绝与续写。见[回执](evidence/upgrade.txt)。本次两个实验并行时，第二份副本使用独立的测试项目名和子网，正式脚本完全相同。离线和主场景无需旧插件。
+`upgrade.py` 在隔离宿主准备旧版渠道，测试来回激活。`endpoints.py` 测新建预览与已保存目录。`legacy.py` 在旧版生成合成任务，切换正式版后验证同用户下载、跨用户拒绝与续写。见[回执](evidence/upgrade.txt)。本次按主场景、升级、计费顺序在独立空白副本运行，每轮结束后释放前一组容器、网络和卷。离线和主场景无需旧插件。
 
 ## 4. 按官方价验证模拟账本
 

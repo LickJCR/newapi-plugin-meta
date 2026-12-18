@@ -30,7 +30,7 @@ const STANDARD = [
   ["/v1/images/edits",IMAGE_MODELS]
 ];
 export const meta = {
-  apiVersion: 1, key: "meta-muse-video", version: "2.0.1",
+  apiVersion: 1, key: "meta-muse-video", version: "2.0.2",
   name: "Meta", author: {name: "Muse integration"},
   description: {en:"Official Meta API. Select priced models. Voice models are catalog only.",zh:"Meta 官方。仅选择已定价的兼容模型，两个语音型号仅展示。"},
   website: "https://dev.meta.ai/docs/models",
@@ -163,7 +163,8 @@ function checkOK(expected) {
 function lastCheck() {
   return {next:{method:"GET",path:LIST,delayMs:3000},state:{testCatalog:true,lastCheck:true}};
 }
-// Only after three empty pages. Each entry is a GET target, never a grant.
+// Check gaps on the same key after a partial or empty set of list reads.
+// Each entry is a GET target, never a grant.
 // Interleave list reads so a recovered directory can also return unknown IDs.
 // Finish on the list: rc.53 cannot return a successful body on the last 404.
 const RECOVERY=[
@@ -184,7 +185,8 @@ function recoverCatalog(state,newIDs) {
   const ids=(state.ids||[]).slice();
   for(const name of newIDs) if(!ids.includes(name)) ids.push(name);
   let step=(state.recovery||0);
-  while(step<RECOVERY.length && RECOVERY[step]!==LIST && ids.includes(RECOVERY[step])) step++;
+  // Start with a missing ID, skipping list checkpoints before the first probe.
+  while(step<RECOVERY.length && (RECOVERY[step]===LIST ? !state.recovery : ids.includes(RECOVERY[step]))) step++;
   if(step>=RECOVERY.length || TARGETS.every(m=>ids.includes(m)) ||
      ids.length>128 || JSON.stringify(ids).length>6000) return catalogResult(ids);
   const until=state.until||Date.now()+12000;
@@ -244,7 +246,7 @@ export function convertResponse(ctx,resp) {
   if(test && !state.lastCheck)
     return {next:{method:"GET",path:LIST+"/"+expected,delayMs:1200},state:{testCatalog:true,checkDetail:true}};
   // Meta can return different subsets to the same key seconds apart. Use
-  // request-local state only. Two matching nonempty reads finish early.
+  // request-local state only. Repeated subsets may still omit accessible IDs.
   // Authentication, malformed data and rate limits always fail closed.
   if(!test) {
     const prev=Array.isArray(state.ids)?state.ids:[];
@@ -256,12 +258,17 @@ export function convertResponse(ctx,resp) {
     }
     const count=state.reads||0;
     if(TARGETS.every(name=>has(seen,name))) return {body:{object:"list",data:data}};
-    if(!data.length && count===2) return recoverCatalog(state,[]);
-    if(!match && (count===0 || count===1) && data.length<=128) {
-      const ids=data.map(row=>row.id);
-      if(JSON.stringify(ids).length<=6000)
+    const ids=data.map(row=>row.id);
+    if(ids.length<=128 && JSON.stringify(ids).length<=6000) {
+      if(match || count>=2) {
+        // A future, unrelated catalog stays dynamic. Do not spend a series of
+        // detail requests if none of these model families appeared at all.
+        if(!ids.length || TARGETS.some(name=>has(seen,name)))
+          return recoverCatalog({ids:ids,until:state.until},[]);
+      } else {
         return {next:{method:"GET",path:LIST,delayMs:count===0?wait:1000},
           state:{reads:count+1,ids:ids}};
+      }
     }
   }
   if(data.length && !test) return {body:{object:"list",data:data}};

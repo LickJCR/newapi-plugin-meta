@@ -28,7 +28,7 @@ n=sql('SELECT count(*) FROM tasks')
 start=ROOT/'state-meta'
 def hits():return (start/'model_access').read_text().splitlines() if (start/'model_access').exists() else []
 for flag,fn,expected,calls in [
- ('full',catalog,12,1),('partial',catalog,3,3),('once',catalog,3,3),('once',checktest,True,2),('no-muse',catalog,2,2),('no-muse',checktest,False,3),('empty',checktest,False,3),('busy',catalog,None,1),('denied',catalog,None,1),('bad',catalog,None,1),('busy',checktest,False,1),('',checktest,True,1)]:
+ ('full',catalog,12,1),('partial',catalog,12,13),('once',catalog,12,13),('once',checktest,True,2),('no-muse',catalog,2,15),('no-muse',checktest,False,3),('empty',checktest,False,3),('busy',catalog,None,1),('denied',catalog,None,1),('bad',catalog,None,1),('busy',checktest,False,1),('',checktest,True,1)]:
  p=start/flag
  h=len(hits())
  if flag:p.touch()
@@ -38,9 +38,33 @@ for flag,fn,expected,calls in [
    assert diag not in r and (M in r)==(flag!='no-muse') and set(names)<=set(r)
    r=len(r)
   print(flag or 'normal',fn.__name__,r,'GET',len(hits())-h,flush=True)
-  assert r==expected and hits()[h:]==['GET DETAIL' if fn==checktest and i==1 else 'GET MODELS '+M for i in range(calls)], (expected,calls)
+  observed=hits()[h:]
+  assert r==expected and len(observed)==calls,(expected,calls)
+  if fn==catalog and flag in ('partial','once','no-muse'):
+   det=10 if flag=='no-muse' else 9
+   assert observed.count('GET DETAIL')==det and observed.count('GET MODELS '+M)==calls-det
+  else:assert observed==['GET DETAIL' if fn==checktest and i==1 else 'GET MODELS '+M for i in range(calls)]
  finally:
   if flag:p.unlink(missing_ok=True)
+# Twice-identical nonempty partial list. Never trust counts or insert static names.
+for flag,total,miss in [('gap-sam',12,'sam-3.1'),('gap-video',12,M),('gap-extra',13,'sam-3.1'),('gap-real',11,'sam-3.1'),('gap-403',0,'sam-3.1'),('gap-429',0,'sam-3.1')]:
+ p=start/flag
+ p.touch()
+ f=start/'detail-names'
+ before=len(f.read_text().splitlines())
+ h=len(hits())
+ try:
+  found=catalog()
+  observed=hits()[h:]
+  assert len(found or [])==total and (total>0 or found is None)
+  assert observed[:3]==['GET MODELS '+M,'GET MODELS '+M,'GET DETAIL']
+  assert f.read_text().splitlines()[before:]==[miss]
+  if total==11:assert miss not in found
+  elif total>0:assert miss in found and ('new-official-id' in found)==(total==13)
+  if flag=='gap-sam':
+   assert set(api('POST','channel/fetch_models',dict(type=61,task_plugin_key=K,base_url='https://api.meta.ai',key='fixture-ui-meta-13')))==set(found)
+  print('GAP',flag,total,'IDs, GETs',len(observed),'detail',miss,flush=True)
+ finally:p.unlink()
 # Empty pages must never manufacture models. Verify both rc.53 management routes,
 # in particular 404 followed by a list and a success followed by all 404s.
 empty=start/'empty'

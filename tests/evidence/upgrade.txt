@@ -1,14 +1,14 @@
 2026-12-18  UTC+8  rc.53  isolated simulator only
-plugin.js SHA-256 833753be3f5f2328bc6658f306816c7aef94548547d721c363265a70bae6d3a0
+plugin.js SHA-256 b9209aa2899ed1f46d0749af631d5249165c1aa8286a6d43c767cf86e1e046fd
 Selected results, synthetic inputs only, no production data
-PASS activation 2.0.0 3 channels, keys, abilities, pricing and saved Meta fetch
 PASS activation 2.0.1 3 channels, keys, abilities, pricing and saved Meta fetch
-PASS activation 2.0.0 3 channels, keys, abilities, pricing and saved Meta fetch
+PASS activation 2.0.2 3 channels, keys, abilities, pricing and saved Meta fetch
 PASS activation 2.0.1 3 channels, keys, abilities, pricing and saved Meta fetch
+PASS activation 2.0.2 3 channels, keys, abilities, pricing and saved Meta fetch
 PASS simulator check any without video True
 PASS simulator check muse-spark-1.3 without video True
 PASS simulator check muse-video-2.0 without video False
 PASS deployment rehearsal, zero tasks, zero paid calls
 PASS saved channel and original unsaved channel preview return 12 names, bad key and other origins rejected
 PASS historical task reads and download, another user denied
-PASS continuation of historical task under 2.0.1, 4 + (4 + 4) seconds
+PASS continuation of historical task under 2.0.2, 4 + (4 + 4) seconds

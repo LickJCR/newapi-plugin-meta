@@ -35,19 +35,6 @@ def result(ids):return dict(body=dict(object='list',data=rows(ids)))
 def again(num,ids,ms):return dict(next=dict(method='GET',path=modelpath,delayMs=ms),state=dict(reads=num,ids=ids))
 def error(code,s):return dict(error=dict(status=code,message=s))
 cat=dict(ctx,path=modelpath)
-want=[m,'sam-3.1']
-for n,(prev,seen,expected) in enumerate([
- ({},want,again(1,want,350)),({},[],again(1,[],450)),({'reads':1,'ids':[]},[],again(2,[],1000)),
- ({'reads':1,'ids':want},list(reversed(want)),result(list(reversed(want)))),
- ({'reads':1,'ids':want},['other'],again(2,['other']+want,1000)),
- ({'reads':2,'ids':want},['other'],result(['other']+want)),
- ({'reads':2,'ids':want},[],result(want)),
- ({'recovery':15,'ids':[]},[],error(502,'Meta 目录为空，单模型查询也未确认可见型号。请稍后重试，若持续为空请核对团队及权限。已保存渠道不受影响。')),
- ({'reads':2,'ids':[]},['not-video'],result(['not-video'])),
- ({'reads':2,'ids':[]},[m,' a ','a','b,c','re:foo','*','__proto__','constructor',probe,None],result([m,'a']))]):
- add('directory '+str(n),'convertResponse',dict(cat,state=prev),response(seen),expected)
-for status,msg in [(401,'上游拒绝读取模型目录，请检查已保存的密钥和权限。'),(403,'上游拒绝读取模型目录，请检查已保存的密钥和权限。'),(429,'上游限制了模型目录的请求频率，请稍后重试。')]:
- add('do not retry or fall back '+str(status),'convertResponse',dict(cat,state=dict(reads=1,ids=want)),dict(status=status,body='{}'),error(status,msg))
 # All state is request-local. Use a fixed future deadline for deterministic hook fixtures.
 deadline=4102444800000
 def rec(n,ids=[],until=deadline):
@@ -57,8 +44,29 @@ def step(name,n,ids=[],until=deadline):
 def detail(name):return dict(status=200,body=json.dumps(dict(object='model',id=name)))
 all12=[m,'muse-spark-1.3','muse-spark-1.2','muse-spark-1.1','muse-ember-1.0','muse-ember-1.1','muse-wonder-1.0','muse-image-1.0','muse-image-2.0','sam-3.1','muse-voice-transcribe-1.0','muse-realtime-voice-1.0']
 full=all12+['future-name']
+want=[m,'sam-3.1']
+for n,(prev,seen,expected) in enumerate([
+ ({},want,again(1,want,350)),({},[],again(1,[],450)),({'reads':1,'ids':[]},[],again(2,[],1000)),
+ ({'reads':1,'ids':want,'until':deadline},list(reversed(want)),step(all12[1],2,list(reversed(want)))),
+ ({'reads':1,'ids':want},['other'],again(2,['other']+want,1000)),
+ ({'reads':2,'ids':want,'until':deadline},['other'],step(all12[1],2,['other']+want)),
+ ({'reads':2,'ids':want,'until':deadline},[],step(all12[1],2,want)),
+ ({'recovery':15,'ids':[]},[],error(502,'Meta 目录为空，单模型查询也未确认可见型号。请稍后重试，若持续为空请核对团队及权限。已保存渠道不受影响。')),
+ ({'reads':2,'ids':[]},['not-video'],result(['not-video'])),
+ ({'reads':2,'ids':[],'until':deadline},[m,' a ','a','b,c','re:foo','*','__proto__','constructor',probe,None],step(all12[1],2,[m,'a']))]):
+ add('directory '+str(n),'convertResponse',dict(cat,state=prev),response(seen),expected)
+for status,msg in [(401,'上游拒绝读取模型目录，请检查已保存的密钥和权限。'),(403,'上游拒绝读取模型目录，请检查已保存的密钥和权限。'),(429,'上游限制了模型目录的请求频率，请稍后重试。')]:
+ add('do not retry or fall back '+str(status),'convertResponse',dict(cat,state=dict(reads=1,ids=want)),dict(status=status,body='{}'),error(status,msg))
 for name,previous,reply,expected in [
  ('fast path',{},response(full),result(full)),
+ ('missing last',dict(reads=1,ids=all12[:-1],until=deadline),response(all12[:-1]),step(all12[-1],14,all12[:-1])),
+ ('close last gap',rec(14,all12[:-1]),detail(all12[-1]),result(all12)),
+ ('late 404 keeps partial',rec(14,all12[:-1]),dict(status=404,body='{}'),step('',15,all12[:-1])),
+ ('final list empty keeps partial',rec(15,all12[:-1]),response([]),result(all12[:-1])),
+ ('mixed future',dict(reads=2,ids=['future-name'],until=deadline),response(all12[1:]),step(m,1,all12[1:]+['future-name'])),
+ ('full via union',dict(reads=1,ids=[m]),response(all12[1:]),result(all12[1:]+[m])),
+ ('two same unknown',dict(reads=1,ids=['future-name']),response(['future-name']),result(['future-name'])),
+ ('oversized partial',{},response([m]+['new-'+str(n) for n in range(128)]),result([m]+['new-'+str(n) for n in range(128)])),
  ('exact id',rec(1),detail(m),step(all12[1],2,[m])),
  ('skip 404',rec(1),dict(status=404,body='{}'),step(all12[1],2)),
  ('never accept a different ID',rec(1),detail('another'),error(502,'上游单模型查询没有返回指定模型 '+m+'。')),

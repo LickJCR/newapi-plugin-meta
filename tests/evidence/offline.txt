@@ -1,7 +1,7 @@
 New API v1.0.0-rc.53
 0143253591179419b6a1a374ee8e350018dd6c66
-833753be3f5f2328bc6658f306816c7aef94548547d721c363265a70bae6d3a0  plugin.js
-plugin meta-muse-video@2.0.1 is valid
+b9209aa2899ed1f46d0749af631d5249165c1aa8286a6d43c767cf86e1e046fd  plugin.js
+plugin meta-muse-video@2.0.2 is valid
 Host: create [POST] /v1/videos (model field "model")
 Host: retrieve [GET] /v1/videos/:task_id (model field "")
 Host: content [GET HEAD] /v1/videos/:task_id/content (model field "")
@@ -11,7 +11,5 @@ after: 18 plugins. POST /v1/videos muse-video-2.0 => 1 meta-muse-video
 sora-2 => sora
 rollback: 17 plugins. POST /v1/videos muse-video-2.0 => 0
 sora-2 => sora
-fixture
 plugin fixture passed: 125/125 cases
-catalog-fixture
-plugin fixture passed: 125/125 cases
+plugin fixture passed: 133/133 cases

@@ -1,11 +1,11 @@
 2026-12-18  UTC+8  rc.53  isolated simulator only
-plugin.js SHA-256 833753be3f5f2328bc6658f306816c7aef94548547d721c363265a70bae6d3a0
+plugin.js SHA-256 b9209aa2899ed1f46d0749af631d5249165c1aa8286a6d43c767cf86e1e046fd
 Selected results, synthetic inputs only, no production data
 full catalog 12 GET 1
-partial catalog 3 GET 3
-once catalog 3 GET 3
+partial catalog 12 GET 13
+once catalog 12 GET 13
 once checktest True GET 2
-no-muse catalog 2 GET 2
+no-muse catalog 2 GET 15
 no-muse checktest False GET 3
 empty checktest False GET 3
 busy catalog None GET 1
@@ -13,6 +13,12 @@ denied catalog None GET 1
 bad catalog None GET 1
 busy checktest False GET 1
 normal checktest True GET 1
+GAP gap-sam 12 IDs, GETs 3 detail sam-3.1
+GAP gap-video 12 IDs, GETs 3 detail muse-video-2.0
+GAP gap-extra 13 IDs, GETs 3 detail sam-3.1
+GAP gap-real 11 IDs, GETs 5 detail sam-3.1
+GAP gap-403 0 IDs, GETs 3 detail sam-3.1
+GAP gap-429 0 IDs, GETs 3 detail sam-3.1
 RECOVERY detail-ok 12 IDs, GETs 17
 RECOVERY late 13 IDs, GETs 6
 RECOVERY detail-one 1 IDs, GETs 18

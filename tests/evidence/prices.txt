@@ -1,5 +1,5 @@
 2026-12-18  UTC+8  rc.53  isolated simulator only
-plugin.js SHA-256 833753be3f5f2328bc6658f306816c7aef94548547d721c363265a70bae6d3a0
+plugin.js SHA-256 b9209aa2899ed1f46d0749af631d5249165c1aa8286a6d43c767cf86e1e046fd
 Selected results, synthetic inputs only, no production data
 PASS all ten price expressions accepted in original host. SAM one image only
 PASS muse-spark-1.3 cached 10000 / input 100000 200 expected 78250 observed 78250

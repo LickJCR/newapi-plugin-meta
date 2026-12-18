@@ -1,9 +1,9 @@
-"""Run on an empty isolated test stack with previous.js from v2.0.0 beside plugin.js."""
+"""Run on an empty isolated test stack with previous.js from v2.0.1 beside plugin.js."""
 from catalog_helpers import *
 import hashlib
 assert UI
 old=ROOT/'previous.js'
-assert hashlib.sha256(old.read_bytes()).hexdigest()=='1def5cc91d6a4d41f3438d3f651b14d77c30a0d73f6bad9ea0f39dc71830e939'
+assert hashlib.sha256(old.read_bytes()).hexdigest()=='833753be3f5f2328bc6658f306816c7aef94548547d721c363265a70bae6d3a0'
 login()
 assert not sql('SELECT id FROM channels')
 assert sql("SELECT count(*) FROM tasks")=='0'
@@ -19,7 +19,7 @@ if seed.exists():
  api('POST','plugin/task',dict(source=seed.read_text(),enabled=True))
  activate('1.4.0')
  channels.extend([('LegacyA','api.beatapi.io','beatapi_video'),('LegacyB','api.apimart.ai','mapped')])
-else:activate('2.0.0')
+else:activate('2.0.1')
 for side,origin,protocol in channels:
  official=side=='Meta'
  channel=dict(type=61,base_url='https://'+origin,key='fixture-ui-meta-13' if official else 'PENDING_'+side+'_KEY',name=side,models=M,group='default',status=1 if official else 2,auto_ban=1,setting=json.dumps({'task_plugin_key':K}),settings=json.dumps({'plugin_config':{'trusted_durations':False,**({'protocol':protocol} if seed.exists() else {})}}))
@@ -29,7 +29,7 @@ api('PUT','channel/',dict(id=1,test_model='muse-catalog-check'))
 def snapshot():
  return [sql("SELECT encode(sha256(convert_to(string_agg(to_jsonb(t)::text, '' ORDER BY to_jsonb(t)::text),'UTF8')),'hex') FROM "+table+' t') for table in ('channels','abilities')]+[api('GET','option/model_pricing?model='+m)['entries'][0]['configured'] for m in (M,'muse-catalog-check')]
 initial=snapshot()
-for v in ('2.0.0',V,'2.0.0',V):
+for v in ('2.0.1',V,'2.0.1',V):
  activate(v)
  assert initial==snapshot()
  assert sql('SELECT count(*) FROM channels WHERE status=2')==str(len(channels)-1)
