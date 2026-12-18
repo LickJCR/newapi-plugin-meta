@@ -30,7 +30,7 @@ const STANDARD = [
   ["/v1/images/edits",IMAGE_MODELS]
 ];
 export const meta = {
-  apiVersion: 1, key: "meta-muse-video", version: "2.0.0",
+  apiVersion: 1, key: "meta-muse-video", version: "2.0.1",
   name: "Meta", author: {name: "Muse integration"},
   description: {en:"Official Meta API. Select priced models. Voice models are catalog only.",zh:"Meta 官方。仅选择已定价的兼容模型，两个语音型号仅展示。"},
   website: "https://dev.meta.ai/docs/models",
@@ -163,6 +163,37 @@ function checkOK(expected) {
 function lastCheck() {
   return {next:{method:"GET",path:LIST,delayMs:3000},state:{testCatalog:true,lastCheck:true}};
 }
+// Only after three empty pages. Each entry is a GET target, never a grant.
+// Interleave list reads so a recovered directory can also return unknown IDs.
+// Finish on the list: rc.53 cannot return a successful body on the last 404.
+const RECOVERY=[
+  MODEL,TEXT_MODELS[0],LIST,
+  IMAGE_MODELS[0],TEXT_MODELS[3],TEXT_MODELS[5],"sam-3.1",LIST,
+  TEXT_MODELS[1],TEXT_MODELS[2],TEXT_MODELS[4],IMAGE_MODELS[1],
+  "muse-voice-transcribe-1.0","muse-realtime-voice-1.0",LIST
+];
+function validDetail(page,name) {
+  return object(page) && !page.error && page.success!==false && page.object==="model" &&
+    (page.code===undefined || page.code===0 || page.code===200) && page.id===name;
+}
+function catalogResult(ids) {
+  if(!ids.length) return catalogError("Meta 目录为空，单模型查询也未确认可见型号。请稍后重试，若持续为空请核对团队及权限。已保存渠道不受影响。");
+  return {body:{object:"list",data:ids.map(id=>({object:"model",id:id}))}};
+}
+function recoverCatalog(state,newIDs) {
+  const ids=(state.ids||[]).slice();
+  for(const name of newIDs) if(!ids.includes(name)) ids.push(name);
+  let step=(state.recovery||0);
+  while(step<RECOVERY.length && RECOVERY[step]!==LIST && ids.includes(RECOVERY[step])) step++;
+  if(step>=RECOVERY.length || TARGETS.every(m=>ids.includes(m)) ||
+     ids.length>128 || JSON.stringify(ids).length>6000) return catalogResult(ids);
+  const until=state.until||Date.now()+12000;
+  // One last live list read on a slow link; do not end a chain on a 404.
+  if(Date.now()>=until) step=RECOVERY.length-1;
+  const target=RECOVERY[step];
+  return {next:{method:"GET",path:target===LIST?LIST:LIST+"/"+target,delayMs:target===LIST?500:80},
+    state:{recovery:step+1,until:until,ids:ids}};
+}
 export function convertResponse(ctx,resp) {
   const test=ctx && ctx.path===TEST_PATH && ctx.state && ctx.state.testCatalog===true;
   check(ctx && (test || ctx.path===LIST) && resp,"Unexpected model list response");
@@ -171,15 +202,16 @@ export function convertResponse(ctx,resp) {
   const state=ctx.state||{}, expected=(ctx.config && ctx.config.catalog_target)||MODEL;
   check(!test || expected==="any" || TARGETS.includes(expected),"Unknown catalog check target");
   const detail=test && state.checkDetail===true;
+  const lookup=!test && state.recovery && RECOVERY[state.recovery-1];
   if(detail && resp.status===404) return lastCheck();
+  if(lookup && lookup!==LIST && resp.status===404) return recoverCatalog(state,[]);
   if(resp.status!==200 || typeof resp.body!=="string") return catalogError("暂时无法读取上游模型目录。");
   let page;
   try {page=JSON.parse(resp.body);} catch(e) {return catalogError("上游模型目录不是有效的 JSON。");}
-  if(detail) {
-    if(!object(page) || page.error || page.success===false || page.object!=="model" ||
-       (page.code!==undefined && page.code!==0 && page.code!==200) || page.id!==expected)
-      return catalogError("上游单模型查询没有返回指定模型 "+expected+"。");
-    return checkOK(expected);
+  if(detail || (lookup && lookup!==LIST)) {
+    const target=detail?expected:lookup;
+    if(!validDetail(page,target)) return catalogError("上游单模型查询没有返回指定模型 "+target+"。");
+    return detail?checkOK(target):recoverCatalog(state,[target]);
   }
   if(!(object(page) && page.success!==false && !page.error &&
     (page.code===undefined || page.code===0 || page.code===200) && Array.isArray(page.data)))
@@ -201,6 +233,7 @@ export function convertResponse(ctx,resp) {
     }
   }
   if(page.data.length && !data.length) return catalogError("上游目录没有可用的模型 ID，请核对上游目录。");
+  if(lookup===LIST) return recoverCatalog(state,data.map(row=>row.id));
   if(test && expected==="any") {
     if(data.length) return checkOK(data[0].id);
     if(state.lastCheck) return catalogError("上游未返回任何可见模型。");
@@ -216,19 +249,24 @@ export function convertResponse(ctx,resp) {
   if(!test) {
     const prev=Array.isArray(state.ids)?state.ids:[];
     const match=prev.length===data.length && data.length>0 && prev.every(name=>has(seen,name));
-    const wait=data.length?350:1200;
-    for(const name of prev) if(!has(seen,name)) data.push({object:"model",id:name});
+    const wait=data.length?350:450;
+    for(const name of prev) if(!has(seen,name)) {
+      data.push({object:"model",id:name});
+      seen[name]=true;
+    }
     const count=state.reads||0;
+    if(TARGETS.every(name=>has(seen,name))) return {body:{object:"list",data:data}};
+    if(!data.length && count===2) return recoverCatalog(state,[]);
     if(!match && (count===0 || count===1) && data.length<=128) {
       const ids=data.map(row=>row.id);
       if(JSON.stringify(ids).length<=6000)
-        return {next:{method:"GET",path:LIST,delayMs:count===0?wait:(wait===350?1100:3000)},
+        return {next:{method:"GET",path:LIST,delayMs:count===0?wait:1000},
           state:{reads:count+1,ids:ids}};
     }
   }
   if(data.length && !test) return {body:{object:"list",data:data}};
   if(data.length) return catalogError("上游目录未列出 "+expected+"，请核对上游权限。",404);
-  return catalogError("上游返回 0 个模型，请稍后重新获取。若持续为空，请核对团队和模型权限。");
+  return catalogError("Meta 未确认任何可见模型，请稍后重试或核对团队权限。");
 }
 function auth(ctx) {return {Authorization:"Bearer " + ctx.apiKey};}
 function kindOf(mime) {

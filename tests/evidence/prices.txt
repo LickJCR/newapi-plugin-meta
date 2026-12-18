@@ -1,0 +1,25 @@
+2026-12-18  UTC+8  rc.53  isolated simulator only
+plugin.js SHA-256 833753be3f5f2328bc6658f306816c7aef94548547d721c363265a70bae6d3a0
+Selected results, synthetic inputs only, no production data
+PASS all ten price expressions accepted in original host. SAM one image only
+PASS muse-spark-1.3 cached 10000 / input 100000 200 expected 78250 observed 78250
+PASS muse-spark-1.2 cached 10000 / input 100000 200 expected 78250 observed 78250
+PASS muse-spark-1.1 cached 10000 / input 100000 200 expected 78250 observed 78250
+PASS muse-ember-1.1 cached 10000 / input 100000 200 expected 4910 observed 4910
+PASS muse-ember-1.0 cached 10000 / input 100000 200 expected 7020 observed 7020
+PASS muse-wonder-1.0 cached 10000 / input 100000 200 expected 281000 observed 281000
+PASS muse-ember-1.0 cached 10000 / input 200000 200 expected 12020 observed 12020
+PASS muse-ember-1.0 cached 10000 / input 200001 200 expected 36060 observed 36060
+PASS muse-spark-1.3 one web_search_call 200 expected 1713 observed 1713
+PASS muse-image-2.0 requested 1 returned qa-one 200 expected 5000 observed 5000
+PASS muse-image-2.0 requested 2 returned qa-two 200 expected 10000 observed 10000
+PASS muse-image-2.0 requested 2 returned qa-one 200 expected 5000 observed 5000
+PASS muse-image-1.0 requested 1 returned qa-one 200 expected 5000 observed 5000
+PASS muse-image-1.0 requested 2 returned qa-two 200 expected 10000 observed 10000
+PASS muse-image-1.0 requested 2 returned qa-one 200 expected 5000 observed 5000
+PASS muse-image-1.0 completed image items 1 200 expected 5000 observed 5000
+PASS muse-image-1.0 completed image items 2 200 expected 10000 observed 10000
+PASS muse-image-1.0 completed image items 0 200 expected 0 observed 0
+PASS sam-3.1 single image segmentation 200 expected 1250 observed 1250
+PASS Images HTTP 400 zero charge
+LIMIT Images HTTP 200 with empty array, observed quota 5000

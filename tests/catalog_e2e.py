@@ -28,7 +28,7 @@ n=sql('SELECT count(*) FROM tasks')
 start=ROOT/'state-meta'
 def hits():return (start/'model_access').read_text().splitlines() if (start/'model_access').exists() else []
 for flag,fn,expected,calls in [
- ('full',catalog,12,2),('partial',catalog,3,3),('once',catalog,3,3),('once',checktest,True,2),('no-muse',catalog,2,2),('no-muse',checktest,False,3),('empty',checktest,False,3),('empty',catalog,None,3),('busy',catalog,None,1),('denied',catalog,None,1),('bad',catalog,None,1),('busy',checktest,False,1),('',checktest,True,1)]:
+ ('full',catalog,12,1),('partial',catalog,3,3),('once',catalog,3,3),('once',checktest,True,2),('no-muse',catalog,2,2),('no-muse',checktest,False,3),('empty',checktest,False,3),('busy',catalog,None,1),('denied',catalog,None,1),('bad',catalog,None,1),('busy',checktest,False,1),('',checktest,True,1)]:
  p=start/flag
  h=len(hits())
  if flag:p.touch()
@@ -41,6 +41,32 @@ for flag,fn,expected,calls in [
   assert r==expected and hits()[h:]==['GET DETAIL' if fn==checktest and i==1 else 'GET MODELS '+M for i in range(calls)], (expected,calls)
  finally:
   if flag:p.unlink(missing_ok=True)
+# Empty pages must never manufacture models. Verify both rc.53 management routes,
+# in particular 404 followed by a list and a success followed by all 404s.
+empty=start/'empty'
+empty.touch()
+try:
+ for mode,count,requests_count in [('detail-ok',12,17), ('late',13,6), ('detail-one',1,18),
+                                  ('detail-wrong',0,4),('detail-403',0,4),('detail-429',0,4),('',0,18)]:
+  p=start/mode
+  if mode:p.touch()
+  h=len(hits())
+  try:
+   found=catalog()
+   assert len(found or [])==count and (count>0 or found is None),found
+   if mode=='late':assert 'future-model' in found
+   if mode=='detail-one':assert found==['sam-3.1']
+   observed=hits()[h:]
+   print('RECOVERY',mode or 'none',count,'IDs, GETs',len(observed),flush=True)
+   assert len(observed)==requests_count and observed[:3]==['GET MODELS '+M]*3 and 'GET DETAIL' in observed
+   assert all(row in ('GET DETAIL','GET MODELS '+M) for row in observed)
+   if mode=='detail-ok':
+    payload=dict(type=61,task_plugin_key=K,base_url='https://api.meta.ai',key='fixture-ui-meta-13')
+    assert set(api('POST','channel/fetch_models',payload))==set(found)
+  finally:
+   if mode:p.unlink(missing_ok=True)
+finally:empty.unlink()
+assert sql("SELECT models FROM channels WHERE id=1")==M
 assert n==sql('SELECT count(*) FROM tasks') and b==balance()
 assert sql("SELECT coalesce(sum(quota),0) FROM logs WHERE model_name='muse-catalog-check'")=='0'
 assert not sql("SELECT channel_id FROM abilities WHERE model='muse-catalog-check'")

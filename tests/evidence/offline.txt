@@ -1,7 +1,7 @@
 New API v1.0.0-rc.53
 0143253591179419b6a1a374ee8e350018dd6c66
-1def5cc91d6a4d41f3438d3f651b14d77c30a0d73f6bad9ea0f39dc71830e939  plugin.js
-plugin meta-muse-video@2.0.0 is valid
+833753be3f5f2328bc6658f306816c7aef94548547d721c363265a70bae6d3a0  plugin.js
+plugin meta-muse-video@2.0.1 is valid
 Host: create [POST] /v1/videos (model field "model")
 Host: retrieve [GET] /v1/videos/:task_id (model field "")
 Host: content [GET HEAD] /v1/videos/:task_id/content (model field "")
@@ -14,5 +14,4 @@ sora-2 => sora
 fixture
 plugin fixture passed: 125/125 cases
 catalog-fixture
-plugin fixture passed: 100/100 cases
-Python sources and JSON files validated
+plugin fixture passed: 125/125 cases

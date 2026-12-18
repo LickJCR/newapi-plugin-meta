@@ -37,17 +37,43 @@ def error(code,s):return dict(error=dict(status=code,message=s))
 cat=dict(ctx,path=modelpath)
 want=[m,'sam-3.1']
 for n,(prev,seen,expected) in enumerate([
- ({},want,again(1,want,350)),({},[],again(1,[],1200)),({'reads':1,'ids':[]},[],again(2,[],3000)),
+ ({},want,again(1,want,350)),({},[],again(1,[],450)),({'reads':1,'ids':[]},[],again(2,[],1000)),
  ({'reads':1,'ids':want},list(reversed(want)),result(list(reversed(want)))),
- ({'reads':1,'ids':want},['other'],again(2,['other']+want,1100)),
+ ({'reads':1,'ids':want},['other'],again(2,['other']+want,1000)),
  ({'reads':2,'ids':want},['other'],result(['other']+want)),
  ({'reads':2,'ids':want},[],result(want)),
- ({'reads':2,'ids':[]},[],error(502,'上游返回 0 个模型，请稍后重新获取。若持续为空，请核对团队和模型权限。')),
+ ({'recovery':15,'ids':[]},[],error(502,'Meta 目录为空，单模型查询也未确认可见型号。请稍后重试，若持续为空请核对团队及权限。已保存渠道不受影响。')),
  ({'reads':2,'ids':[]},['not-video'],result(['not-video'])),
  ({'reads':2,'ids':[]},[m,' a ','a','b,c','re:foo','*','__proto__','constructor',probe,None],result([m,'a']))]):
  add('directory '+str(n),'convertResponse',dict(cat,state=prev),response(seen),expected)
 for status,msg in [(401,'上游拒绝读取模型目录，请检查已保存的密钥和权限。'),(403,'上游拒绝读取模型目录，请检查已保存的密钥和权限。'),(429,'上游限制了模型目录的请求频率，请稍后重试。')]:
  add('do not retry or fall back '+str(status),'convertResponse',dict(cat,state=dict(reads=1,ids=want)),dict(status=status,body='{}'),error(status,msg))
+# All state is request-local. Use a fixed future deadline for deterministic hook fixtures.
+deadline=4102444800000
+def rec(n,ids=[],until=deadline):
+ return dict(recovery=n,ids=ids,until=until)
+def step(name,n,ids=[],until=deadline):
+ return dict(next=dict(method='GET',path=modelpath+('/'+name if name else ''),delayMs=80 if name else 500),state=rec(n,ids,until))
+def detail(name):return dict(status=200,body=json.dumps(dict(object='model',id=name)))
+all12=[m,'muse-spark-1.3','muse-spark-1.2','muse-spark-1.1','muse-ember-1.0','muse-ember-1.1','muse-wonder-1.0','muse-image-1.0','muse-image-2.0','sam-3.1','muse-voice-transcribe-1.0','muse-realtime-voice-1.0']
+full=all12+['future-name']
+for name,previous,reply,expected in [
+ ('fast path',{},response(full),result(full)),
+ ('exact id',rec(1),detail(m),step(all12[1],2,[m])),
+ ('skip 404',rec(1),dict(status=404,body='{}'),step(all12[1],2)),
+ ('never accept a different ID',rec(1),detail('another'),error(502,'上游单模型查询没有返回指定模型 '+m+'。')),
+ ('detail to list',rec(2,[m]),detail(all12[1]),step('',3,all12[:2])),
+ ('skip known',rec(3,[m]),response(['muse-image-2.0']),step('muse-ember-1.1',5,[m,'muse-image-2.0'])),
+ ('merge new models',rec(15,[m]),response([m,'new']),result([m,'new'])),
+ ('deadline',rec(1,[],1),dict(status=404,body='{}'),step('',15,[],1)),
+ ('only verified models',rec(15,['sam-3.1']),response([]),result(['sam-3.1'])),
+ ('recovered',rec(3),response(full),result(full)),
+ ('auth rejection in recovery',rec(4,[m]),dict(status=403,body='{}'),error(403,'上游拒绝读取模型目录，请检查已保存的密钥和权限。')),
+ ('rate limit in recovery',rec(1,[m]),dict(status=429,body='{}'),error(429,'上游限制了模型目录的请求频率，请稍后重试。')),
+ ('malformed detail',rec(1),dict(status=200,body='{'),error(502,'上游模型目录不是有效的 JSON。'))]:
+ add('recovery '+name,'convertResponse',dict(cat,state=previous),reply,expected)
+for target in all12:
+ add('read only model detail '+target,'signRequest',ctx,sign(root,modelpath+'/'+target),{})
 diag=dict(path=chat,state=dict(testCatalog=True))
 body=dict(model=probe,stream=False,body=dict(model=probe))
 add('GET only','convertRequest',diag,body,dict(method='GET',path=modelpath,stream=False,state=diag['state']))

@@ -29,3 +29,7 @@ curl -fsS "$NEW_API_BASE_URL/v1/videos/$TASK_ID/content" -H "Authorization: Bear
 ```
 
 可选的 [Python 视频客户端](../scripts/muse.py) 使用相同环境变量。`python3 scripts/muse.py --help` 显示参数。`check` 请求视频辅助接口，`create` 发起可能收费的任务，`get --id` 续查下载。
+
+## 原价与手工配置
+
+[pricing.html](pricing.html) 下载到本地后用浏览器打开，可复制渠道型号、模型价格表达式和工具 JSON，并试算文本价格。[prices-usd.json](prices-usd.json) 为字段参考。[models.txt](models.txt) 列出十个适配型号，不代表当前官方 Key 已授权。实际设置和限制见[计费说明](../docs/billing.md)。

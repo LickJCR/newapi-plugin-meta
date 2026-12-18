@@ -22,7 +22,9 @@ openssl req -x509 -nodes -newkey rsa:2048 -days 2 -keyout key.pem -out cert.pem 
 chmod 644 cert.pem
 docker compose up -d
 python3 -u tests/qa.py
-if [ "${1:-main}" = upgrade ]; then
+if [ "${1:-main}" = pricing ]; then
+ python3 -u tests/prices.py
+elif [ "${1:-main}" = upgrade ]; then
  python3 -u tests/upgrade.py
  python3 -u tests/endpoints.py
  python3 -u tests/legacy.py

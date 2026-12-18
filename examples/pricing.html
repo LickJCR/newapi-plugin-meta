@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Meta 官方原价配置 · New API</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#182842;font:15px/1.65 system-ui,sans-serif}main{width:min(1060px,94%);margin:24px auto 70px}
+h1,h2,h3,p{margin:0 0 10px}h1{font-size:clamp(26px,4vw,40px);letter-spacing:-1px}h2{font-size:21px}h3{font-size:16px}
+header{padding:22px 0}header span{font-weight:650;color:#1c5bb4}a{color:#185aaa}
+section{background:white;border:1px solid #dce4ef;margin-bottom:18px;border-radius:16px;padding:clamp(14px,3vw,26px)}
+button,select,input{font:inherit;border-radius:8px;border:1px solid #c1d0e6;background:#f8fbff;color:#14498c;padding:7px 11px;max-width:100%}
+button{cursor:pointer;white-space:nowrap;font-weight:600}button:hover{background:#e6f0ff}button.primary{background:#1a57b0;color:white}button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #7caef4} code,pre,textarea{font:14px/1.6 ui-monospace,Menlo,monospace;color:#193867}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+label{display:flex;gap:6px;align-items:center}input[type=checkbox]{width:18px;height:18px;accent-color:#1957b4}
+input[type=number]{width:130px}pre,textarea{width:100%;white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f5fb;padding:12px;border:none;border-radius:8px}
+textarea{height:78px;resize:vertical}#picked{margin:12px 0}#models{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:6px}
+.note{color:#654001;background:#fff6e0;border-left:3px solid #cf8a1d;padding:12px;margin:13px 0;border-radius:4px}
+article{padding:15px 0;border-top:1px solid #e6ebf3}article:last-child{padding-bottom:0}
+article b{font:600 16px ui-monospace,monospace}small,footer{color:#4c6180}output{display:block;font:650 28px/1.6 system-ui;color:#1856af}
+#copymsg{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);padding:10px 16px;background:#142f55;color:white;border-radius:10px;box-shadow:0 6px 30px #223e5b30}#copymsg:empty{display:none}
+@media print{button,#copymsg{display:none}section{break-inside:auto}article{break-inside:avoid}body{background:white}}
+</style>
+<main>
+<header><span>NEW API　/　META　 · 　2026-12-18　 ·　 USD</span>
+<h1>Meta 官方原价配置</h1>
+<p>适用 New API v1.0.0-rc.53 和 Meta 插件 v2.0.1。此页可离线使用，不读取密钥、不连接上游、不保存后台配置。</p>
+<a href="https://dev.meta.ai/docs/pricing-rate-limits" target="_blank" rel="noreferrer">Meta 官方价目表 ↗</a>　<a href="https://docs.newapi.pro/zh/docs/guide/feature-guide/admin/billing-expression" target="_blank" rel="noreferrer">New API 计费表达式 ↗</a></header>
+<section>
+<h2>1　复制要配置的型号</h2>
+<p>这里列出插件适配范围。实际权限以官方 Key 为准。持续空目录时可将选中名称粘贴至渠道的「选择模型或添加自定义模型」框，先核价、验权再对客启用。未列入两个语音型号。</p>
+<div id="models"></div>
+<div class="row" id="picked"><button id="nine">选中九个，排除 SAM</button><button id="video">仅视频</button><button id="ten">全部十个</button><button class="primary" id="copylist">复制已选</button></div>
+<textarea readonly id="ids" aria-label="已选型号"></textarea>
+<p class="note" id="samnote" hidden>SAM 的示例只适合每次处理一张图片。若允许视频或多图，请先解决按帧、按图计量。</p>
+</section>
+<section>
+<h2>2　逐个填入模型价格</h2>
+<p>计费与支付 → 模型定价 → 模型价格 → 添加模型或编辑 → 计费表达式 → 表达式编辑器。分组及专属倍率均按 1。文本单价顺序为普通输入、缓存命中、输出，单位为美元／百万 Token。</p>
+<div id="prices"></div>
+</section>
+<section>
+<h2>3　合并工具价格</h2>
+<p>同一页选择「工具价格 → 切换到 JSON」。只合并下面这些键，保留原有设置。单位为美元／千次。Image 1 的 Responses 计费依赖最后一项。网页搜索按实际查询量定价，示例按一项事件对应一次查询验证。</p>
+<pre id="tools"></pre><button id="copytools">复制工具价格 JSON</button>
+<p class="note">Images 接口按可识别的成功图片数量调整。原版对 HTTP 200 且返回空数组仍会按申请张数结算，需单独对账。Responses 的图片工具只按有结果的完成项计数。工具与模型价格都生效后再开放。</p>
+</section>
+<section>
+<h2>4　文本账单试算</h2>
+<p>输入总数包括缓存。Ember 1.0 超过 200,000 输入 Token 时整笔按长上下文价格。</p>
+<div class="row"><select id="tm" aria-label="文本型号"></select>
+<label>总输入<input id="total" type="number" min="0" value="100000"></label>
+<label>其中命中<input id="cache" type="number" min="0" value="10000"></label>
+<label>输出<input id="out" type="number" min="0" value="10000"></label>
+<label>搜索次数<input id="web" type="number" min="0" value="0"></label></div>
+<output id="cost" aria-live="polite"></output>
+<small>显示理论美元金额，网关每美元 500,000 额度，逐笔取整可能有微小差异。</small></section>
+<footer>如只出售视频，保留原视频模型和插件专属表达式即可。诊断项 muse-catalog-check 维持普通零价，仅用于默认测试，禁止放入客户模型。</footer>
+<div role="status" id="copymsg"></div>
+</main>
+<script type="application/json" id="spec">{"date":"2026-12-18","currency":"USD","source":"https://dev.meta.ai/docs/pricing-rate-limits","mode":"tiered_expr","group_ratio":1,"model_expressions":{"muse-spark-1.3":"tier(\"standard\", p * 1.25 + cr * 0.15 + c * 4.25)","muse-spark-1.2":"tier(\"standard\", p * 1.25 + cr * 0.15 + c * 4.25)","muse-spark-1.1":"tier(\"standard\", p * 1.25 + cr * 0.15 + c * 4.25)","muse-ember-1.1":"tier(\"standard\", p * 0.07 + cr * 0.002 + c * 0.35)","muse-ember-1.0":"len <= 200000 ? tier(\"standard\", p * 0.10 + cr * 0.004 + c * 0.50) : tier(\"long\", p * 0.30 + cr * 0.012 + c * 1.50)","muse-wonder-1.0":"tier(\"standard\", p * 4 + cr * 0.20 + c * 20)","muse-image-2.0":"tier(\"image\", fixed(0.01)) * image_count","muse-image-1.0":"param(\"input\") != nil ? tier(\"responses\", fixed(0)) : tier(\"image\", fixed(0.01)) * image_count","muse-video-2.0":"tier(\"720p\", (u(\"seconds\") + u(\"input_video_seconds\")) * 0.08)"},"plugin_expressions":{"meta-muse-video::muse-video-2.0":"tier(\"720p\", (u(\"seconds\") + u(\"input_video_seconds\")) * 0.08)"},"single_image_only":{"sam-3.1":"tier(\"single_image\", fixed(0.0025))"},"tool_price_setting.prices":{"web_search:muse-spark-*":2.5,"web_search:muse-ember-*":2.5,"web_search:muse-wonder-*":2.5,"web_search_preview:muse-spark-*":2.5,"web_search_preview:muse-ember-*":2.5,"web_search_preview:muse-wonder-*":2.5,"image_generation:muse-image-1.0*":10},"test_only":{"muse-catalog-check":{"ModelPrice":0}}}</script>
+<script>
+const el=id=>document.getElementById(id), spec=JSON.parse(el('spec').textContent);
+const expr={...spec.model_expressions,...spec.single_image_only};
+const names=Object.keys(expr).sort((a,b)=>Number(a.startsWith('muse-video'))-Number(b.startsWith('muse-video')));
+const spark=[1.25,.15,4.25], rates=[spark,spark,spark,[.07,.002,.35],[.1,.004,.5],[4,.2,20]];
+const details=['$0.01／实际返回图，适用 Images 生成与编辑。','$0.01／图。Responses 路径的基础费为零，必须同时保存下面的图片工具价格。','仅单图 $0.0025／次。视频按 $0.0002／帧，单次至少 50 帧，当前无法按官方返回的实际帧数自动结算。','输入和输出各 $0.08／秒。模型级和 meta-muse-video 插件专属覆盖使用同一表达式。'];
+let timer;
+async function copy(s){
+ try{await navigator.clipboard.writeText(s)}catch(e){
+  const box=document.createElement('textarea');box.value=s;document.body.append(box);box.select();
+  if(!document.execCommand('copy')){el('copymsg').textContent='请选中对应文本手动复制';return}box.remove()
+ }
+ el('copymsg').textContent='已复制';clearTimeout(timer);timer=setTimeout(()=>el('copymsg').textContent='',1600)
+}
+function add(parent,tag,text){const v=document.createElement(tag);v.textContent=text||'';parent.append(v);return v}
+const options=names.map((m,i)=>{
+ const lab=add(el('models'),'label'),cb=add(lab,'input');cb.type='checkbox';cb.checked=i===9;cb.onchange=sync;add(lab,'code',m);
+ const a=add(el('prices'),'article'),r=add(a,'div');r.className='row';add(r,'b',m);
+ add(r,'button','复制表达式').onclick=()=>copy(expr[m]);
+ if(i<6)add(el('tm'),'option',m);
+ add(a,'p',i<6?rates[i].map(v=>'$'+v).join(' / ')+(i===4?'　超过 200,000 时 $0.30 / $0.012 / $1.50':''):details[i-6]);
+ add(a,'pre',expr[m]);return cb
+});
+function sync(){const a=names.filter((m,i)=>options[i].checked);el('ids').value=a.join(',');el('copylist').disabled=!a.length;el('copylist').textContent='复制已选 '+a.length+' 项';el('samnote').hidden=!a.includes('sam-3.1')}
+for(const id of ['nine','ten','video'])el(id).onclick=()=>{options.forEach((x,i)=>x.checked=id==='ten'||(id==='nine'?i!==8:i===9));sync()};
+el('copylist').onclick=()=>copy(el('ids').value);el('tools').textContent=JSON.stringify(spec['tool_price_setting.prices'],null,2);el('copytools').onclick=()=>copy(el('tools').textContent);
+function calculate(){
+ const v=['total','cache','out','web'].map(id=>el(id).valueAsNumber),[total,cache,out,web]=v;
+ if(v.some(n=>!Number.isSafeInteger(n)||n<0)||cache>total){el('cost').textContent='请输入非负整数，命中量不能超过总输入';return}
+ const i=el('tm').selectedIndex,long=i===4&&total>200000,[a,b,c]=long?[.3,.012,1.5]:rates[i];
+ el('cost').textContent='$'+(((total-cache)*a+cache*b+out*c)/1e6+web*.0025).toFixed(9).replace(/0+$/,'').replace(/\.$/,'')+(long?'　长上下文价':'')
+}
+document.addEventListener('input',calculate);sync();calculate();
+</script></html>

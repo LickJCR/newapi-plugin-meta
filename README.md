@@ -1,15 +1,17 @@
 # New API Plugin for Meta
 
-**New API Meta 接入插件 · v2.0.0**　｜　[下载单文件](plugin.js)　｜　[安装](docs/installation.md)　｜　[配置](docs/configuration.md)　｜　[调用](docs/usage.md)　｜　[计费](docs/billing.md)　｜　[升级和回退](docs/upgrade.md)
+**New API Meta 接入插件 · v2.0.1**　｜　[下载单文件](plugin.js)　｜　[安装](docs/installation.md)　｜　[配置](docs/configuration.md)　｜　[调用](docs/usage.md)　｜　[计费](docs/billing.md)　｜　[升级和回退](docs/upgrade.md)
 
 在原版 New API 上，用一条官方渠道和一把 Meta Key 提供文本、图像和视频。后台插件显示为 **Meta**。内部标识 `meta-muse-video` 延续原有绑定。唯一需要上传的文件是根目录的 `plugin.js`。运行不需要额外进程、容器、源码补丁或 npm 依赖。验证基线是 [New API v1.0.0-rc.53](https://github.com/QuantumNous/new-api/releases/tag/v1.0.0-rc.53)。
+
+[离线原价配置与试算页](examples/pricing.html) · [官方价目与表达式](docs/billing.md) · [可粘贴的适配型号](examples/models.txt)
 
 ## 先使用
 
 1. 在「任务插件」上传、启用并激活 [plugin.js](plugin.js)。保留旧版本。
 2. 新建任务插件渠道，选 **Meta**，确认 `https://api.meta.ai`，填官方 Key，点「从上游获取」。不要加 `/v1`。编辑已有渠道时用已保存的连接，换 Key 后先保存、重新打开。
 3. 对照[型号表](docs/configuration.md)勾选需要提供的型号。**两项语音可见、可添加，当前不能调用，请勿勾选。** 原版的全选会包括它们及将来新增的型号。获取列表不会自动保存、定价或上线。
-4. 指定分组并单独[定价](docs/billing.md)。把独立的 `muse-catalog-check` 配为固定零价，填到渠道的「测试模型」，不要放进客户模型。保存后用渠道行的「测试连接」验证视频可见性。原生指定型号和批量测试可能产生费用。
+4. 图片工具费须与模型公式一起配置。SAM 视频帧计费尚不具备，按单图价使用前须确认请求范围。指定分组并单独[定价](docs/billing.md)。把独立的 `muse-catalog-check` 配为固定零价，填到渠道的「测试模型」，不要放进客户模型。保存后用渠道行的「测试连接」验证视频可见性。原生指定型号和批量测试可能产生费用。
 5. 客户只拿本站令牌，通过站点的 `GET /v1/models` 确认可用模型。不同路径和付费请求见[客户端示例](examples/README.md)。
 
 ## 覆盖范围

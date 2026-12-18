@@ -6,14 +6,22 @@ host,model,service='api.meta.ai','muse-video-2.0',API
 assert KEY=='fixture-ui-meta-13'
 def mark(line):
  with (DIR/'model_access').open('a') as f:f.write(line+'\n')
+allids=('muse-spark-1.3','muse-image-2.0',model,'muse-ember-1.0','muse-ember-1.1','muse-image-1.0','muse-spark-1.2','muse-spark-1.1','muse-wonder-1.0','sam-3.1','muse-realtime-voice-1.0','muse-voice-transcribe-1.0')
 class Catalog(service):
  def authenticated(self):return self.headers.get('Host')==host and self.auth()
  def do_GET(self):
-  if self.path=='/v1/models/'+model:
+  if self.path.startswith('/v1/models/'):
+   wanted=self.path.split('/')[-1]
+   assert wanted in allids
    assert self.authenticated() and self.headers.get('Content-Length','0')=='0'
    mark('GET DETAIL')
+   if (DIR/'detail-ok').exists():return self.reply(200,dict(object='model',id=wanted))
+   if (DIR/'detail-one').exists() and wanted=='sam-3.1':return self.reply(200,dict(object='model',id=wanted))
+   if (DIR/'detail-429').exists():return self.error(429,'rate_limit_exceeded')
+   if (DIR/'detail-403').exists():return self.error(403,'permission_denied')
+   if (DIR/'detail-wrong').exists():return self.reply(200,dict(object='model',id='unrelated-model'))
    if (DIR/'no-muse').exists() or (DIR/'empty').exists():return self.error(404,'not_found')
-   return self.reply(200,dict(object='model',id=model))
+   return self.reply(200,dict(object='model',id=wanted))
   if self.path!='/v1/models':
    mark('GET OTHER '+self.path.split('?')[0])
    return super().do_GET()
@@ -32,6 +40,11 @@ class Catalog(service):
   if (DIR/'busy').exists():return self.error(429,'rate_limit_exceeded')
   if (DIR/'full').exists():
    items.extend(dict(id=m,object='model') for m in ['muse-ember-1.0','muse-ember-1.1','muse-image-1.0','muse-spark-1.2','muse-spark-1.1','muse-wonder-1.0','sam-3.1','muse-realtime-voice-1.0','muse-voice-transcribe-1.0'])
+  if (DIR/'late').exists():
+   late=DIR/'late'
+   reads=int(late.read_text() or '0')
+   late.write_text(str(reads+1))
+   if reads>=3:items=[dict(id=m,object='model') for m in allids+('future-model',)]
   catalog=dict(object='list',data=items)
   if (DIR/'partial').exists():
    k=int((DIR/'partial').read_text() or '0')
@@ -51,7 +64,9 @@ class Catalog(service):
    if self.path.startswith('/v1/images/'):
     assert b'muse-image-' in data and b'muse-video-2' not in data
     if self.path.endswith('/edits'):assert b'data:image/png;base64,' in data or b'PNG' in data
-    return self.reply(200,dict(created=now,data=[dict(b64_json='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')]))
+    if b'qa-http-400' in data:return self.error(400,'invalid_request')
+    count=2 if b'qa-two' in data else (0 if b'qa-empty' in data else 1)
+    return self.reply(200,dict(created=now,data=[dict(b64_json='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')]*count))
    d=json.loads(data)
    if 'qa-identifier' in str(d):assert d.get('safety_identifier')=='qa-identifier'
    if 'qa-input' in str(d):assert d.get('safety_identifier')=='qa-identifier'
@@ -83,8 +98,17 @@ class Catalog(service):
     return
    assert d['model'].startswith(('muse-spark-','muse-wonder-','muse-ember-','muse-image-'))
    if self.path=='/v1/responses':
+    if d.get('input') in ('qa-images-1','qa-images-2','qa-images-0','qa-search'):
+     if d.get('input')=='qa-search':
+      items=[dict(id='web_1',type='web_search_call',status='completed',action=dict(type='search',query='qa'))]
+     else:
+      items=[dict(id='ig_'+str(n),type='image_generation_call',status='completed',result=['YQ==','Yg=='][n]) for n in range(int(d['input'][-1]))]
+     return self.reply(200,dict(id='resp_iso',created_at=now,model=d['model'],object='response',status='completed',output=items,usage=dict(input_tokens=400,output_tokens=100,total_tokens=500)))
     return self.reply(200,dict(id='resp_iso',created_at=now,object='response',status='completed',model=d['model'],output=[dict(id='msg_iso',type='message',role='assistant',status='completed',content=[dict(type='output_text',text='mock response',annotations=[])])],usage=dict(input_tokens=23,output_tokens=8,total_tokens=31)))
    response=dict(id='chatcmpl-iso',object='chat.completion',created=now,model=d['model'],choices=[dict(index=0,message=dict(role='assistant',content='mock answer'),finish_reason='stop')],usage=dict(prompt_tokens=20,completion_tokens=7,total_tokens=27))
+   if d['messages'][0].get('content') in ('qa-100000','qa-200000','qa-200001'):
+    n=int(d['messages'][0]['content'][3:])
+    response['usage']=dict(prompt_tokens=n,prompt_tokens_details=dict(cached_tokens=10000),completion_tokens=10000,total_tokens=n+10000)
    if d.get('stream'):
     self.send_response(200)
     self.send_header('Content-Type','text/event-stream')

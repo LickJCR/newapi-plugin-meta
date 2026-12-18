@@ -1096,7 +1096,7 @@
         "next": {
           "method": "GET",
           "path": "/v1/models",
-          "delayMs": 1200
+          "delayMs": 450
         },
         "state": {
           "reads": 1,
@@ -1126,7 +1126,7 @@
         "next": {
           "method": "GET",
           "path": "/v1/models",
-          "delayMs": 3000
+          "delayMs": 1000
         },
         "state": {
           "reads": 2,
@@ -1196,7 +1196,7 @@
         "next": {
           "method": "GET",
           "path": "/v1/models",
-          "delayMs": 1100
+          "delayMs": 1000
         },
         "state": {
           "reads": 2,
@@ -1295,7 +1295,7 @@
           "baseUrl": "https://api.meta.ai",
           "path": "/v1/models",
           "state": {
-            "reads": 2,
+            "recovery": 15,
             "ids": []
           }
         },
@@ -1307,7 +1307,7 @@
       "expected": {
         "error": {
           "status": 502,
-          "message": "上游返回 0 个模型，请稍后重新获取。若持续为空，请核对团队和模型权限。"
+          "message": "Meta 目录为空，单模型查询也未确认可见型号。请稍后重试，若持续为空请核对团队及权限。已保存渠道不受影响。"
         }
       }
     },
@@ -1458,6 +1458,726 @@
           "message": "上游限制了模型目录的请求频率，请稍后重试。"
         }
       }
+    },
+    {
+      "name": "recovery fast path",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {}
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": [{\"object\": \"model\", \"id\": \"muse-video-2.0\"}, {\"object\": \"model\", \"id\": \"muse-spark-1.3\"}, {\"object\": \"model\", \"id\": \"muse-spark-1.2\"}, {\"object\": \"model\", \"id\": \"muse-spark-1.1\"}, {\"object\": \"model\", \"id\": \"muse-ember-1.0\"}, {\"object\": \"model\", \"id\": \"muse-ember-1.1\"}, {\"object\": \"model\", \"id\": \"muse-wonder-1.0\"}, {\"object\": \"model\", \"id\": \"muse-image-1.0\"}, {\"object\": \"model\", \"id\": \"muse-image-2.0\"}, {\"object\": \"model\", \"id\": \"sam-3.1\"}, {\"object\": \"model\", \"id\": \"muse-voice-transcribe-1.0\"}, {\"object\": \"model\", \"id\": \"muse-realtime-voice-1.0\"}, {\"object\": \"model\", \"id\": \"future-name\"}]}"
+        }
+      ],
+      "expected": {
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "object": "model",
+              "id": "muse-video-2.0"
+            },
+            {
+              "object": "model",
+              "id": "muse-spark-1.3"
+            },
+            {
+              "object": "model",
+              "id": "muse-spark-1.2"
+            },
+            {
+              "object": "model",
+              "id": "muse-spark-1.1"
+            },
+            {
+              "object": "model",
+              "id": "muse-ember-1.0"
+            },
+            {
+              "object": "model",
+              "id": "muse-ember-1.1"
+            },
+            {
+              "object": "model",
+              "id": "muse-wonder-1.0"
+            },
+            {
+              "object": "model",
+              "id": "muse-image-1.0"
+            },
+            {
+              "object": "model",
+              "id": "muse-image-2.0"
+            },
+            {
+              "object": "model",
+              "id": "sam-3.1"
+            },
+            {
+              "object": "model",
+              "id": "muse-voice-transcribe-1.0"
+            },
+            {
+              "object": "model",
+              "id": "muse-realtime-voice-1.0"
+            },
+            {
+              "object": "model",
+              "id": "future-name"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "recovery exact id",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "recovery": 1,
+            "ids": [],
+            "until": 4102444800000
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"model\", \"id\": \"muse-video-2.0\"}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models/muse-spark-1.3",
+          "delayMs": 80
+        },
+        "state": {
+          "recovery": 2,
+          "ids": [
+            "muse-video-2.0"
+          ],
+          "until": 4102444800000
+        }
+      }
+    },
+    {
+      "name": "recovery skip 404",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "recovery": 1,
+            "ids": [],
+            "until": 4102444800000
+          }
+        },
+        {
+          "status": 404,
+          "body": "{}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models/muse-spark-1.3",
+          "delayMs": 80
+        },
+        "state": {
+          "recovery": 2,
+          "ids": [],
+          "until": 4102444800000
+        }
+      }
+    },
+    {
+      "name": "recovery never accept a different ID",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "recovery": 1,
+            "ids": [],
+            "until": 4102444800000
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"model\", \"id\": \"another\"}"
+        }
+      ],
+      "expected": {
+        "error": {
+          "status": 502,
+          "message": "上游单模型查询没有返回指定模型 muse-video-2.0。"
+        }
+      }
+    },
+    {
+      "name": "recovery detail to list",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "recovery": 2,
+            "ids": [
+              "muse-video-2.0"
+            ],
+            "until": 4102444800000
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"model\", \"id\": \"muse-spark-1.3\"}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models",
+          "delayMs": 500
+        },
+        "state": {
+          "recovery": 3,
+          "ids": [
+            "muse-video-2.0",
+            "muse-spark-1.3"
+          ],
+          "until": 4102444800000
+        }
+      }
+    },
+    {
+      "name": "recovery skip known",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "recovery": 3,
+            "ids": [
+              "muse-video-2.0"
+            ],
+            "until": 4102444800000
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": [{\"object\": \"model\", \"id\": \"muse-image-2.0\"}]}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models/muse-ember-1.1",
+          "delayMs": 80
+        },
+        "state": {
+          "recovery": 5,
+          "ids": [
+            "muse-video-2.0",
+            "muse-image-2.0"
+          ],
+          "until": 4102444800000
+        }
+      }
+    },
+    {
+      "name": "recovery merge new models",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "recovery": 15,
+            "ids": [
+              "muse-video-2.0"
+            ],
+            "until": 4102444800000
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": [{\"object\": \"model\", \"id\": \"muse-video-2.0\"}, {\"object\": \"model\", \"id\": \"new\"}]}"
+        }
+      ],
+      "expected": {
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "object": "model",
+              "id": "muse-video-2.0"
+            },
+            {
+              "object": "model",
+              "id": "new"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "recovery deadline",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "recovery": 1,
+            "ids": [],
+            "until": 1
+          }
+        },
+        {
+          "status": 404,
+          "body": "{}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models",
+          "delayMs": 500
+        },
+        "state": {
+          "recovery": 15,
+          "ids": [],
+          "until": 1
+        }
+      }
+    },
+    {
+      "name": "recovery only verified models",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "recovery": 15,
+            "ids": [
+              "sam-3.1"
+            ],
+            "until": 4102444800000
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": []}"
+        }
+      ],
+      "expected": {
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "object": "model",
+              "id": "sam-3.1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "recovery recovered",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "recovery": 3,
+            "ids": [],
+            "until": 4102444800000
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": [{\"object\": \"model\", \"id\": \"muse-video-2.0\"}, {\"object\": \"model\", \"id\": \"muse-spark-1.3\"}, {\"object\": \"model\", \"id\": \"muse-spark-1.2\"}, {\"object\": \"model\", \"id\": \"muse-spark-1.1\"}, {\"object\": \"model\", \"id\": \"muse-ember-1.0\"}, {\"object\": \"model\", \"id\": \"muse-ember-1.1\"}, {\"object\": \"model\", \"id\": \"muse-wonder-1.0\"}, {\"object\": \"model\", \"id\": \"muse-image-1.0\"}, {\"object\": \"model\", \"id\": \"muse-image-2.0\"}, {\"object\": \"model\", \"id\": \"sam-3.1\"}, {\"object\": \"model\", \"id\": \"muse-voice-transcribe-1.0\"}, {\"object\": \"model\", \"id\": \"muse-realtime-voice-1.0\"}, {\"object\": \"model\", \"id\": \"future-name\"}]}"
+        }
+      ],
+      "expected": {
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "object": "model",
+              "id": "muse-video-2.0"
+            },
+            {
+              "object": "model",
+              "id": "muse-spark-1.3"
+            },
+            {
+              "object": "model",
+              "id": "muse-spark-1.2"
+            },
+            {
+              "object": "model",
+              "id": "muse-spark-1.1"
+            },
+            {
+              "object": "model",
+              "id": "muse-ember-1.0"
+            },
+            {
+              "object": "model",
+              "id": "muse-ember-1.1"
+            },
+            {
+              "object": "model",
+              "id": "muse-wonder-1.0"
+            },
+            {
+              "object": "model",
+              "id": "muse-image-1.0"
+            },
+            {
+              "object": "model",
+              "id": "muse-image-2.0"
+            },
+            {
+              "object": "model",
+              "id": "sam-3.1"
+            },
+            {
+              "object": "model",
+              "id": "muse-voice-transcribe-1.0"
+            },
+            {
+              "object": "model",
+              "id": "muse-realtime-voice-1.0"
+            },
+            {
+              "object": "model",
+              "id": "future-name"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "recovery auth rejection in recovery",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "recovery": 4,
+            "ids": [
+              "muse-video-2.0"
+            ],
+            "until": 4102444800000
+          }
+        },
+        {
+          "status": 403,
+          "body": "{}"
+        }
+      ],
+      "expected": {
+        "error": {
+          "status": 403,
+          "message": "上游拒绝读取模型目录，请检查已保存的密钥和权限。"
+        }
+      }
+    },
+    {
+      "name": "recovery rate limit in recovery",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "recovery": 1,
+            "ids": [
+              "muse-video-2.0"
+            ],
+            "until": 4102444800000
+          }
+        },
+        {
+          "status": 429,
+          "body": "{}"
+        }
+      ],
+      "expected": {
+        "error": {
+          "status": 429,
+          "message": "上游限制了模型目录的请求频率，请稍后重试。"
+        }
+      }
+    },
+    {
+      "name": "recovery malformed detail",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "recovery": 1,
+            "ids": [],
+            "until": 4102444800000
+          }
+        },
+        {
+          "status": 200,
+          "body": "{"
+        }
+      ],
+      "expected": {
+        "error": {
+          "status": 502,
+          "message": "上游模型目录不是有效的 JSON。"
+        }
+      }
+    },
+    {
+      "name": "read only model detail muse-video-2.0",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/models/muse-video-2.0",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "read only model detail muse-spark-1.3",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/models/muse-spark-1.3",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "read only model detail muse-spark-1.2",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/models/muse-spark-1.2",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "read only model detail muse-spark-1.1",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/models/muse-spark-1.1",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "read only model detail muse-ember-1.0",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/models/muse-ember-1.0",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "read only model detail muse-ember-1.1",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/models/muse-ember-1.1",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "read only model detail muse-wonder-1.0",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/models/muse-wonder-1.0",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "read only model detail muse-image-1.0",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/models/muse-image-1.0",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "read only model detail muse-image-2.0",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/models/muse-image-2.0",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "read only model detail sam-3.1",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/models/sam-3.1",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "read only model detail muse-voice-transcribe-1.0",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/models/muse-voice-transcribe-1.0",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "read only model detail muse-realtime-voice-1.0",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/models/muse-realtime-voice-1.0",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
     },
     {
       "name": "GET only",
