@@ -3494,6 +3494,7 @@
       "expected": {
         "method": "GET",
         "url": "https://api.meta.ai/v1/models",
+        "body": "",
         "headers": {
           "Authorization": "Bearer fixture-secret"
         }

@@ -1,5 +1,7 @@
 # 客户端调用
 
+原版 rc.47 仅使用[视频任务与检查接口](compatibility.md)。其他常规接口以 rc.53 为基线。
+
 将客户端指向自己的 New API 站点。请求头使用 `Authorization: Bearer <本站令牌>`。OpenAI 风格 SDK 通常将 Base URL 设到 `https://你的站点/v1`，直接发 HTTP 时使用下表的完整路径，避免拼出两个 `/v1`。上游渠道单独填官方根地址。示例请求放在 [examples](../examples/README.md)。
 
 ## 接口对照

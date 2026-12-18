@@ -1,5 +1,7 @@
 # 给 Docker 里的 Meta 官方 API 单独使用 IPv6
 
+网关本身没有 IPv6 或只能改渠道时，可使用[独立 SOCKS5H 代理](proxy.md)。不要在同一渠道叠加两种解析策略。
+
 **适用场景**　同一台机器上，Meta 经 IPv4 时曾返回空目录、部分模型或建任务失败，但经 IPv6 实测正常。工具只管理所选 New API 容器中 `api.meta.ai` 的解析和必要的 IPv6 路由。原版 New API 和 `plugin.js` 无须改动。网络正常的站点可以跳过。
 
 ## 最短操作

@@ -1,11 +1,13 @@
-// Local regression harness. Build from an external New API rc.53 checkout.
+// Local regression harness. Build from a clean New API rc.47 or rc.53 checkout.
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	_ "github.com/QuantumNous/new-api/plugins"
-	"os"
 )
 
 func main() {
@@ -44,6 +46,9 @@ func main() {
 		if err != nil {
 			panic(err)
 		}
+		if want := os.Getenv("EXPECT_META_MODE"); want != "" {
+			checkMode(plugin.Meta, want)
+		}
 		show("after")
 		if e, ok := r.Generation().LookupEndpoint("POST", "/v1/videos", model); !ok || e.Plugin != plugin {
 			panic("missing new route")
@@ -55,4 +60,35 @@ func main() {
 		return
 	}
 	os.Exit(jsplugin.RunCLI(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// Check what the host actually decoded. Invoking convertResponse alone
+// doesn't prove that the host registered the seven provider routes.
+func checkMode(meta jsplugin.Meta, want string) {
+	raw, err := json.Marshal(meta)
+	if err != nil {
+		panic(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		panic(err)
+	}
+	if meta.Key != "meta-muse-video" || meta.Version != "2.0.3" || len(meta.Models) != 1 || meta.Models[0] != "muse-video-2.0" {
+		panic("unexpected task metadata")
+	}
+	for _, field := range []string{"keyHint", "channelConfig", "relay"} {
+		_, found := fields[field]
+		if found != (want == "provider") {
+			panic("unexpected field presence: " + field)
+		}
+	}
+	if want == "provider" {
+		var routes []map[string]any
+		if err := json.Unmarshal(fields["relay"], &routes); err != nil || len(routes) != 7 {
+			panic("unexpected provider routes")
+		}
+	} else if want != "video" {
+		panic("unknown manifest mode")
+	}
+	fmt.Println("Verified manifest:", want)
 }

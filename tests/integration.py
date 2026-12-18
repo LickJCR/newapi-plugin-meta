@@ -19,7 +19,8 @@ def db(sql):
  s=subprocess.check_output(['docker','compose','exec','-T','db','psql','-U','muse','-d','muse','-Atc',sql],cwd=base,stdin=subprocess.DEVNULL,text=True)
  return s.strip()
 assert db("SELECT base_url FROM channels WHERE status=1")=='https://api.meta.ai'
-assert db("SELECT version FROM task_plugins WHERE active AND enabled AND key='meta-muse-video'")=='2.0.2'
+assert db("SELECT version FROM task_plugins WHERE active AND enabled AND key='meta-muse-video'")=='2.0.3'
+video_only=':v1.0.0-rc.47@' in subprocess.check_output(['docker','inspect','-f','{{.Config.Image}}','newapi-meta-qa-new-api-1'],text=True)
 def balances():
  return tuple(int(i) for i in db('SELECT quota,used_quota FROM users WHERE id=1').split('|'))
 def blob(ext):return (base/'tests'/'samples'/('sample.'+ext)).read_bytes()
@@ -93,10 +94,13 @@ add('retry',4,body(prompt='qa-poll-retry'))
 add('auto-default',10,{'model':M,'prompt':'A snowfall'})
 add('multi',4,body(prompt='Mix @Image1 @Image2 and @Audio1'),[file('png','input_reference'),file('png','input_reference'),file('wav','reference_audio')])
 add('json',4,body(prompt='Use @Image1 @Audio1',safety_identifier='test_account',reference_images=[dict(image_url=data('png','image/png'))],reference_audios=[dict(audio_url=data('wav','audio/wav'))]))
-add('files',8,body(reference_images=[dict(file_id=files['png'])],reference_audios=[dict(file_id=files['wav'])],reference_videos=[dict(file_id=files['mp4'])],input_video_seconds=4))
+if video_only:video(body(reference_images=[dict(file_id=files['png'])],reference_audios=[dict(file_id=files['wav'])],reference_videos=[dict(file_id=files['mp4'])],input_video_seconds=4),ok=(400,))
+else:add('files',8,body(reference_images=[dict(file_id=files['png'])],reference_audios=[dict(file_id=files['wav'])],reference_videos=[dict(file_id=files['mp4'])],input_video_seconds=4))
 add('clip',8,body(previous_video=dict(video_url=data('mp4','video/mp4'))))
-add('external',8,body(reference_videos=[dict(video_url='https://media.example.com/clip.mp4')],input_video_seconds=4))
-add('video-part',8,body(input_video_seconds=4),[file('mp4','previous_video')])
+if video_only:video(body(reference_videos=[dict(video_url='https://media.example.com/clip.mp4')],input_video_seconds=4),ok=(400,))
+else:add('external',8,body(reference_videos=[dict(video_url='https://media.example.com/clip.mp4')],input_video_seconds=4))
+if video_only:video(body(input_video_seconds=4),files=[file('mp4','previous_video')],ok=(400,))
+else:add('video-part',8,body(input_video_seconds=4),[file('mp4','previous_video')])
 print('Submitted',len(jobs),'including retry, policy and billing adjustment')
 wait(jobs)
 print('First batch settled')

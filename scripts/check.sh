@@ -2,8 +2,13 @@
 set -eu
 ROOT=$(CDPATH='' cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
-test -n "${NEW_API_SOURCE:-}" || { echo "Set NEW_API_SOURCE to an unmodified New API v1.0.0-rc.53 checkout" >&2; exit 2; }
-test "$(git -C "$NEW_API_SOURCE" rev-parse HEAD)" = 0143253591179419b6a1a374ee8e350018dd6c66
+test -n "${NEW_API_SOURCE:-}" || { echo "Set NEW_API_SOURCE to a clean New API rc.47 or rc.53 checkout" >&2; exit 2; }
+case "$(git -C "$NEW_API_SOURCE" rev-parse HEAD)" in
+  e835b1bfc43b565d625537830dbfb19328925134) EXPECT_META_MODE=video ;;
+  0143253591179419b6a1a374ee8e350018dd6c66) EXPECT_META_MODE=provider ;;
+  *) echo "Expected the stock v1.0.0-rc.47 or v1.0.0-rc.53 commit" >&2; exit 2 ;;
+esac
+export EXPECT_META_MODE
 test -z "$(git -C "$NEW_API_SOURCE" status --porcelain)"
 tmp=$(mktemp -d)
 trap 'rm -f "$tmp/check"; rmdir "$tmp"' EXIT
@@ -11,7 +16,8 @@ trap 'rm -f "$tmp/check"; rmdir "$tmp"' EXIT
 python3 tests/catalog_cases.py
 "$tmp/check" lint plugin.js
 "$tmp/check" routes plugin.js
-for f in fixture catalog-fixture; do
-  "$tmp/check" test plugin.js --fixture "tests/$f.json"
-done
+"$tmp/check" test plugin.js --fixture tests/fixture.json
+if [ "$EXPECT_META_MODE" = provider ]; then
+  "$tmp/check" test plugin.js --fixture tests/catalog-fixture.json
+fi
 test -z "$(git -C "$NEW_API_SOURCE" status --porcelain)"

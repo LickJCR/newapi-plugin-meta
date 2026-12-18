@@ -1,0 +1,22 @@
+services:
+  proxy:
+    image: gogost/gost@sha256:f266f957c6e4f8d433ed23202a5745fa4969d08f3f0ef034fb9357345e16ad67
+    container_name: newapi-meta-proxy
+    restart: unless-stopped
+    network_mode: host
+    user: "27181:27181"
+    command: ["-C", "/etc/gost.json"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 96
+    mem_limit: 128m
+    logging:
+      driver: none
+    volumes:
+      - type: bind
+        source: ./gost.json
+        target: /etc/gost.json
+        read_only: true
+        bind:
+          create_host_path: false

@@ -21,3 +21,10 @@ __pycache__/
 /data/
 /out/
 /legacy-seed.js
+proxy.url
+gost.json
+pair.json
+*.crt
+deploy/proxy/state.json
+deploy/proxy/tls/
+deploy/proxy/tunnel/

@@ -4,13 +4,17 @@
 
 ## 1. 离线插件检查
 
-准备独立、未修改的 [New API rc.53 源码](https://github.com/QuantumNous/new-api/tree/v1.0.0-rc.53) 及其要求的 Go 环境、Python 3。将 `NEW_API_SOURCE` 指向该检出目录。执行 `sh scripts/check.sh`。第一次构建可能拉取 Go 依赖。测试工具在临时目录构建，结束后清除，脚本前后确认原版工作树无修改。
+准备独立、未修改的 [New API rc.47 源码](https://github.com/QuantumNous/new-api/tree/v1.0.0-rc.47) 或 [New API rc.53 源码](https://github.com/QuantumNous/new-api/tree/v1.0.0-rc.53) 及其要求的 Go 环境、Python 3。将 `NEW_API_SOURCE` 指向该检出目录。执行 `sh scripts/check.sh`。第一次构建可能拉取 Go 依赖。测试工具在临时目录构建，结束后清除，脚本前后确认原版工作树无修改。
 
 - [verify.go](verify.go) 是本项目的测试入口，引用原版运行时，仓库不包含宿主源码。
 - `fixture.json` 覆盖 125 个视频和任务钩子用例。`catalog_cases.py` 生成 133 个目录、目标校验、错误与凭据隔离用例，生成物为 `catalog-fixture.json`。
-- [离线结果](evidence/offline.txt) 对应发布脚本的 SHA-256。
+- [离线结果](evidence/offline.txt) 记录 2.0.2。2.0.3 的双版本结果见[兼容性验证](../docs/history/22-原版rc47兼容修复.md)。
+
+脚本按原版提交核对实际加载到的字段。rc.47 必须只有视频任务，运行 125 项。rc.53 需要另有三项元数据和 7 条转发规则，额外再测 133 项。用户端无需安装 Go。
 
 ## 2. 原版 Docker 端到端
+
+rc.47 在干净测试副本运行 `sh tests/run-isolated.sh rc47`。使用独立镜像摘要和受限网络，复现旧宿主的固定目录、原生测试按钮限制以及实际检查接口。视频回归还验证了三种需信任输入时长的请求在该版本被拦截。rc.53 使用不带参数的常规流程。两次运行之间清理独立测试栈，不能复用旧数据库。
 
 需要 Linux、Docker Compose、OpenSSL、Python 3 和 requests。用全新临时副本，准备空闲的 `172.29.83.0/24` 及在此环境可用的镜像。不要在已有生产编排目录运行。Compose 私有网络隔绝公网，模拟器在其内部使用官方域名别名和一次性自签证书。宿主测试客户端直连该测试网段。没有发布端口，不使用正式域名解析或正式数据库。
 
@@ -20,7 +24,7 @@
 
 ## 3. 升级演练
 
-另取一份空白副本，用 `git show v2.0.1:plugin.js > previous.js` 准备上一版脚本。若另有原 1.4.0 交付物，可放置 `legacy-seed.js`，用于从旧版本建立历史停用渠道。两者都校验摘要。当前仓库不携带旧执行分支。前一个测试项目清理完毕后执行 `sh tests/run-isolated.sh upgrade`。
+另取一份空白副本，用 `git show v2.0.1:plugin.js > previous.js` 准备旧版本兼容样本。若另有原 1.4.0 交付物，可放置 `legacy-seed.js`，用于从旧版本建立历史停用渠道。两者都校验摘要。当前仓库不携带旧执行分支。前一个测试项目清理完毕后执行 `sh tests/run-isolated.sh upgrade`。
 
 `upgrade.py` 在隔离宿主准备旧版渠道，测试来回激活。`endpoints.py` 测新建预览与已保存目录。`legacy.py` 在旧版生成合成任务，切换正式版后验证同用户下载、跨用户拒绝与续写。见[回执](evidence/upgrade.txt)。本次按主场景、升级、计费顺序在独立空白副本运行，每轮结束后释放前一组容器、网络和卷。离线和主场景无需旧插件。
 
@@ -38,3 +42,7 @@ shellcheck deploy/*.sh
 ```
 
 [部署说明](../docs/ipv6.md)和[集成验证记录](../docs/history/20-IPv6工具与正式站验收.md)列出真实 Linux 环境的复现步骤。容器重建、卸载和失败注入只在临时实例中执行。
+
+## 代理策略和链路
+
+`python3 -B -m unittest discover -s tests -p 'test_*.py'` 运行 16 个本机 IPv6 工具用例和 12 个代理策略用例。另运行 `shellcheck deploy/*.sh deploy/proxy/*.sh`。测试本身不会连接服务器。真实 Linux 检查、原五个出口和断线测试见[第 21 章](../docs/history/21-专用代理与实际出口验收.md)。

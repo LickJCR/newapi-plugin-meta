@@ -1,0 +1,17 @@
+2026-12-18 UTC+8. Sanitized test summary. No credentials, task IDs or raw traces.
+meta-muse-video 2.0.3 SHA256 b52f7be1f72816b3faa320e0056bb97e15462154ba2fab556e9d83f1ac32f6e8
+v1.0.0-rc.47  e835b1bfc43b565d625537830dbfb19328925134
+  manifest video; three unsupported fields absent; lifecycle 11->12->11
+  plugin fixture 125/125
+  stock Docker isolated upload and activation; GET models fixed singleton
+  HTTP check and 3 uploads zero; 11 simulated video cases, 66 billed seconds
+  2640000 simulated quota, 1 failed task refunded, range 206
+v1.0.0-rc.53  0143253591179419b6a1a374ee8e350018dd6c66
+  manifest provider; seven provider rules; lifecycle 17->18->17
+  plugin fixtures 125/125 + 133/133
+  stock Docker isolated upload, catalog recovery, per-model user limits and billing
+  both voice names listed, selected, saved, 11 negative cases, zero cost
+  14 simulated video cases, 90 billed seconds, 3600000 simulated quota
+  real test site upgrade and rollback 2.0.2 -> 2.0.3 -> 2.0.2 -> 2.0.3
+  real Meta: catalog 12 twice, free check passed; one existing 4 s video
+  content 6122161 bytes identical to v2.0.2, no extra debit

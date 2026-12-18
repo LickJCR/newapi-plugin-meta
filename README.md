@@ -1,12 +1,16 @@
 # New API Plugin for Meta
 
-**New API Meta 接入插件 · v2.0.2**　｜　[下载单文件](plugin.js)　｜　[安装](docs/installation.md)　｜　[配置](docs/configuration.md)　｜　[调用](docs/usage.md)　｜　[计费](docs/billing.md)　｜　[升级和回退](docs/upgrade.md)
+**New API Meta 接入插件 · v2.0.3**　｜　[下载单文件](plugin.js)　｜　[安装](docs/installation.md)　｜　[配置](docs/configuration.md)　｜　[调用](docs/usage.md)　｜　[计费](docs/billing.md)　｜　[升级和回退](docs/upgrade.md)
 
-在原版 New API 上，用一条官方渠道和一把 Meta Key 提供文本、图像和视频。后台插件显示为 **Meta**。内部标识 `meta-muse-video` 延续原有绑定。唯一需要上传的文件是根目录的 `plugin.js`。运行不需要额外进程、容器、源码补丁或 npm 依赖。验证基线是 [New API v1.0.0-rc.53](https://github.com/QuantumNous/new-api/releases/tag/v1.0.0-rc.53)。
+在原版 New API 上，用一条官方渠道和一把 Meta Key 提供文本、图像和视频。后台插件显示为 **Meta**。内部标识 `meta-muse-video` 延续原有绑定。唯一需要上传的文件是根目录的 `plugin.js`。运行不需要额外进程、容器、源码补丁或 npm 依赖。完整功能基线是 [New API v1.0.0-rc.53](https://github.com/QuantumNous/new-api/releases/tag/v1.0.0-rc.53)。
 
 [离线原价配置与试算页](examples/pricing.html) · [官方价目与表达式](docs/billing.md) · [可粘贴的适配型号](examples/models.txt)
 
 [可选的 Docker IPv6 工具](docs/ipv6.md) · [四个操作脚本](deploy/) · [部署与真实视频验证](docs/history/20-IPv6工具与正式站验收.md)
+
+[只有 IPv4 的网关与独立代理](docs/proxy.md) · [原版 rc.47 安装与免费检查](docs/compatibility.md)
+
+**旧版上传提示未知字段 `channelConfig`、`keyHint` 或 `relay`**　下载同一个 2.0.3 原始文件，在原版 rc.47 上会自动切换到视频任务模式。该版本只选 `muse-video-2.0`，通过 `POST /muse/v1/check` 检查可见性。以下完整目录、渠道额外字段和原生测试说明适用于 rc.53。
 
 ## 先使用
 
@@ -29,4 +33,4 @@
 
 **验证范围**　原版宿主和模拟 Meta 已验证 9＋1 的代表性调用。真实 Meta 已验证目录和视频文生任务。Mac 通过网关两次取得 4 秒成片并完整解码，站内账本各计 0.32 美元。[实测和费用边界](docs/history/19-原价上线与真实视频验收.md)包含一条上游直连对照。其余模型、编辑和续写仍缺少真实付费验收。共享项目的上游文件 ID、会话历史和完整视频列表有兼容限制，见[调用边界](docs/usage.md)。
 
-[变更记录](CHANGELOG.md) · [可复现实验](tests/README.md) · [验收记录](docs/verification.md) · [历史开发记录，20 个主题](docs/history/README.md)
+[变更记录](CHANGELOG.md) · [可复现实验](tests/README.md) · [验收记录](docs/verification.md) · [历史开发记录，22 个主题](docs/history/README.md)

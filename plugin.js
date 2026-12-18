@@ -29,12 +29,12 @@ const STANDARD = [
   ["/v1/images/generations",IMAGE_MODELS],
   ["/v1/images/edits",IMAGE_MODELS]
 ];
-export const meta = {
-  apiVersion: 1, key: "meta-muse-video", version: "2.0.2",
-  name: "Meta", author: {name: "Muse integration"},
-  description: {en:"Official Meta API. Select priced models. Voice models are catalog only.",zh:"Meta 官方。仅选择已定价的兼容模型，两个语音型号仅展示。"},
-  website: "https://dev.meta.ai/docs/models",
-  baseUrl: BASE, models: [MODEL], auth: "api_key", upstreams: ["vendor"],
+// Stock rc.47-49 reject provider metadata before a hook can run. The two
+// provider utilities arrived with the relay schema in rc.50. Do not call
+// either during module evaluation. Unknown hosts get the video-only manifest.
+const providerHost = typeof utils !== "undefined" &&
+  typeof utils.attachments === "function" && typeof utils.paramOverride === "function";
+const providerMeta = providerHost ? {
   keyHint: {en:"One official Meta key. Fetch the live catalog, then choose priced models. Leave both voice models unselected.",zh:"仅填官方原始 Key。获取上游目录后按需勾选已定价的模型。请勿勾选两个语音模型。"},
   channelConfig: {type:"object",properties:{
     catalog_target:{type:"string",default:MODEL,title:{en:"Free catalog check target",zh:"免费目录检查目标"},
@@ -46,6 +46,15 @@ export const meta = {
   relay:[{incoming_path:"/v1/models",upstream_path:"/v1/models",converter:"plugin"},
     {incoming_path:TEST_PATH,upstream_path:"/v1/models",models:[CATALOG_CHECK],converter:"plugin"}].concat(
     STANDARD.map(pair=>({incoming_path:pair[0],upstream_path:pair[0],models:pair[1],converter:"none",pass_through_body_enabled:true}))),
+} : {};
+export const meta = {
+  apiVersion: 1, key: "meta-muse-video", version: "2.0.3",
+  name: "Meta", author: {name: "Muse integration"},
+  description: providerHost ? {en:"Official Meta API. Select priced models. Voice models are catalog only.",zh:"Meta 官方。仅选择已定价的兼容模型，两个语音型号仅展示。"} :
+    {en:"Video only on this New API version. Save the video model manually.",zh:"当前宿主支持视频任务。仅添加 muse-video-2.0，保存后通过 /muse/v1/check 检查上游。"},
+  website: "https://dev.meta.ai/docs/models",
+  baseUrl: BASE, models: [MODEL], auth: "api_key", upstreams: ["vendor"],
+  ...providerMeta,
   fetchMode: "per_task", protocols: ["openai_video"],
   routes: [
     {method:"POST",path:"/muse/v1/files",type:"submit",decode:"upload",render:"fileCreated"},
@@ -612,7 +621,9 @@ export const native = {
 export function buildSubmitRequest(ctx) {
   const root=base(ctx), headers=auth(ctx);
   modelName(ctx);
-  if (ctx.action===PROBE) return {method:"GET",url:root+"/models",headers:headers};
+  // rc.47 closes the request body unconditionally after a successful GET.
+  // An explicit empty reader becomes http.NoBody and still sends zero bytes.
+  if (ctx.action===PROBE) return {method:"GET",url:root+"/models",headers:headers,body:""};
   if (ctx.action===UPLOAD) {
     const f=uploadFile(ctx.files);
     const fn=(f.filename||"media").split(/[\\/]/).pop().replace(/[^A-Za-z0-9._-]/g,"_").slice(-96);
