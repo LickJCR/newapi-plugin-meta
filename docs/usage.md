@@ -19,6 +19,13 @@
 | `POST /muse/v1/files` | 视频素材上传，multipart 单文件字段 `file`，可带 `purpose=user_data`。返回本站文件任务 ID。只传给视频请求的 `file_id` |
 | `POST /muse/v1/check` | 视频专用辅助检查，JSON 中仅传视频模型名。走任务路径，可能建检查记录。后台默认检查使用另一条免费路径 |
 
+## 文本、搜索和图片流
+
+- Chat Completions 需要 `"stream":true,"stream_options":{"include_usage":true}` 才能可靠取得最后一个用量块。读到流结束，留意最后一个块的 `choices` 可能为空。Responses 取 `response.completed` 中的 `response.usage`。Messages 结合 `message_start` 和 `message_delta`，以最后报告的各计数字段为准。不要叠加同一请求的累计快照。
+- [客户端函数](https://dev.meta.ai/docs/tool-calling)使用 `tool_choice:"auto"`。根据索引合并流式工具参数，校验函数名与参数，执行自己的受信函数，用原调用 ID 提交工具结果。两轮模型请求各有用量。托管[联网搜索](https://dev.meta.ai/docs/search-grounding)使用 Responses 和 `tools:[{"type":"web_search"}]`，由上游执行。用 `output` 中的动作核对查询条数。
+- Images 的生成与编辑支持非流式，以及客户端 `stream:true`。Image 1 使用官方原生事件。Image 2 的官方 HTTP 接口会拒绝原生流式。插件对该模型只申请一次非流式生成，收到成图后发出 `image_generation.completed` 或 `image_edit.completed`，最后一个完成事件携带上游提供的用量。客户端会收到 SSE 完成事件，不提供逐步预览，等待时间可能等于完整生成时间。设置能覆盖整次出图的超时。
+- Image 1 在 Responses 返回 `image_generation_call` 项，读取完成项的 `result`。SSE 客户端要处理只发创建和完成两个事件的情况。图像 Token 可用于诊断，收费按成功张数。Images 普通 JSON 结果缺少可交付图片时，插件返回 `422 empty_image_result`，客户端不要盲目重试。
+
 ## 视频输入
 
 - `model=muse-video-2.0`，`prompt` 为非空提示词。`duration` 用 4 到 30 的整数秒，默认 10。兼容 `seconds`，不要同时传两个。插件未实现官方的 `auto` 时长。

@@ -48,18 +48,26 @@ for name in (image,'muse-image-1.0'):
 for n in (1,2,0):
  observe('responses',dict(model='muse-image-1.0',input='qa-images-'+str(n)),'completed image items '+str(n),5000*n)
 observe('responses',dict(model='sam-3.1',input=[dict(type='message',role='user',content=[dict(type='input_text',text='boat'),dict(type='input_image',image_url='data:image/png;base64,'+base64.b64encode((ROOT/'tests/samples/sample.png').read_bytes()).decode())])],stream=True),'single image segmentation',1250)
-# rc.53 OpenAI Images leaves the request quantity in place on a zero count.
-# Distinguish HTTP 200 with no delivered image from an actual upstream error.
-for prompt,code in [('qa-http-400',400), ('qa-empty',200)]:
+# Query counts supersede item counts, including in the terminal SSE response.
+for streaming in (False, True):
+ for prompt,count in [('qa-pages',1),('qa-multi',2),('qa-open',0)]:
+  observe('responses',dict(model=chat,input=prompt,stream=streaming,tools=[dict(type='web_search')]),
+          prompt+' stream='+str(streaming),463+count*1250)
+for endpoint,event in [('generations','image_generation'),('edits','image_edit')]:
+ d=dict(model=image,prompt='qa-bridge',n=1,stream=True,partial_images=1)
+ if endpoint=='edits': d['images']=[dict(image_url='data:image/png;base64,YQ==')]
+ b=balance()
+ r=client('POST','/v1/images/'+endpoint,d,user='multi')
+ assert 'text/event-stream' in r.headers['Content-Type'] and event+'.completed' in r.text,r.text[:150]
+ body=[json.loads(x[6:]) for x in r.text.splitlines() if x.startswith('data: {')]
+ assert len(body)==1 and body[0]['usage']['total_tokens']==18 and body[0]['b64_json']=='YQ=='
+ time.sleep(1)
+ assert b[0]-balance()[0]==5000
+ print('PASS Image 2 completed SSE and usage',endpoint)
+for prompt,code in [('qa-http-400',400), ('qa-empty',422)]:
  b=balance()
  r=client('POST','/v1/images/generations',dict(model=image,prompt=prompt,n=1),user='multi',expected=[code])
  time.sleep(.7)
- a=balance()
- used=b[0]-a[0]
- if code==400:
-  assert a==b
-  print('PASS Images HTTP 400 zero charge')
- else:
-  assert r.json()['data']==[]
-  print('LIMIT Images HTTP 200 with empty array, observed quota',used)
-assert not failed,failed
+ assert balance()==b
+ print('PASS Images',prompt,code,'zero charge')
+assert not failed

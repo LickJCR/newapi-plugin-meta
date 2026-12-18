@@ -8,7 +8,7 @@ def price(name,p):
  api('PATCH','option/model_pricing',dict(changes=[dict(model_name=name,expected_version=e['version'],pricing=p)]))
 def setup_channels():
  assert UI and not sql('SELECT id FROM channels')
- c=dict(type=61,base_url='https://api.meta.ai',key='fixture-ui-meta-13',name='Meta',models=M,group='default',status=1,auto_ban=0,setting=json.dumps({'task_plugin_key':K}),settings=json.dumps({'plugin_config':{'trusted_durations':True}}))
+ c=dict(type=61,base_url='https://api.meta.ai',key='fixture-ui-meta-13',name='Meta',models=M,group='default',status=1,auto_ban=0,setting=json.dumps({'task_plugin_key':K,'pass_through_body_enabled':True}),settings=json.dumps({'plugin_config':{'trusted_durations':True}}))
  api('POST','channel/',{'mode':'single','channel':c})
 def token_all():
  api('POST','token/',{'name':'multimodel','unlimited_quota':False,'remain_quota':65000000,'expired_time':-1,'model_limits_enabled':False,'group':'default'})

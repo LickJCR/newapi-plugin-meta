@@ -3753,6 +3753,467 @@
         }
       ],
       "expectedError": "stateless"
+    },
+    {
+      "name": "count responses searches",
+      "hook": "convertRequest",
+      "args": [
+        {
+          "path": "/v1/responses"
+        },
+        {
+          "body": {
+            "model": "muse-spark-1.3",
+            "input": "qa",
+            "tools": [
+              {
+                "type": "web_search"
+              }
+            ]
+          },
+          "model": "muse-spark-1.3"
+        }
+      ],
+      "expected": {
+        "body": {
+          "model": "muse-spark-1.3",
+          "input": "qa",
+          "tools": [
+            {
+              "type": "web_search"
+            }
+          ]
+        },
+        "state": {
+          "search": true,
+          "preview": false
+        }
+      }
+    },
+    {
+      "name": "ordinary responses",
+      "hook": "convertRequest",
+      "args": [
+        {
+          "path": "/v1/responses"
+        },
+        {
+          "body": {
+            "model": "muse-spark-1.3",
+            "input": "qa"
+          },
+          "model": "muse-spark-1.3"
+        }
+      ],
+      "expected": {
+        "body": {
+          "model": "muse-spark-1.3",
+          "input": "qa"
+        },
+        "nativeResponse": true
+      }
+    },
+    {
+      "name": "queries one",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/responses",
+          "state": {
+            "search": true,
+            "preview": false
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"status\": \"completed\", \"output\": [{\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"search\", \"query\": \"a\"}}, {\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"open_page\"}}, {\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"find_in_page\"}}]}"
+        }
+      ],
+      "expected": {
+        "body": "{\"status\": \"completed\", \"output\": [{\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"search\", \"query\": \"a\"}}, {\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"open_page\"}}, {\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"find_in_page\"}}]}",
+        "tools": {
+          "web_search": 1,
+          "web_search_preview": 0
+        }
+      }
+    },
+    {
+      "name": "queries open only",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/responses",
+          "state": {
+            "search": true,
+            "preview": false
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"status\": \"completed\", \"output\": [{\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"open_page\"}}, {\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"find_in_page\"}}]}"
+        }
+      ],
+      "expected": {
+        "body": "{\"status\": \"completed\", \"output\": [{\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"open_page\"}}, {\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"find_in_page\"}}]}",
+        "tools": {
+          "web_search": 0,
+          "web_search_preview": 0
+        }
+      }
+    },
+    {
+      "name": "queries multi",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/responses",
+          "state": {
+            "search": true,
+            "preview": false
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"status\": \"completed\", \"output\": [{\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"search\", \"queries\": [\"a\", \"b\"], \"query\": \"a\"}}, {\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"open_page\"}}, {\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"find_in_page\"}}]}"
+        }
+      ],
+      "expected": {
+        "body": "{\"status\": \"completed\", \"output\": [{\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"search\", \"queries\": [\"a\", \"b\"], \"query\": \"a\"}}, {\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"open_page\"}}, {\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"find_in_page\"}}]}",
+        "tools": {
+          "web_search": 2,
+          "web_search_preview": 0
+        }
+      }
+    },
+    {
+      "name": "queries empty strings",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/responses",
+          "state": {
+            "search": true,
+            "preview": false
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"status\": \"completed\", \"output\": [{\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"search\", \"queries\": [\" \", \"b\"]}}]}"
+        }
+      ],
+      "expected": {
+        "body": "{\"status\": \"completed\", \"output\": [{\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"search\", \"queries\": [\" \", \"b\"]}}]}",
+        "tools": {
+          "web_search": 1,
+          "web_search_preview": 0
+        }
+      }
+    },
+    {
+      "name": "queries failed",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/responses",
+          "state": {
+            "search": true,
+            "preview": false
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"status\": \"completed\", \"output\": [{\"type\": \"web_search_call\", \"status\": \"failed\", \"action\": {\"type\": \"search\", \"query\": \"a\"}}]}"
+        }
+      ],
+      "expected": {
+        "body": "{\"status\": \"completed\", \"output\": [{\"type\": \"web_search_call\", \"status\": \"failed\", \"action\": {\"type\": \"search\", \"query\": \"a\"}}]}",
+        "tools": {
+          "web_search": 0,
+          "web_search_preview": 0
+        }
+      }
+    },
+    {
+      "name": "queries unrelated",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/responses",
+          "state": {
+            "search": true,
+            "preview": false
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"status\": \"completed\", \"output\": [{\"type\": \"function_call\", \"name\": \"web_search\"}]}"
+        }
+      ],
+      "expected": {
+        "body": "{\"status\": \"completed\", \"output\": [{\"type\": \"function_call\", \"name\": \"web_search\"}]}",
+        "tools": {
+          "web_search": 0,
+          "web_search_preview": 0
+        }
+      }
+    },
+    {
+      "name": "pending query",
+      "hook": "convertStreamEvent",
+      "args": [
+        {
+          "path": "/v1/responses",
+          "state": {
+            "search": true,
+            "preview": false
+          }
+        },
+        {
+          "event": "response.output_item.done",
+          "data": "{\"type\": \"response.output_item.done\", \"item\": {\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"search\", \"query\": \"a\"}}}"
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "event": "response.output_item.done",
+            "data": "{\"type\": \"response.output_item.done\", \"item\": {\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"search\", \"query\": \"a\"}}}"
+          }
+        ],
+        "state": {
+          "search": true,
+          "preview": false,
+          "partial": 1
+        }
+      }
+    },
+    {
+      "name": "no duplicate count",
+      "hook": "convertStreamEvent",
+      "args": [
+        {
+          "path": "/v1/responses",
+          "state": {
+            "search": true,
+            "preview": false,
+            "partial": 1
+          }
+        },
+        {
+          "data": "{\"type\": \"response.completed\", \"response\": {\"output\": [{\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"search\", \"query\": \"a\"}}, {\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"open_page\"}}, {\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"find_in_page\"}}]}}"
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "data": "{\"type\": \"response.completed\", \"response\": {\"output\": [{\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"search\", \"query\": \"a\"}}, {\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"open_page\"}}, {\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"find_in_page\"}}]}}"
+          }
+        ],
+        "state": {
+          "search": true,
+          "preview": false,
+          "settled": true,
+          "partial": 1
+        },
+        "tools": {
+          "web_search": 1,
+          "web_search_preview": 0
+        }
+      }
+    },
+    {
+      "name": "no duplicate on EOF",
+      "hook": "convertStreamEvent",
+      "args": [
+        {
+          "path": "/v1/responses",
+          "state": {
+            "search": true,
+            "preview": false,
+            "settled": true,
+            "partial": 1
+          }
+        },
+        {
+          "done": true
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "EOF fallback",
+      "hook": "convertStreamEvent",
+      "args": [
+        {
+          "path": "/v1/responses",
+          "state": {
+            "search": true,
+            "preview": false,
+            "partial": 1
+          }
+        },
+        {
+          "done": true
+        }
+      ],
+      "expected": {
+        "tools": {
+          "web_search": 1,
+          "web_search_preview": 0
+        }
+      }
+    },
+    {
+      "name": "preview name",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/responses",
+          "state": {
+            "search": true,
+            "preview": true
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"output\": [{\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"search\", \"query\": \"a\"}}]}"
+        }
+      ],
+      "expected": {
+        "body": "{\"output\": [{\"type\": \"web_search_call\", \"status\": \"completed\", \"action\": {\"type\": \"search\", \"query\": \"a\"}}]}",
+        "tools": {
+          "web_search": 0,
+          "web_search_preview": 1
+        }
+      }
+    },
+    {
+      "name": "keep vendor rejection",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/responses",
+          "state": {
+            "search": true,
+            "preview": false
+          }
+        },
+        {
+          "status": 400,
+          "body": "{}"
+        }
+      ],
+      "expected": {
+        "body": "{}"
+      }
+    },
+    {
+      "name": "image 2 bridge",
+      "hook": "convertRequest",
+      "args": [
+        {
+          "path": "/v1/images/generations"
+        },
+        {
+          "model": "muse-image-2.0",
+          "stream": true,
+          "body": {
+            "model": "muse-image-2.0",
+            "prompt": "qa",
+            "stream": true,
+            "partial_images": 1
+          }
+        }
+      ],
+      "expected": {
+        "body": {
+          "model": "muse-image-2.0",
+          "prompt": "qa",
+          "stream": false
+        },
+        "state": {
+          "image": true,
+          "bridge": true
+        },
+        "stream": false
+      }
+    },
+    {
+      "name": "image 1 native",
+      "hook": "convertRequest",
+      "args": [
+        {
+          "path": "/v1/images/generations"
+        },
+        {
+          "model": "muse-image-1.0",
+          "stream": true,
+          "body": {
+            "model": "muse-image-1.0",
+            "prompt": "qa",
+            "stream": true
+          }
+        }
+      ],
+      "expected": {
+        "body": {
+          "model": "muse-image-1.0",
+          "prompt": "qa",
+          "stream": true
+        },
+        "state": {
+          "image": true,
+          "bridge": false
+        },
+        "stream": true,
+        "nativeResponse": true
+      }
+    },
+    {
+      "name": "empty images",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/images/generations",
+          "state": {
+            "image": true
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":[]}"
+        }
+      ],
+      "expected": {
+        "error": {
+          "status": 422,
+          "code": "empty_image_result",
+          "message": "Meta returned no image"
+        }
+      }
+    },
+    {
+      "name": "missing image bytes",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/images/generations",
+          "state": {
+            "image": true
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":[{\"b64_json\":\"\"}]}"
+        }
+      ],
+      "expected": {
+        "error": {
+          "status": 422,
+          "code": "empty_image_result",
+          "message": "Meta returned no image"
+        }
+      }
     }
   ]
 }

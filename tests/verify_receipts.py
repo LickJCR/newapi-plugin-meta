@@ -1,0 +1,63 @@
+"""Recalculate the redacted successful 2.0.5 receipts. Offline, no API keys."""
+import csv
+from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
+
+root = Path(__file__).resolve().parent
+rates = {
+    'muse-spark-1.3': ('1.25', '0.15', '4.25'),
+    'muse-spark-1.2': ('1.25', '0.15', '4.25'),
+    'muse-spark-1.1': ('1.25', '0.15', '4.25'),
+    'muse-ember-1.1': ('0.07', '0.002', '0.35'),
+    'muse-ember-1.0': ('0.10', '0.004', '0.50'),
+    'muse-wonder-1.0': ('4', '0.20', '20'),
+}
+images = {'muse-image-1.0', 'muse-image-2.0'}
+video = 'muse-video-2.0'
+units = Decimal(500000)
+if not __debug__:
+    raise RuntimeError('Run with Python assertions enabled')
+
+
+def charge(row):
+    m = row['model']
+    p, cr, c, q, n, vi, vo = [int(row[k]) for k in (
+        'input_tokens', 'cached_tokens', 'output_tokens', 'search_queries',
+        'images', 'input_seconds', 'output_seconds')]
+    assert 0 <= cr <= p and min(c, q, n, vi, vo) >= 0
+    if m in rates:
+        assert p and c and not (n or vi or vo)
+        rate = rates[m]
+        if m == 'muse-ember-1.0' and p > 200000:
+            rate = ('0.30', '0.012', '1.50')
+        i, cache, o = map(Decimal, rate)
+        amount = ((p-cr)*i + cr*cache + c*o)/1000000 + Decimal('0.0025')*q
+    elif m in images:
+        assert n and not (vi or vo or q)
+        amount = n*Decimal('0.01')
+    else:
+        assert m == video and vo and not (p or c or q or n)
+        amount = (vi + vo)*Decimal('0.08')
+    return int((amount*units).to_integral_value(rounding=ROUND_HALF_UP))
+
+
+with (root/'evidence/live-205.csv').open(encoding='utf-8') as f:
+    rows = list(csv.DictReader(f))
+assert len(rows) == len({(r['model'], r['case']) for r in rows})
+assert {r['model'] for r in rows} == set(rates) | images | {video}
+for row in rows:
+    assert charge(row) == int(row['charged_quota']), (row['model'], row['case'])
+for m in rates:
+    seen = {(r['path'], r['stream']) for r in rows if r['model'] == m}
+    cases = {r['case'] for r in rows if r['model'] == m}
+    assert {'chat', 'chats', 'resp', 'resps', 'msg', 'msgs',
+            'fun', 'funs', 'return', 'returns', 'web', 'webs'} <= cases
+    assert all((path, s) in seen for path in ['chat/completions', 'responses', 'messages']
+               for s in ['0', '1'])
+for m in images:
+    cases = {r['case'] for r in rows if r['model'] == m}
+    assert {'gen', 'gens', 'edit', 'edits'} <= cases
+    if m == 'muse-image-1.0':
+        assert {'imresp', 'imresps'} <= cases
+total = sum(charge(row) for row in rows)
+print('PASS', len(rows), 'sanitized successful receipts,', total, 'quota, USD', total/units)

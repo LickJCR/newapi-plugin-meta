@@ -73,6 +73,9 @@ class Catalog(service):
    if self.path.startswith('/v1/images/'):
     assert b'muse-image-' in data and b'muse-video-2' not in data
     if self.path.endswith('/edits'):assert b'data:image/png;base64,' in data or b'PNG' in data
+    if b'qa-bridge' in data:
+     assert not json.loads(data).get('stream') and 'partial_images' not in json.loads(data)
+     return self.reply(200,dict(created=now,data=[dict(b64_json='YQ==')],usage=dict(input_tokens=8,output_tokens=10,total_tokens=18)))
     if b'qa-http-400' in data:return self.error(400,'invalid_request')
     count=2 if b'qa-two' in data else (0 if b'qa-empty' in data else 1)
     return self.reply(200,dict(created=now,data=[dict(b64_json='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')]*count))
@@ -93,6 +96,21 @@ class Catalog(service):
       dict(type='content_block_stop',index=0),
       dict(type='message_delta',delta=dict(stop_reason='end_turn',stop_sequence=None),usage=dict(output_tokens=7)),
       dict(type='message_stop')]:
+     self.wfile.write(('event: '+event['type']+'\ndata: '+json.dumps(event)+'\n\n').encode())
+    return
+   if self.path=='/v1/responses' and d.get('input') in ('qa-pages','qa-multi','qa-open'):
+    query=dict(type='search',query='q')
+    if d['input']=='qa-multi':query['queries']=['q','another']
+    actions=[dict(type='open_page'),dict(type='find_in_page')]
+    if d['input']!='qa-open':actions.insert(0,query)
+    items=[dict(id='web_'+str(i),type='web_search_call',status='completed',action=a) for i,a in enumerate(actions)]
+    resp=dict(id='resp_iso',created_at=now,model=d['model'],object='response',status='completed',output=items,usage=dict(input_tokens=400,output_tokens=100,total_tokens=500))
+    if not d.get('stream'):return self.reply(200,resp)
+    self.send_response(200)
+    self.send_header('Content-Type','text/event-stream')
+    self.end_headers()
+    events=[dict(type='response.output_item.done',item=x,output_index=i) for i,x in enumerate(items)]
+    for event in events+[dict(type='response.completed',response=resp)]:
      self.wfile.write(('event: '+event['type']+'\ndata: '+json.dumps(event)+'\n\n').encode())
     return
    if self.path=='/v1/responses' and d.get('stream'):

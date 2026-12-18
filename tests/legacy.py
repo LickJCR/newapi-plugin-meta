@@ -14,7 +14,7 @@ def task(request):
   assert v['status'] in ('queued','in_progress')
   time.sleep(2)
  raise AssertionError('timeout')
-switch('2.0.3')
+switch('2.0.4')
 old=task({})
 src=(ROOT/'tests'/'samples'/'sample.mp4').read_bytes()
 assert download(old).content==src
@@ -25,4 +25,4 @@ print('PASS historical task reads and download, another user denied',flush=True)
 new=task(dict(previous_video={'video_id':old}))
 assert download(new).content==src
 assert sql('SELECT sum(quota) FROM tasks')=='480000'
-print('PASS continuation of historical task under 2.0.4, 4 + (4 + 4) seconds')
+print('PASS continuation of historical task under 2.0.5, 4 + (4 + 4) seconds')

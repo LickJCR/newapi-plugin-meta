@@ -7,11 +7,11 @@
 准备独立、未修改的 [New API rc.47 源码](https://github.com/QuantumNous/new-api/tree/v1.0.0-rc.47) 或 [New API rc.53 源码](https://github.com/QuantumNous/new-api/tree/v1.0.0-rc.53) 及其要求的 Go 环境、Python 3。将 `NEW_API_SOURCE` 指向该检出目录。执行 `sh scripts/check.sh`。第一次构建可能拉取 Go 依赖。测试工具在临时目录构建，结束后清除，脚本前后确认原版工作树无修改。
 
 - [verify.go](verify.go) 是本项目的测试入口，引用原版运行时，仓库不包含宿主源码。
-- `fixture.json` 覆盖 125 个视频和任务钩子用例。`catalog_cases.py` 生成 133 个目录、目标校验、错误与凭据隔离用例，生成物为 `catalog-fixture.json`。
-- [usage_cases.py](usage_cases.py) 另生成 39 个用量优先级、独立回退、非法输入、状态及响应白名单用例。本版[离线和隔离摘要](evidence/usage-204.txt)按宿主分段。
+- `fixture.json` 覆盖 125 个视频和任务钩子用例。`catalog_cases.py` 生成 151 个目录、目标校验、错误、凭据隔离、搜索与图片用例，生成物为 `catalog-fixture.json`。
+- [usage_cases.py](usage_cases.py) 另生成 39 个用量优先级、独立回退、非法输入、状态及响应白名单用例。本版[离线和隔离摘要](evidence/usage-205.txt)按宿主分段。
 - [离线结果](evidence/offline.txt) 记录 2.0.2。2.0.3 的双版本结果见[兼容性验证](../docs/history/22-原版rc47兼容修复.md)。
 
-脚本按原版提交核对实际加载到的字段。rc.47 必须只有视频任务，运行 125＋39 项。rc.53 需要另有三项元数据和 7 条转发规则，额外再测 133 项。用户端无需安装 Go。
+脚本按原版提交核对实际加载到的字段。rc.47 必须只有视频任务，运行 125＋39 项。rc.53 需要另有三项元数据和 7 条转发规则，额外再测 151 项。用户端无需安装 Go。
 
 ## 2. 原版 Docker 端到端
 
@@ -27,13 +27,17 @@ rc.47 在干净测试副本运行 `sh tests/run-isolated.sh rc47`。使用独立
 
 ## 3. 升级演练
 
-另取一份空白副本，用 `git show v2.0.3:plugin.js > previous.js` 准备旧版本兼容样本。若另有原 1.4.0 交付物，可放置 `legacy-seed.js`，用于从旧版本建立历史停用渠道。两者都校验摘要。当前仓库不携带旧执行分支。前一个测试项目清理完毕后执行 `sh tests/run-isolated.sh upgrade`。
+另取一份空白副本，用 `git show v2.0.4:plugin.js > previous.js` 准备旧版本兼容样本。若另有原 1.4.0 交付物，可放置 `legacy-seed.js`，用于从旧版本建立历史停用渠道。两者都校验摘要。当前仓库不携带旧执行分支。前一个测试项目清理完毕后执行 `sh tests/run-isolated.sh upgrade`。
 
-`upgrade.py` 在隔离宿主准备旧版渠道，测试来回激活。`endpoints.py` 测新建预览与已保存目录。`legacy.py` 在旧版生成合成任务，切换正式版后验证同用户下载、跨用户拒绝与续写。本版在 rc.53 验证了 2.0.3 与 2.0.4 间的来回激活，详见[本版记录](evidence/usage-204.txt)。主场景、兼容、升级、计费使用独立空白副本，各自释放容器、网络和卷。离线和主场景无需旧插件。
+`upgrade.py` 在隔离宿主准备旧版渠道，测试来回激活。`endpoints.py` 测新建预览与已保存目录。`legacy.py` 在旧版生成合成任务，切换正式版后验证同用户下载、跨用户拒绝与续写。本版在 rc.53 验证了 2.0.4 与 2.0.5 间的来回激活，详见[本版记录](evidence/usage-205.txt)。主场景、兼容、升级、计费使用独立空白副本，各自释放容器、网络和卷。离线和主场景无需旧插件。
 
 ## 4. 按官方价验证模拟账本
 
-按第 2 节准备另一份隔离副本，包含 `examples/prices-usd.json`。执行 `sh tests/run-isolated.sh pricing`。在测试站通过原生价格接口分别保存十个型号和工具价，检查实际生效值，模拟触发缓存、长上下文、搜索事件、图像数量、Responses 图片工具和单图分割。本版输出见 [usage-204.txt](evidence/usage-204.txt) 的 rc.53 价格段。视频由第 2 节实测。HTTP 200 图片空数组保留申请数量是已知差异，测试如实记为 LIMIT。测试结束后同样清理该临时项目。
+按第 2 节准备另一份隔离副本，包含 `examples/prices-usd.json`。执行 `sh tests/run-isolated.sh pricing`。在测试站通过原生价格接口分别保存十个型号和工具价，检查实际生效值，模拟触发缓存、长上下文、搜索事件、图像数量、Responses 图片工具和单图分割。本版输出见 [usage-205.txt](evidence/usage-205.txt) 的 rc.53 价格段。视频由第 2 节实测。回归检查空图片 422、零扣费及 Image 2 的完成事件，搜索覆盖多条查询、打开网页和流式终态去重。测试结束后同样清理该临时项目。
+
+## 按脱敏实测样本复算
+
+在根目录执行 `python3 -B tests/verify_receipts.py`。从 [live-205.csv](evidence/live-205.csv) 逐笔复算实际验收请求，倍率 1，标准价，每美元 500000 额度，每笔单独取整。脚本只读公开样本，不接触密钥、线上服务器或日志系统。文件中的 `search_actions` 是全部已完成搜索工具动作数，`search_queries` 为实际查询数。`stream=1` 表示客户端以 SSE 调用，Image 2 使用完成事件兼容方式。视频是异步任务。实际验收过程和边界见[第 26 章](../docs/history/26-九模型实测与搜索计费修复.md)。
 
 ## 离线配置页
 

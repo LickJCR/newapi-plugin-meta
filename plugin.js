@@ -22,12 +22,15 @@ const IMAGE_MODELS = ["muse-image-2.0","muse-image-1.0"];
 const TARGETS=[MODEL,"muse-voice-transcribe-1.0","muse-realtime-voice-1.0","sam-3.1"].concat(TEXT_MODELS,IMAGE_MODELS);
 const CATALOG_CHECK = "muse-catalog-check";
 const TEST_PATH = "/v1/chat/completions";
+const RESPONSES = "/v1/responses";
+const GENERATE = "/v1/images/generations";
+const EDIT = "/v1/images/edits";
 const STANDARD = [
   [TEST_PATH,TEXT_MODELS],
   ["/v1/messages",TEXT_MODELS],
-  ["/v1/responses",TEXT_MODELS.concat(["muse-image-1.0","sam-3.1"])],
-  ["/v1/images/generations",IMAGE_MODELS],
-  ["/v1/images/edits",IMAGE_MODELS]
+  [RESPONSES,TEXT_MODELS.concat(["muse-image-1.0","sam-3.1"])],
+  [GENERATE,IMAGE_MODELS],
+  [EDIT,IMAGE_MODELS]
 ];
 // Stock rc.47-49 reject provider metadata before a hook can run. The two
 // provider utilities arrived with the relay schema in rc.50. Do not call
@@ -45,10 +48,11 @@ const providerMeta = providerHost ? {
   }},
   relay:[{incoming_path:"/v1/models",upstream_path:"/v1/models",converter:"plugin"},
     {incoming_path:TEST_PATH,upstream_path:"/v1/models",models:[CATALOG_CHECK],converter:"plugin"}].concat(
-    STANDARD.map(pair=>({incoming_path:pair[0],upstream_path:pair[0],models:pair[1],converter:"none",pass_through_body_enabled:true}))),
+    STANDARD.map(([path,models])=>Object.assign({incoming_path:path,upstream_path:path,models},
+      [RESPONSES,GENERATE,EDIT].includes(path) ? {converter:"plugin"} : {converter:"none",pass_through_body_enabled:true}))),
 } : {};
 export const meta = {
-  apiVersion: 1, key: "meta-muse-video", version: "2.0.4",
+  apiVersion: 1, key: "meta-muse-video", version: "2.0.5",
   name: "Meta", author: {name: "Muse integration"},
   description: providerHost ? {en:"Official Meta API. Select priced models. Voice models are catalog only.",zh:"Meta 官方。仅选择已定价的兼容模型，两个语音型号仅展示。"} :
     {en:"Video only on this New API version. Save the video model manually.",zh:"当前宿主支持视频任务。仅添加 muse-video-2.0，保存后通过 /muse/v1/check 检查上游。"},
@@ -151,14 +155,103 @@ export function prepareRequest(ctx,req) {
   guard(b,0);
   return {};
 }
-// This dedicated relay never forwards the incoming body or initiates inference.
+// Meta bills search queries. The host otherwise counts every web_search_call,
+// including open_page and find_in_page. Keep all items in the client reply.
+function searchCount(items) {
+  let count=0;
+  for(const item of items) {
+    if(!item || item.type!=="web_search_call" || (item.status && item.status!=="completed")) continue;
+    const a=item.action;
+    if(!a || a.type!=="search") continue;
+    const valid=q=>typeof q==="string" && q.trim().length>0;
+    const queries=Array.isArray(a.queries) ? a.queries.filter(valid).length : 0;
+    count+=queries || (valid(a.query) ? 1 : 0);
+  }
+  return Math.min(count,10000);
+}
+function searchTools(count,preview) {
+  return {web_search:preview?0:count,web_search_preview:preview?count:0};
+}
+function imageRequest(req) {
+  check(IMAGE_MODELS.includes(req.model),"Unknown image model");
+  // Image 2 refuses stream=true. Fetch one ordinary reply and emit only
+  // completed events. Image 1 supports native SSE, including usage.
+  const bridge=req.stream && req.model==="muse-image-2.0";
+  const out={stream:!!req.stream && !bridge,state:{image:true,bridge:!!bridge}};
+  if(out.stream) out.nativeResponse=true;
+  if(req.form) {
+    const seen=Object.create(null);
+    const files=req.form.files.map(f=>{
+      const n=seen[f.field]||0;
+      seen[f.field]=n+1;
+      return {field:f.field,from:n ? f.field+"#"+n : f.field};
+    });
+    out.form={fields:Object.assign({},req.form.fields),files};
+    if(bridge) out.form.fields.stream="false";
+  } else {
+    check(object(req.body),"Image JSON expected");
+    out.body=Object.assign({},req.body);
+    if(bridge) out.body.stream=false;
+  }
+  if(bridge) delete (out.body || out.form.fields).partial_images;
+  return out;
+}
+function imageResponse(ctx,raw) {
+  const data=JSON.parse(raw);
+  if(data.error) return {body:raw};
+  const images=(Array.isArray(data.data)?data.data:[data.data]).filter(x=>object(x) &&
+    [x.b64_json,x.url].some(v=>typeof v==="string" && v.trim().length>0));
+  // The stock zero-count fallback retains n. Never charge a successful
+  // Images response with no delivered image, or retry paid generation here.
+  if(!images.length) return {error:{status:422,code:"empty_image_result",message:"Meta returned no image"}};
+  if(!ctx.state.bridge) return {body:raw};
+  const type=ctx.path===EDIT?"image_edit.completed":"image_generation.completed";
+  const body=images.map((item,index)=>{
+    const event={type,output_index:index,created_at:data.created};
+    for(const k of ["b64_json","url","revised_prompt","size","background","output_format","quality"]) {
+      const value=item[k]!==undefined ? item[k] : data[k];
+      if(value!==undefined) event[k]=value;
+    }
+    if(index===images.length-1 && object(data.usage)) event.usage=data.usage;
+    return "event: "+type+"\ndata: "+JSON.stringify(event)+"\n\n";
+  }).join("");
+  return {body:body+"data: [DONE]\n\n",contentType:"text/event-stream"};
+}
 export function convertRequest(ctx,req) {
+  if(ctx.path===GENERATE || ctx.path===EDIT) return imageRequest(req);
+  if(ctx.path===RESPONSES) {
+    check(object(req.body),"Responses JSON expected");
+    const tools=Array.isArray(req.body.tools)?req.body.tools:[];
+    const search=tools.find(t=>t && (t.type==="web_search" || t.type==="web_search_preview"));
+    if(!TEXT_MODELS.includes(req.model) || !search) return {body:req.body,nativeResponse:true};
+    return {body:req.body,state:{search:true,preview:search.type==="web_search_preview"}};
+  }
+  // The dedicated catalog test never submits a generation.
   check(ctx.path===TEST_PATH && req.model===CATALOG_CHECK && req.body &&
     req.body.model===CATALOG_CHECK && !req.stream,"Use the non-streaming channel catalog check");
   return {method:"GET",path:LIST,stream:false,state:{testCatalog:true}};
 }
-export function convertStreamEvent() {
-  return {error:{status:400,message:"Channel catalog check does not stream"}};
+export function convertStreamEvent(ctx,input) {
+  if(!ctx || ctx.path!==RESPONSES || !ctx.state || !ctx.state.search)
+    return {error:{status:400,message:"Channel catalog check does not stream"}};
+  const state=ctx.state;
+  if(input.done) return state.settled ? {} : {tools:searchTools(state.partial||0,state.preview)};
+  const out={events:[input.event?{event:input.event,data:input.data}:{data:input.data}]};
+  if(state.settled || input.data==="[DONE]") return out;
+  const e=JSON.parse(input.data);
+  if(e.type==="response.output_item.done" && e.item && e.item.type==="web_search_call") {
+    out.state=Object.assign({},state,{partial:Math.min(10000,(state.partial||0)+searchCount([e.item]))});
+  }
+  // Tool counts from multiple hooks add up. Report once, never at both
+  // output_item.done and response.completed.
+  if(["response.completed","response.done","response.incomplete","response.failed"].includes(e.type)) {
+    const items=e.response && e.response.output;
+    const count=Array.isArray(items) && items.some(x=>x && x.type==="web_search_call") ?
+      searchCount(items) : (state.partial || 0);
+    out.tools=searchTools(count,state.preview);
+    out.state=Object.assign({},state,{settled:true});
+  }
+  return out;
 }
 function catalogError(message,status) {
   return {error:{status:status||502,message:message}};
@@ -206,6 +299,16 @@ function recoverCatalog(state,newIDs) {
     state:{recovery:step+1,until:until,ids:ids}};
 }
 export function convertResponse(ctx,resp) {
+  if(ctx && [RESPONSES,GENERATE,EDIT].includes(ctx.path)) {
+    // Returning a body for non-2xx preserves the upstream status and error.
+    if(resp.status<200 || resp.status>=300) return {body:resp.body||""};
+    if(ctx.path!==RESPONSES && ctx.state && ctx.state.image) return imageResponse(ctx,resp.body);
+    if(ctx.state && ctx.state.search) {
+      const data=JSON.parse(resp.body);
+      return {body:resp.body,tools:searchTools(searchCount(data.output||[]),ctx.state.preview)};
+    }
+    return {body:resp.body};
+  }
   const test=ctx && ctx.path===TEST_PATH && ctx.state && ctx.state.testCatalog===true;
   check(ctx && (test || ctx.path===LIST) && resp,"Unexpected model list response");
   if(resp.status===401 || resp.status===403) return catalogError("上游拒绝读取模型目录，请检查已保存的密钥和权限。",resp.status);

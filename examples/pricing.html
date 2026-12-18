@@ -25,7 +25,7 @@ article b{font:600 16px ui-monospace,monospace}small,footer{color:#4c6180}output
 <main>
 <header><span>NEW API　/　META　 · 　2026-12-18　 ·　 USD</span>
 <h1>Meta 官方原价配置</h1>
-<p>适用 New API v1.0.0-rc.53 和 Meta 插件 v2.0.4。rc.47 只参考视频任务价格。此页可离线使用，不读取密钥、不连接上游、不保存后台配置。</p>
+<p>适用 New API v1.0.0-rc.53 和 Meta 插件 v2.0.5。rc.47 只参考视频任务价格。此页可离线使用，不读取密钥、不连接上游、不保存后台配置。</p>
 <a href="https://dev.meta.ai/docs/pricing-rate-limits" target="_blank" rel="noreferrer">Meta 官方价目表 ↗</a>　<a href="https://docs.newapi.pro/zh/docs/guide/feature-guide/admin/billing-expression" target="_blank" rel="noreferrer">New API 计费表达式 ↗</a></header>
 <section>
 <h2>1　复制要配置的型号</h2>
@@ -44,7 +44,7 @@ article b{font:600 16px ui-monospace,monospace}small,footer{color:#4c6180}output
 <h2>3　合并工具价格</h2>
 <p>同一页选择「工具价格 → 切换到 JSON」。只合并下面这些键，保留原有设置。单位为美元／千次。Image 1 的 Responses 计费依赖最后一项。网页搜索按实际查询量定价，示例按一项事件对应一次查询验证。</p>
 <pre id="tools"></pre><button id="copytools">复制工具价格 JSON</button>
-<p class="note">Images 接口按可识别的成功图片数量调整。原版对 HTTP 200 且返回空数组仍会按申请张数结算，需单独对账。Responses 的图片工具只按有结果的完成项计数。工具与模型价格都生效后再开放。</p>
+<p class="note">Images 接口按可识别的成功图片数量调整。插件对无图的普通 Images JSON 结果返回错误。搜索按查询条数计费，打开网页不增加查询次数。Responses 的图片工具只按有结果的完成项计数。工具与模型价格都生效后再开放。</p>
 </section>
 <section>
 <h2>4　视频用量与客户实扣试算</h2>

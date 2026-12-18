@@ -19,7 +19,7 @@ def db(sql):
  s=subprocess.check_output(['docker','compose','exec','-T','db','psql','-U','muse','-d','muse','-Atc',sql],cwd=base,stdin=subprocess.DEVNULL,text=True)
  return s.strip()
 assert db("SELECT base_url FROM channels WHERE status=1")=='https://api.meta.ai'
-assert db("SELECT version FROM task_plugins WHERE active AND enabled AND key='meta-muse-video'")=='2.0.4'
+assert db("SELECT version FROM task_plugins WHERE active AND enabled AND key='meta-muse-video'")=='2.0.5'
 video_only=':v1.0.0-rc.47@' in subprocess.check_output(['docker','inspect','-f','{{.Config.Image}}','newapi-meta-qa-new-api-1'],text=True)
 def balances():
  return tuple(int(i) for i in db('SELECT quota,used_quota FROM users WHERE id=1').split('|'))

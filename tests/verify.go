@@ -73,7 +73,7 @@ func checkMode(meta jsplugin.Meta, want string) {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		panic(err)
 	}
-	if meta.Key != "meta-muse-video" || meta.Version != "2.0.4" || len(meta.Models) != 1 || meta.Models[0] != "muse-video-2.0" {
+	if meta.Key != "meta-muse-video" || meta.Version != "2.0.5" || len(meta.Models) != 1 || meta.Models[0] != "muse-video-2.0" {
 		panic("unexpected task metadata")
 	}
 	for _, field := range []string{"keyHint", "channelConfig", "relay"} {

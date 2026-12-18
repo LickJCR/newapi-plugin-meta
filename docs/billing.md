@@ -1,10 +1,10 @@
 # 按 Meta 官方原价设置 New API
 
-2026-12-18 核对 [Meta Model API 的 Standard 按量价格](https://dev.meta.ai/docs/pricing-rate-limits)。金额均为美元。此处按服务用量计价，不计订阅权益、税费、充值折扣和换汇。宿主为 [New API v1.0.0-rc.53](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/pkg/billingexpr/expr.md)。文本、搜索和图片的扣费试验使用隔离模拟数据。[2.0.4 视频真实对账记录](history/25-官方用量与倍率结算.md)已核对官方任务用量、站内用户、令牌和消费日志。未核对 Meta 最终账单。
+2026-12-18 核对 [Meta Model API 的 Standard 按量价格](https://dev.meta.ai/docs/pricing-rate-limits)。金额均为美元，不含订阅权益、税费、充值折扣和换汇。以 [New API v1.0.0-rc.53](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/pkg/billingexpr/expr.md) 为基准。[本轮逐笔核对](history/26-九模型实测与搜索计费修复.md)覆盖六项文本、两项图片和一项视频。站内实扣和供应商最终账单分别核对，本次没有读取供应商发票。
 
 - [离线配置页](../examples/pricing.html) 可下载后用浏览器打开，可复制型号、表达式和工具项，并试算文本费用、视频标准价与客户实际倍率。无需输入密钥。
 - [可机器读取的配置参考](../examples/prices-usd.json) 按字段摘取使用。不要把整个文件导入后台或替换其他模型的设置。
-- [原版后台和模拟账本结果](../tests/evidence/prices.txt) 给出用户与令牌额度实测。视频用量另见[两版 48 个结算用例](../tests/evidence/usage-204.txt)。
+- [原版后台和模拟账本结果](../tests/evidence/usage-205.txt) 给出用户与令牌额度实测。2.0.4 视频用量另见[两版 48 个结算用例](../tests/evidence/usage-204.txt)。
 
 ## 填写位置
 
@@ -73,7 +73,7 @@ param("input") != nil ? tier("responses", fixed(0)) : tier("image", fixed(0.01))
 
 原版对 Images 只保留 n 等计费参数，按 image_count 收费。标准 Responses 请求含 input，基础费用为零，按有结果的完成项 `image_generation_call` 收工具费，每千次 10 美元即每张 0.01 美元。这避免了基础费和工具费同时计算。未按上述规则覆盖时，[宿主内置工具价格](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/setting/operation_setting/tools.go) 对图片生成默认每千次 150 美元。若站点只使用 Images 且已关闭对应的 Responses 路由，两个型号可以采用相同的 image_count 公式。
 
-**已知差异**　隔离实测两个 Images 型号均可把申请 2 张、仅返回 1 张的账单调为 5000 额度。明确 HTTP 400 失败为 0。若 HTTP 200 却是空数组，[原版图片用量逻辑](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/relay/channel/openai/relay_image.go#L52-L86) 保留申请数，模拟申请一张、返回零张仍扣 5000。表达式不能辨认该异常，需单独核对并退回多扣部分。Image 1 的 Responses 路径以完成项计数，在模拟 0、1、2 张时分别为 0、5000、10000 额度。未核对真实的图片安全过滤、工具结构或官方账单。
+**空图片**　隔离实测两个 Images 型号均可把申请 2 张、仅返回 1 张的账单调为 5000 额度。明确 HTTP 400 失败为 0。若 HTTP 200 却是空数组，[原版图片用量逻辑](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/relay/channel/openai/relay_image.go#L52-L86) 会保留申请数量。2.0.5 检查普通 JSON 结果，缺少非空 `b64_json` 和 `url` 时返回 422，不产生图片费。此项用模拟空结果验收。Image 1 原生 SSE 仍依赖宿主对完成事件和断流的处理。Image 1 的 Responses 路径以生成工具完成项计数，在模拟 0、1、2 张时分别实扣 0、5000、10000 额度。
 
 ## SAM 3.1
 
@@ -87,7 +87,9 @@ tier("single_image", fixed(0.0025))
 
 ## 工具价格
 
-下面是**局部合并示例**，保留现有其他键。前六个键仅针对三个文本系列。官方 `web_search` 每千次查询 2.50 美元，另收模型 Token。按[原版工具计数](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/relay/common/tool_usage.go)覆盖两个可能的计数名。默认每千次 10 美元。1 个事件对应 1 个查询已模拟验证。如果一次事件代表多次查询或没有计数事件，需按实际返回再对账。图片模型内部检索按 Meta 规则不加收文本搜索费。
+下面是**局部合并示例**，保留现有其他键。前六个键仅针对三个文本系列。官方 `web_search` 每千次查询 2.50 美元，另收模型 Token。按[原版工具计数](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/relay/common/tool_usage.go)覆盖两个可能的工具名称。未覆盖时宿主默认每千次 10 美元。图片模型内部检索不另收文本搜索费。
+
+2.0.5 对声明联网搜索工具的文本 Responses 使用[转换钩子的工具计数](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/pluginkit/v1.md#converters)。只对成功搜索动作的非空 `queries` 逐条计数，缺少列表时读取 `query`。打开网页、页内查找和未完成动作不增加查询数。保留客户端收到的原始事件。流式按最终输出结算一次，项目完成事件只提供后备计数。以当前换算为例，一次搜索后打开两页，工具费为 1250 额度，加上模型 Token 费。自定义客户端函数未配置工具价格时只有两轮请求各自的 Token 费。
 
 ```json
 {

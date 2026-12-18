@@ -95,6 +95,44 @@ for name in [m,'sam-3.1','muse-spark-1.3','muse-voice-transcribe-1.0','muse-real
  add('unrelated model '+name,'convertResponse',detail,dict(status=200,body='{"id":"other","object":"model"}'),error(502,'上游单模型查询没有返回指定模型 '+name+'。'))
 for key in ['previous_response_id','conversation','store','background','file_id','vector_store_ids']:
  add('shared resources '+key,'prepareRequest',dict(path='/v1/responses'),dict(model='muse-spark-1.3',body={key:'other'}),'stateless')
+# rc.53 provider billing regression. Synthetic frames cover the distinction
+# between search requests, open page actions and final stream summaries.
+rp='/v1/responses'
+text='muse-spark-1.3'
+state=dict(search=True,preview=False)
+sc=dict(path=rp,state=state)
+payload=dict(model=text,input='qa',tools=[dict(type='web_search')])
+add('count responses searches','convertRequest',dict(path=rp),dict(body=payload,model=text),dict(body=payload,state=state))
+basic=dict(model=text,input='qa')
+add('ordinary responses','convertRequest',dict(path=rp),dict(body=basic,model=text),dict(body=basic,nativeResponse=True))
+def web(kind,**fields):
+ return dict(type='web_search_call',status='completed',action=dict(type=kind,**fields))
+one=web('search',query='a')
+other=[web('open_page'),web('find_in_page')]
+for label,items,count in [('one', [one]+other,1), ('open only',other,0),
+ ('multi',[web('search',queries=['a','b'],query='a')]+other,2),
+ ('empty strings',[web('search',queries=[' ','b'])],1),
+ ('failed',[dict(one,status='failed')],0),('unrelated',[dict(type='function_call',name='web_search')],0)]:
+ raw=json.dumps(dict(status='completed',output=items))
+ add('queries '+label,'convertResponse',sc,dict(status=200,body=raw),dict(body=raw,tools=dict(web_search=count,web_search_preview=0)))
+event=dict(event='response.output_item.done',data=json.dumps(dict(type='response.output_item.done',item=one)))
+pending=dict(state,partial=1)
+add('pending query','convertStreamEvent',sc,event,dict(events=[event],state=pending))
+frame=dict(data=json.dumps(dict(type='response.completed',response=dict(output=[one]+other))))
+settled=dict(state,settled=True,partial=1)
+add('no duplicate count','convertStreamEvent',dict(sc,state=pending),frame,dict(events=[frame],state=settled,tools=dict(web_search=1,web_search_preview=0)))
+add('no duplicate on EOF','convertStreamEvent',dict(sc,state=settled),dict(done=True),{})
+add('EOF fallback','convertStreamEvent',dict(sc,state=pending),dict(done=True),dict(tools=dict(web_search=1,web_search_preview=0)))
+add('preview name','convertResponse',dict(sc,state=dict(state,preview=True)),dict(status=200,body=json.dumps(dict(output=[one]))),dict(body=json.dumps(dict(output=[one])),tools=dict(web_search=0,web_search_preview=1)))
+add('keep vendor rejection','convertResponse',sc,dict(status=400,body='{}'),dict(body='{}'))
+ip=dict(path='/v1/images/generations')
+im='muse-image-2.0'
+v=dict(model=im,prompt='qa',stream=True,partial_images=1)
+add('image 2 bridge','convertRequest',ip,dict(model=im,stream=True,body=v),dict(body=dict(model=im,prompt='qa',stream=False),state=dict(image=True,bridge=True),stream=False))
+v=dict(model='muse-image-1.0',prompt='qa',stream=True)
+add('image 1 native','convertRequest',ip,dict(model=v['model'],stream=True,body=v),dict(body=v,state=dict(image=True,bridge=False),stream=True,nativeResponse=True))
+add('empty images','convertResponse',dict(ip,state=dict(image=True)),dict(status=200,body='{"data":[]}'),dict(error=dict(status=422,code='empty_image_result',message='Meta returned no image')))
+add('missing image bytes','convertResponse',dict(ip,state=dict(image=True)),dict(status=200,body='{"data":[{"b64_json":""}]}'),dict(error=dict(status=422,code='empty_image_result',message='Meta returned no image')))
 for c in cases:
  if c['args'][-1] is None:c['args'].pop()
  if 'expectedError' in c and not c['expectedError']:c['expectedError']='task' if 'protocol' in c['name'] else 'Task'

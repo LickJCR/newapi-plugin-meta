@@ -12,12 +12,15 @@
 | Base URL | `https://api.meta.ai`。插件预填官方根地址，不追加 `/v1`、端口、路径或查询串 |
 | 密钥 | 单行原始 Meta Key，省略 Bearer。编辑时留空保留已有 Key |
 | 模型获取 | 点「从上游获取」，按实际目录勾选，点添加并保存。不改已有勾选时只关闭窗口即可 |
+| 透传请求体 | rc.53 在当前 Meta 渠道启用，保存后重开确认。繁体界面为「透傳請求體」 |
 | 模型映射与覆盖 | 留空，使用原型号。不要覆写认证头和模型标识 |
 | 分组 | 选允许使用这些型号的分组，客户令牌使用相应分组并按需限制模型 |
 | 测试模型 | `muse-catalog-check`，另设零价，不加入该渠道的模型集合 |
 | 免费目录检查目标 | 默认 `muse-video-2.0`。若仅检查渠道连通性可选任意可见模型，或指定单一型号 |
 | 可信客户端申报外部视频时长 | 公共渠道关闭。仅为受控客户端考虑开启 |
 | 自动同步 | 建议关闭。先验证协议、价格和权限再手工开放新型号 |
+
+**保留客户提供的字段**　2.0.5 在 Responses 和 Images 上使用原版插件的转换钩子。原版 rc.53 [不允许这些路由同时声明透传](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/pluginkit/v1.md#converters)。由[渠道开关](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/relay/common/relay_info.go#L326-L344)保留原始请求体。关闭时可能过滤 `safety_identifier` 等参数。本版使用原模型名和官方协议，打开前请确认这个渠道不依赖重定向、参数覆盖或其他格式转换，保持其他渠道和全局设置原样。该设置不会改变上游认证或分组倍率。仍需客户端提供不含个人信息的稳定标识。
 
 **编辑已有渠道**　普通插件渠道的「从上游获取」读取服务器已保存的连接参数。在弹窗新填 Key 后直接点获取仍可能读到旧值。确实更换时先保存，关闭后重开再取。没有更换时无需重填。新建渠道用当前表单预览。见[原版表单逻辑](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/web/src/features/channels/components/drawers/channel-mutate-drawer.tsx#L1304-L1356)。
 
