@@ -255,6 +255,103 @@ def check_link():
     print("PASS entry linked with verified TLS exit")
 
 
+def entry_configs(conf, linked):
+    """Refuse drift before changing the source on either saved mode."""
+    original = json.loads((HOME / "gost.json").read_bytes())
+    auth = original["services"][0]["handler"]["auth"]
+    expected = base["gost"](conf["bind"], conf["port"], conf["client"], conf["source"],
+                            auth["username"], auth["password"], conf["dns"])
+    ensure(original == expected, "unexpected entry authentication or routing policy")
+    url = "socks5h://{username}:{password}@{bind}:{port}".format(**auth, **conf)
+    ensure((HOME / "proxy.url").read_text().strip() == url, "entry credentials differ")
+    result = {HOME / "gost.json": original}
+    if linked:
+        pair = read(ENTRY)
+        path = ENTRY / "tls/gost.json"
+        spec = json.loads(path.read_bytes())
+        peer = spec["chains"][0]["hops"][0]["nodes"][0]["connector"]["auth"]
+        ensure(spec == entry_spec(original, pair, peer), "unexpected tunnel policy")
+        result[path] = spec
+    return result
+
+
+def replace_file(path, data):
+    st = path.stat()
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        try:
+            tmp.write(data)
+            tmp.flush()
+            os.fchown(tmp.fileno(), st.st_uid, st.st_gid)
+            os.fchmod(tmp.fileno(), st.st_mode & 0o777)
+            os.fsync(tmp.fileno())
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+
+
+def set_source(args):
+    """Keep credentials and both exit modes. Only touch the dedicated IPv4 entry."""
+    old = base["saved"]()
+    new = dict(old, client=base["client_source"](args, old["bind"]))
+    linked = ENTRY.exists()
+    cmd = LINK_CMD if linked else base["COMPOSE"]
+
+    def verify(conf):
+        ensure(base["saved"]() == conf, "wrong installed source policy")
+        if linked:
+            check_link()
+        else:
+            base["check"](conf)
+        return entry_configs(conf, linked)
+
+    configs = verify(old)
+    if old == new:
+        print("Source policy already active")
+        return
+    ensure(not run("ss", "-H", "-4tn", "state", "established", "sport", "=", str(old["port"])),
+           "entry has active clients, retry when idle")
+    files = {HOME / f: (HERE / f).read_bytes() for f in ("proxy.py", "check-client.py")}
+    for path, spec in configs.items():
+        svc = spec["services"][0]
+        if new["client"] == base["ANY_CLIENT"]:
+            svc.pop("admission")
+            spec.pop("admissions")
+        else:
+            svc["admission"] = "trusted"
+            spec["admissions"] = [dict(name="trusted", whitelist=True, matchers=[new["client"]])]
+        files[path] = (json.dumps(spec) + "\n").encode()
+    manifests = [base["STATE"]] + ([ENTRY / "manifest.json"] if linked else [])
+    before = {p: p.read_bytes() for p in [*files, *manifests]}
+    restarted = replaced = False
+    try:
+        for path, data in files.items():
+            replace_file(path, data)
+        for path in manifests:
+            rec = json.loads(before[path])
+            if path == base["STATE"]:
+                rec["config"] = new
+            for name in rec["hashes"]:
+                if path.parent / name in files:
+                    rec["hashes"][name] = digest(path.parent / name)
+            replace_file(path, (json.dumps(rec) + "\n").encode())
+        entry_configs(new, linked)
+        restarted = True
+        up(cmd)
+        base["firewall"](old, "replace", new)
+        replaced = True
+        verify(new)
+    except (Exception, KeyboardInterrupt):
+        for path, data in before.items():
+            replace_file(path, data)
+        if restarted:
+            up(cmd)
+        if replaced:
+            base["firewall"](new, "replace", old)
+        verify(old)
+        raise
+    print("Entry source policy updated. Authentication and api.meta.ai:443 restriction retained.")
+
+
 def unlink():
     c = base["saved"]()
     if ENTRY.exists():
@@ -302,6 +399,7 @@ def main():
     add.add_argument("--listen-ip6", required=True)
     add.add_argument("--port", type=int, default=11082)
     add.add_argument("--dns", action="append")
+    base["source_options"](sub.add_parser("set-source", help="change only IPv4 client access"))
     for action in ("link", "check-link", "check-exit", "unlink", "uninstall-exit"):
         sub.add_parser(action)
     a = parser.parse_args()
@@ -312,6 +410,8 @@ def main():
         fcntl.flock(fd, fcntl.LOCK_EX)
         if a.cmd == "exit":
             install_exit(a)
+        elif a.cmd == "set-source":
+            set_source(a)
         else:
             {"link": link, "check-link": check_link, "check-exit": check_exit,
              "unlink": unlink, "uninstall-exit": uninstall_exit}[a.cmd]()

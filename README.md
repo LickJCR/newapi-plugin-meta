@@ -33,4 +33,4 @@
 
 **验证范围**　原版宿主和模拟 Meta 已验证 9＋1 的代表性调用。真实 Meta 已验证目录和视频文生任务。Mac 通过网关两次取得 4 秒成片并完整解码，站内账本各计 0.32 美元。[实测和费用边界](docs/history/19-原价上线与真实视频验收.md)包含一条上游直连对照。其余模型、编辑和续写仍缺少真实付费验收。共享项目的上游文件 ID、会话历史和完整视频列表有兼容限制，见[调用边界](docs/usage.md)。
 
-[变更记录](CHANGELOG.md) · [可复现实验](tests/README.md) · [验收记录](docs/verification.md) · [历史开发记录，23 个主题](docs/history/README.md)
+[变更记录](CHANGELOG.md) · [可复现实验](tests/README.md) · [验收记录](docs/verification.md) · [历史开发记录，24 个主题](docs/history/README.md)

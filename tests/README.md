@@ -45,4 +45,4 @@ shellcheck deploy/*.sh
 
 ## 代理策略和链路
 
-`python3 -B -m unittest discover -s tests -p 'test_*.py'` 运行 16 个本机 IPv6 工具用例和 12 个代理策略用例。另运行 `shellcheck deploy/*.sh deploy/proxy/*.sh`。测试本身不会连接服务器。真实 Linux 检查、原五个出口和断线测试见[第 21 章](../docs/history/21-专用代理与实际出口验收.md)。
+`python3 -B -m unittest discover -s tests -p 'test_*.py'` 运行 16 个本机 IPv6 工具用例和 16 个代理策略用例。另运行 `shellcheck deploy/*.sh deploy/proxy/*.sh`。测试本身不会连接服务器。真实 Linux 检查、原五个出口和断线测试见[第 21 章](../docs/history/21-专用代理与实际出口验收.md)。任意来源和单一来源互转、重复执行和防火墙失败恢复在本地模拟，线上多来源与身份校验见[第 24 章](../docs/history/24-代理来源策略与验证.md)。

@@ -1,4 +1,4 @@
-"""A single host and port, a single allowed IPv4 client and only Meta HTTPS."""
+"""Authenticated IPv4 entry for Meta HTTPS, with an optional source restriction."""
 import argparse
 import fcntl
 import hashlib
@@ -13,6 +13,7 @@ import sys
 import time
 
 NAME = "newapi-meta-proxy"
+ANY_CLIENT = "*"  # Only selected via --any-ip. Missing/empty sources never mean public.
 HOME = Path("/opt") / NAME
 HERE = Path(__file__).resolve().parent
 SYSTEM = Path("/etc/systemd/system")
@@ -60,15 +61,30 @@ def address(value, ver, public=True):
     return str(a)
 
 
-def settings(a):
-    bind = address(a.listen_ip, 4, False)
+def source_options(parser):
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--allow-ip", help="restrict clients to one IPv4 address")
+    group.add_argument("--any-ip", action="store_true",
+                       help="allow all IPv4 sources, still require credentials and api.meta.ai:443")
+
+
+def client_source(a, bind):
+    if getattr(a, "any_ip", False):
+        ensure(a.allow_ip is None, "conflicting source options")
+        return ANY_CLIENT
     client = address(a.allow_ip, 4, False)
     ip = ipaddress.ip_address(client)
     ensure(ip.is_global or any(ip in ipaddress.ip_network(s) for s in (
         "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")), "public or RFC1918 source required")
+    ensure(client != bind, "test from a separate client")
+    return client
+
+
+def settings(a):
+    bind = address(a.listen_ip, 4, False)
+    client = client_source(a, bind)
     source = address(a.source6, 6)
     ensure(1024 <= a.port <= 65535, "invalid listener port")
-    ensure(client != bind, "test from a separate client")
     dns = [address(d, 4, False) for d in a.dns or ["8.8.8.8", "8.8.4.4"]]
     if a.nft_chain:
         ensure(re.fullmatch(r"[a-zA-Z_]\w{0,40}:[a-zA-Z_]\w{0,40}", a.nft_chain, re.ASCII)
@@ -81,19 +97,25 @@ def settings(a):
 
 
 def gost(bind, port, client, source, user, password, dns):
-    return {
+    ensure(client and user and password, "source policy and credentials required")
+    config = {
         'log':{'level':'warn','format':'json'},
         'services':[{
             'name':'meta-only','addr':f'{bind}:{port}','interface':source,
-            'admission':'trusted','bypass':'meta','resolver':'v6',
+            'bypass':'meta','resolver':'v6',
             'handler':{'type':'socks5','auth':{'username':user,'password':password},
                        'metadata':{'udp':False,'bind':False}},
             'listener':{'type':'tcp'},
         }],
-        'admissions':[{'name':'trusted','whitelist':True,'matchers':[client]}],
         'bypasses':[{'name':'meta','whitelist':True,'matchers':['api.meta.ai:443']}],
         'resolvers':[{'name':'v6','nameservers':[{'addr':x+':53','only':'ipv6','timeout':'4s','ttl':'60s'} for x in dns]}],
     }
+    if client != ANY_CLIENT:
+        config['services'][0]['admission'] = 'trusted'
+        config['admissions'] = [{'name':'trusted','whitelist':True,'matchers':[client]}]
+    else:
+        ensure(ipaddress.ip_address(bind).version == 4, "only the IPv4 entry can use --any-ip")
+    return config
 
 
 def fw_files():
@@ -101,11 +123,12 @@ def fw_files():
 
 
 def fw_rule(conf):
-    return ('iifname "{device}" ip saddr {client} ip daddr {bind} tcp dport {port} '
+    src = '' if conf["client"] == ANY_CLIENT else 'ip saddr {client} '
+    return ('iifname "{device}" ' + src + 'ip daddr {bind} tcp dport {port} '
             'counter accept comment "' + TAG + '"').format(**conf)
 
 
-def firewall(conf, action):
+def firewall(conf, action, replacement=None):
     # Only a narrow additional accept rule in an explicitly specified inet chain.
     if not conf["chain"]:
         return
@@ -118,10 +141,16 @@ def firewall(conf, action):
         line, handle = matches[0].rsplit(" # handle ", 1)
         line = re.sub(r"counter packets \d+ bytes \d+", "counter", line)
         ensure(line == fw_rule(conf) and handle.isdigit(), "firewall marker conflict")
+        if action == "replace":
+            ensure(replacement == dict(conf, client=replacement["client"]),
+                   "only the source policy may change")
+            rule = f"replace rule inet {table} {chain} handle {handle} {fw_rule(replacement)}\n"
+            run("nft", "-c", "-f", "-", stdin=rule.encode())
+            run("nft", "-f", "-", stdin=rule.encode())
         if action == "remove":
             run("nft", "delete", "rule", "inet", table, chain, "handle", handle)
         ensure(action != "preflight", "existing firewall rule")
-    elif action == "check":
+    elif action in ("check", "replace"):
         raise Error("missing firewall rule")
     elif action in ("sync", "preflight"):
         rule = f"insert rule inet {table} {chain} {fw_rule(conf)}\n"
@@ -220,7 +249,7 @@ def check(c):
     if linked:
         print("Tunnel configured. Also run tunnel.py check-link and check-exit on their respective hosts.")
     print("PASS local IPv4 listener, IPv6 HTTPS, ownership and configured firewall."
-          " Run check-client.py on the allowed IPv4 server for end-to-end verification.")
+          " Run check-client.py from a client for end-to-end verification.")
 
 
 def remove(c, rollback=False):
@@ -295,7 +324,7 @@ def main():
     sub = p.add_subparsers(dest="action", required=True)
     add = sub.add_parser("install")
     add.add_argument("--listen-ip", required=True)
-    add.add_argument("--allow-ip", required=True)
+    source_options(add)
     add.add_argument("--source6", required=True)
     add.add_argument("--port", type=int, default=11081)
     add.add_argument("--dns", action="append")

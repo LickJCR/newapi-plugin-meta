@@ -4,8 +4,8 @@
 
 ## 给 New API 管理员
 
-1. 向代理管理员提供 New API 请求实际使用的**固定 IPv4 出口**。不要填客户电脑 IP、CDN 入口或随意一个 Docker 内网地址。保留原渠道配置，等在途任务结束。
-2. 上传并激活 [plugin.js](../plugin.js)，渠道绑定 Meta，Base URL 用 `https://api.meta.ai`，Key 填 Meta 官方 Key。只在该渠道编辑页的「其他 → 渠道额外设置 → 代理地址」粘贴单行 `socks5h://用户名:密码@入口IPv4:端口`。如果敏感字段灰色，使用有写入权限的管理员。不要把代理 URL 填入 Base URL、请求头、插件字段或系统环境变量。
+1. 取得管理员私下提供的代理地址。采用任意来源模式时，无需提交客户 IP，更换网络也不需要重新登记。只有启用单一来源限制时才需要提供 New API 实际使用的公网 IPv4。保留原渠道配置，等在途任务结束。
+2. 上传并激活 [plugin.js](../plugin.js)，渠道绑定 Meta，Base URL 用 `https://api.meta.ai`，Key 填 Meta 官方 Key。已保存的 Key 无需重填。在「渠道管理 → 编辑 → 其他设置 → 渠道额外设置 → 代理地址」粘贴单行 `socks5h://用户名:密码@入口IPv4:端口`。如果敏感字段灰色，使用有写入权限的管理员。不要把代理 URL 填入 Base URL、请求头、插件字段或系统环境变量。
 3. 保存，重开已有渠道。代理地址存入原生 `setting.proxy`。原版 [表单](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/web/src/features/channels/components/drawers/channel-mutate-drawer.tsx#L5060-L5083)和 [HTTP 客户端](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/service/http_client.go#L298-L312)处理这项配置。只使用受信的自管节点。
 4. rc.53 可以读取实际目录，再做已配置的零价检查。rc.47 的任务渠道按[旧版说明](compatibility.md)使用站内令牌调用 `POST /muse/v1/check`。网络、目录和实际生成分别验收。目录可见时，上游也可能在建任务时返回 404。
 5. 需要真实验收时，用限制为视频、额度受限的短期站内令牌执行[视频调用](usage.md)。指定 4 秒时按站内标准价约 0.32 美元。没有生成许可时到上一步为止。不要自动重试 POST。回执不确定时先查任务和账本。已完成但文件不完整时沿用原任务 ID 重新下载，核对长度和逐帧解码，最后停用临时令牌。
@@ -13,9 +13,9 @@
 
 ### 传输边界
 
-- 客户到入口采用原生 SOCKS5 用户名与密码认证，域名在代理侧解析。[RFC 1929 第 3 节](https://www.rfc-editor.org/rfc/rfc1929.html#section-3)说明代理密码以明文传输。优先使用已有的加密专网或 VPN。公网情况下限定精确源 IP、独立高熵凭据并限制访问该后台的人员。来源限制无法防止链路窃听。不要把代理 URL 发到群聊或命令历史里。
+- 客户到入口采用原生 SOCKS5 用户名与密码认证，域名在代理侧解析。[RFC 1929 第 3 节](https://www.rfc-editor.org/rfc/rfc1929.html#section-3)说明代理密码以明文传输。优先使用已有的加密专网或 VPN。任意来源模式下，持有完整地址的人可从任意可达的 IPv4 网络使用该入口。当前入口共用一组凭据，不能单独撤销某个客户。限制后台读取权限，私下交付，只用于受信环境。不要把代理 URL 发到群聊或命令历史里。
 - New API 与 Meta 之间始终校验 HTTPS 和官方主机名。代理不需要 Meta Key，不解密 Meta HTTPS。可选的双向 TLS 只保护入口至出口这一段。站内令牌只交给 New API。使用符合上游服务条款和地区要求的出口。
-- 若地址来自 NAT，白名单授权的是该公网 IP。共享 NAT 环境还要保护密码、配合私网访问控制。脚本不会安装系统级默认代理或变更默认路由。
+- 两种来源模式都只接受 SOCKS CONNECT 的目标域名 `api.meta.ai` 和 TCP 端口 `443`。访问其他域名、子域、其他端口和直接 IP 均受阻。代理不检查 HTTPS 内部的 URL 路径、模型或费用。客户仍需有效的 Meta Key。脚本不会安装系统级默认代理或变更默认路由。
 
 ## 给入口运维人员
 
@@ -27,17 +27,32 @@ ip -4 -o addr show scope global
 ip -6 -o addr show scope global
 ip -6 route show default
 # 下列变量由运维设置。ENTRY4、ENTRY6 必须已经分配在入口机。
-sudo ./install.sh --listen-ip "$ENTRY4" --allow-ip "$NEW_API_SOURCE4" \
+# 任意 IPv4 来源均须通过账号密码验证。只允许单个来源时将 --any-ip 换成 --allow-ip "$NEW_API_SOURCE4"。
+sudo ./install.sh --listen-ip "$ENTRY4" --any-ip \
   --source6 "$ENTRY6" --port 11081
 sudo ./check.sh
 ```
 
-入口和出口使用固定摘要的 GOST 容器，主机网络、非 root 进程、只读文件系统、去掉全部 capabilities。仅监听指定 IPv4、TCP 端口，只允许配置的一个来源地址、用户名密码验证、精确目标 `api.meta.ai:443`。拒绝子域、其他端口和直接 IP。禁用 UDP 和 BIND。使用[源地址绑定](https://latest.gost.run/en/tutorials/multi-homed/)、[仅 AAAA 的解析器](https://gost.run/en/concepts/resolver/)、[来源控制](https://gost.run/en/concepts/admission/)及[目标白名单](https://gost.run/en/concepts/bypass/)。DNS 缓存 TTL 配置为 60 秒。可以重复传 `--dns` 指定可信 IPv4 解析器。不会写系统 DNS。
+安装时必须在 `--any-ip` 与 `--allow-ip` 之间明确选一项。入口和出口使用固定摘要的 GOST 容器，主机网络、非 root 进程、只读文件系统、去掉全部 capabilities。入口仅监听指定 IPv4 和 TCP 端口，禁用 UDP 和 BIND。使用[源地址绑定](https://latest.gost.run/en/tutorials/multi-homed/)、[仅 AAAA 的解析器](https://gost.run/en/concepts/resolver/)、[来源控制](https://gost.run/en/concepts/admission/)及[目标白名单](https://gost.run/en/concepts/bypass/)。DNS 缓存 TTL 配置为 60 秒。可以重复传 `--dns` 指定可信 IPv4 解析器。不会写系统 DNS。
 
-- 默认不改防火墙。先在云端安全组和宿主机放行精确的源与端口，同时拒绝其他来源。已有入口只允许旧端口时，可在首次安装命令末尾增加 `--nft-chain 表名:链名 --device 入站网卡名`。只适用于已存在的 inet input 基链。工具在链首新增一条带专属注释的精确 accept 规则，通过独立 systemd timer 每分钟检查和补回。它不会改动其他规则，也不会自动创建拒绝规则。其他层的拒绝仍然有效。
+- 默认不改防火墙。云端安全组和宿主机需按所选来源策略放行该入口 IPv4 的指定 TCP 端口。已有入口只允许旧端口时，可在首次安装命令末尾增加 `--nft-chain 表名:链名 --device 入站网卡名`。只适用于已存在的 inet input 基链。工具在链首新增一条带专属注释的 accept 规则，通过独立 systemd timer 每分钟检查和补回。它不会改动其他规则，也不会自动创建拒绝规则。其他层的拒绝仍然有效。
 - 入口安装状态在 `/opt/newapi-meta-proxy`。仅授权管理员读取 `proxy.url`（0600），通过密码管理工具交付。该文件包含完整代理口令。严禁打包运行目录。相同参数重装会核验原配置，不会换密码。参数不同、归属冲突、端口占用、文件被改动时停止。不要手动修改受控文件。
-- 可选验证只需在白名单机器运行 `python3 check-client.py`，按提示在终端粘贴代理地址。脚本不需要 Meta Key，不会生成视频。也可从可信运维终端把入口 `proxy.url` 通过 SSH 管道喂给客户端检查程序。它检查身份、IPv4 入口、SOCKS IPv6 应答、官方 TLS 状态、错误密码和四个拒绝目标。若客户不能运行脚本，使用后台和真实业务验证即可。
+- 在获准使用的机器上运行 `python3 check-client.py`，按提示在终端粘贴代理地址。任意来源模式建议再从第二个网络验证。脚本不需要 Meta Key，不会生成视频。也可通过受信的 SSH 管道传入 `proxy.url`。它检查账号、IPv4 入口、SOCKS IPv6 应答、官方 TLS 状态，核对匿名、错误密码和六种越权目标均被拒绝。
 - `./check.sh` 验证本机监听、配置、IPv6 HTTPS 和可选规则。SOCKS 应答的 BND 地址只代表第一跳。核对实际出口时在任务进行中用 `ss -6tnp` 对照 `docker inspect -f '{{.State.Pid}}' newapi-meta-exit` 或直出实例的 PID，确认连接实际指向 Meta 的 IPv6 443。公网状态 200 只证明网络可达。
+
+## 已有入口切换来源策略
+
+在入口机使用新版完整的 `deploy/proxy` 工具目录。切换会短暂重建专用入口，先等在途任务和下载结束。命令会检查现有文件、容器归属和连接状态，保留原 URL、口令和隧道证书。重复执行相同策略只做检查。
+
+```sh
+cd deploy/proxy
+sudo python3 -I tunnel.py set-source --any-ip
+sudo ./check.sh
+# 如需恢复单一来源，使用原先登记的公网 IPv4
+# sudo python3 -I tunnel.py set-source --allow-ip "$NEW_API_SOURCE4"
+```
+
+命令支持直出与双节点模式，更新入口两套配置和校验记录，按原策略保留出口的来源、客户端证书和内部认证。使用受管 nftables 规则时仅替换入口自己的规则，定时器沿用新策略。其他安全组或自管防火墙须另行核对。切换失败时工具会尝试恢复原文件、容器和规则。完成后从客户端运行 `check-client.py`，并通过后台复查保存的渠道。参见[多来源验收记录](history/24-代理来源策略与验证.md)。
 
 ## 入口 IPv6 无法使用视频时
 

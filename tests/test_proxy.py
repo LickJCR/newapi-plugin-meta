@@ -1,8 +1,11 @@
 """Offline proxy policy tests. No SSH, Docker, TLS generation or root privileges."""
-from argparse import Namespace
+from argparse import ArgumentParser, Namespace
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 import importlib.util
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 
 
@@ -46,6 +49,100 @@ class ProxyPolicy(TestCase):
                       'fd51::1', '::', 'ff02::1', '8.8.8.8', '2001:db8::1'):
             with self.subTest(value=value), self.assertRaises((ValueError, p.Error)):
                 config(source6=value)
+
+    def test_source_requires_explicit_choice(self):
+        parser = ArgumentParser()
+        p.source_options(parser)
+        for argv in [[], ["--any-ip", "--allow-ip", "10.0.0.1"]]:
+            with self.subTest(argv=argv), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                parser.parse_args(argv)
+        for v in ["*", "", None, "0.0.0.0/0"]:
+            with self.subTest(v=v), self.assertRaises((ValueError, p.Error)):
+                config(allow_ip=v)
+        self.assertEqual(config(allow_ip=None, any_ip=True)["client"], p.ANY_CLIENT)
+
+    def test_any_ip_keeps_password_target_and_exit_restrictions(self):
+        direct = p.gost(self.c['bind'], 11081, p.ANY_CLIENT, ENTRY, 'example', 'fixture', self.c['dns'])
+        for cfg in (direct, t.entry_spec(direct, self.pair, self.auth)):
+            self.assertNotIn('admissions', cfg)
+            svc = cfg['services'][0]
+            self.assertNotIn('admission', svc)
+            self.assertEqual(svc['handler']['auth'], dict(username='example', password='fixture'))
+            self.assertEqual(svc['handler']['metadata'], dict(udp=False, bind=False))
+            self.assertEqual(svc['bypass'], 'meta')
+            self.assertEqual(cfg['bypasses'], [dict(name='meta', whitelist=True, matchers=['api.meta.ai:443'])])
+        self.assertEqual(t.exit_spec(self.pair, self.auth)['admissions'][0]['matchers'], [ENTRY])
+        for addr, pwd in [(EXIT, 'fixture'), (self.c['bind'], '')]:
+            with self.assertRaises(p.Error):
+                p.gost(addr, 11081, p.ANY_CLIENT, ENTRY, 'example', pwd, self.c['dns'])
+
+    def test_replace_only_the_owned_rule(self):
+        new = dict(self.c, client=p.ANY_CLIENT)
+        self.assertNotIn('saddr', p.fw_rule(new))
+        self.assertIn('iifname "eth0" ip daddr 192.0.2.11 tcp dport 11081', p.fw_rule(new))
+        raw = 'hook input\n' + p.fw_rule(self.c) + ' # handle 27'
+        with mock.patch.object(p, 'run', return_value=raw) as run:
+            p.firewall(self.c, 'replace', new)
+            self.assertEqual(run.call_count, 3)
+            self.assertIn('-c', run.call_args_list[1].args)
+            self.assertEqual(run.call_args.kwargs['stdin'].decode(),
+                             'replace rule inet site input handle 27 ' + p.fw_rule(new) + '\n')
+        for listing, target in [(raw, dict(new, port=11080)), ('hook input', new), (raw + '\n' + raw, new)]:
+            with mock.patch.object(p, 'run', return_value=listing) as run, self.assertRaises(p.Error):
+                p.firewall(self.c, 'replace', target)
+            self.assertEqual(run.call_count, 1)
+
+    def test_source_switch_idempotence_and_rollback(self):
+        for linked in (False, True):
+            with self.subTest(linked=linked), TemporaryDirectory() as tmp, redirect_stdout(StringIO()):
+                home = Path(tmp)
+                entry = home / 'tunnel'
+                state = home / 'state.json'
+                url = 'socks5h://example:fixture@192.0.2.11:11081'
+                (home / 'proxy.url').write_text(url)
+                (home / 'gost.json').write_text(json.dumps(self.g))
+                for file in ('proxy.py', 'check-client.py'):
+                    (home / file).write_text('previous program')
+                def hashes(root):
+                    return {str(x.relative_to(root)): t.digest(x) for x in root.rglob('*')
+                            if x.is_file() and x.name not in ('state.json', 'manifest.json')}
+                state.write_text(json.dumps(dict(config=self.c, hashes=hashes(home))))
+                if linked:
+                    (entry / 'tls').mkdir(parents=True)
+                    (entry / 'tls/gost.json').write_text(json.dumps(t.entry_spec(self.g, self.pair, self.auth)))
+                    (entry / 'manifest.json').write_text(json.dumps(dict(config=self.pair, hashes=hashes(entry))))
+                def saved():
+                    rec = json.loads(state.read_bytes())
+                    for path, digest in rec['hashes'].items():
+                        self.assertEqual(t.digest(home / path), digest)
+                    return rec['config']
+                def read(folder):
+                    rec = json.loads((folder / 'manifest.json').read_bytes())
+                    self.assertEqual(hashes(folder), rec['hashes'])
+                    return rec['config']
+                public = Namespace(any_ip=True, allow_ip=None)
+                single = Namespace(any_ip=False, allow_ip=self.c['client'])
+                with mock.patch.multiple(t, HOME=home, ENTRY=entry, read=read, run=mock.Mock(return_value=''),
+                                         check_link=mock.Mock(), up=mock.DEFAULT) as deps, \
+                     mock.patch.dict(t.base, STATE=state, saved=saved, check=mock.Mock(), firewall=mock.Mock()), \
+                     mock.patch.object(t.os, 'fchown'):
+                    snapshot = hashes(home)
+                    before = state.read_bytes()
+                    t.base['firewall'].side_effect = p.Error('test firewall failure')
+                    with self.assertRaises(p.Error):
+                        t.set_source(public)
+                    self.assertEqual(hashes(home), snapshot)
+                    self.assertEqual(state.read_bytes(), before)
+                    t.base['firewall'].side_effect = None
+                    deps['up'].reset_mock()
+                    t.set_source(public)
+                    t.set_source(public)
+                    deps['up'].assert_called_once_with(t.LINK_CMD if linked else t.base['COMPOSE'])
+                    self.assertEqual(saved()['client'], p.ANY_CLIENT)
+                    t.set_source(single)
+                    self.assertEqual(saved(), self.c)
+                    self.assertEqual((home / 'proxy.url').read_text(), url)
+                    self.assertEqual(json.loads((home / 'gost.json').read_bytes()), self.g)
 
     def test_acl_and_dns(self):
         for cfg, ip, src in [(self.g, '10.0.0.11', ENTRY),
