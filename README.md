@@ -6,6 +6,8 @@
 
 [离线原价配置与试算页](examples/pricing.html) · [官方价目与表达式](docs/billing.md) · [可粘贴的适配型号](examples/models.txt)
 
+[可选的 Docker IPv6 工具](docs/ipv6.md) · [四个操作脚本](deploy/) · [部署与真实视频验证](docs/history/20-IPv6工具与正式站验收.md)
+
 ## 先使用
 
 1. 在「任务插件」上传、启用并激活 [plugin.js](plugin.js)。保留旧版本。
@@ -27,4 +29,4 @@
 
 **验证范围**　原版宿主和模拟 Meta 已验证 9＋1 的代表性调用。真实 Meta 已验证目录和视频文生任务。Mac 通过网关两次取得 4 秒成片并完整解码，站内账本各计 0.32 美元。[实测和费用边界](docs/history/19-原价上线与真实视频验收.md)包含一条上游直连对照。其余模型、编辑和续写仍缺少真实付费验收。共享项目的上游文件 ID、会话历史和完整视频列表有兼容限制，见[调用边界](docs/usage.md)。
 
-[变更记录](CHANGELOG.md) · [可复现实验](tests/README.md) · [验收记录](docs/verification.md) · [历史开发记录，19 个主题](docs/history/README.md)
+[变更记录](CHANGELOG.md) · [可复现实验](tests/README.md) · [验收记录](docs/verification.md) · [历史开发记录，20 个主题](docs/history/README.md)

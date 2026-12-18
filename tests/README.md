@@ -27,3 +27,14 @@
 ## 4. 按官方价验证模拟账本
 
 按第 2 节准备另一份隔离副本，包含 `examples/prices-usd.json`。执行 `sh tests/run-isolated.sh pricing`。在测试站通过原生价格接口分别保存十个型号和工具价，检查实际生效值，模拟触发缓存、长上下文、搜索事件、图像数量、Responses 图片工具和单图分割。输出见 [prices.txt](evidence/prices.txt)。视频由第 2 节实测。HTTP 200 图片空数组保留申请数量是已知差异，测试如实记为 LIMIT。测试结束后同样清理该临时项目。
+
+## Docker IPv6 工具
+
+在仓库根目录运行以下离线检查。测试使用标准库和伪造地址，不发请求、不需要 root，也不会启动 Docker。
+
+```sh
+python3 -B -m unittest discover -s tests -p 'test_ipv6*.py'
+shellcheck deploy/*.sh
+```
+
+[部署说明](../docs/ipv6.md)和[集成验证记录](../docs/history/20-IPv6工具与正式站验收.md)列出真实 Linux 环境的复现步骤。容器重建、卸载和失败注入只在临时实例中执行。
