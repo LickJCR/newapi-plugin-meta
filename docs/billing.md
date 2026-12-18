@@ -1,6 +1,6 @@
 # 按 Meta 官方原价设置 New API
 
-2026-12-18 核对 [Meta Model API 的 Standard 按量价格](https://dev.meta.ai/docs/pricing-rate-limits)。金额均为美元。此处按服务用量计价，不计订阅权益、税费、充值折扣和换汇。宿主为 [New API v1.0.0-rc.53](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/pkg/billingexpr/expr.md)。真实上游只验证目录和详情，下述扣费试验使用隔离模拟数据。
+2026-12-18 核对 [Meta Model API 的 Standard 按量价格](https://dev.meta.ai/docs/pricing-rate-limits)。金额均为美元。此处按服务用量计价，不计订阅权益、税费、充值折扣和换汇。宿主为 [New API v1.0.0-rc.53](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/pkg/billingexpr/expr.md)。文本、搜索和图片的扣费试验使用隔离模拟数据。[视频真实对账记录](history/19-原价上线与真实视频验收.md)已核对官方任务用量、站内用户、令牌和消费日志。未核对 Meta 最终账单。
 
 - [离线配置页](../examples/pricing.html) 可下载后用浏览器打开，可复制型号、表达式和工具项，并试算文本费用。无需输入密钥。
 - [可机器读取的配置参考](../examples/prices-usd.json) 按字段摘取使用。不要把整个文件导入后台或替换其他模型的设置。

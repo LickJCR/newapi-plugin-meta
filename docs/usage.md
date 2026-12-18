@@ -13,7 +13,7 @@
 | `POST /v1/images/generations`、`POST /v1/images/edits` | Image 1 与 Image 2。已验证 JSON 和内联编辑图。请勿把图像 SDK 默认的 multipart 行为当作已验证 |
 | `POST /v1/videos` | 创建视频，JSON 或插件兼容表单，返回本站任务 ID |
 | `GET /v1/videos/{id}` | 用本站任务 ID 查询，状态为 `queued`、`in_progress`、`completed` 或 `failed` |
-| `GET /v1/videos/{id}/content` | 成功后下载。支持 HEAD 和 Range，客户端收到 MP4。查询、下载和续写都需本用户有权限的任务 |
+| `GET /v1/videos/{id}/content` | 成功后下载 MP4，可用 HEAD。Range 会转发，真实上游可能返回 HTTP 200 和完整视频。只有 206 且 Content-Range 匹配才能按段拼接，收到 200 应从头覆盖。查询、下载和续写均检查任务归属 |
 | `POST /muse/v1/files` | 视频素材上传，multipart 单文件字段 `file`，可带 `purpose=user_data`。返回本站文件任务 ID。只传给视频请求的 `file_id` |
 | `POST /muse/v1/check` | 视频专用辅助检查，JSON 中仅传视频模型名。走任务路径，可能建检查记录。后台默认检查使用另一条免费路径 |
 
