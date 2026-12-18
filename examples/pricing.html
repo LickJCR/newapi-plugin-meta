@@ -25,7 +25,7 @@ article b{font:600 16px ui-monospace,monospace}small,footer{color:#4c6180}output
 <main>
 <header><span>NEW API　/　META　 · 　2026-12-18　 ·　 USD</span>
 <h1>Meta 官方原价配置</h1>
-<p>适用 New API v1.0.0-rc.53 和 Meta 插件 v2.0.3。rc.47 只参考视频任务价格。此页可离线使用，不读取密钥、不连接上游、不保存后台配置。</p>
+<p>适用 New API v1.0.0-rc.53 和 Meta 插件 v2.0.4。rc.47 只参考视频任务价格。此页可离线使用，不读取密钥、不连接上游、不保存后台配置。</p>
 <a href="https://dev.meta.ai/docs/pricing-rate-limits" target="_blank" rel="noreferrer">Meta 官方价目表 ↗</a>　<a href="https://docs.newapi.pro/zh/docs/guide/feature-guide/admin/billing-expression" target="_blank" rel="noreferrer">New API 计费表达式 ↗</a></header>
 <section>
 <h2>1　复制要配置的型号</h2>
@@ -47,7 +47,18 @@ article b{font:600 16px ui-monospace,monospace}small,footer{color:#4c6180}output
 <p class="note">Images 接口按可识别的成功图片数量调整。原版对 HTTP 200 且返回空数组仍会按申请张数结算，需单独对账。Responses 的图片工具只按有结果的完成项计数。工具与模型价格都生效后再开放。</p>
 </section>
 <section>
-<h2>4　文本账单试算</h2>
+<h2>4　视频用量与客户实扣试算</h2>
+<p>按 Meta 标准价，输入和输出视频每秒各 0.08 美元。填写任务完成后 usage 中的秒数。倍率填 0.8 表示八折，1 表示原价，1.2 表示加价 20%。</p>
+<div class="row">
+<label>输入视频秒数<input id="vi" type="number" min="0" max="30" step="any" value="0"></label>
+<label>输出视频秒数<input id="vo" type="number" min="4" max="30" value="4"></label>
+<label>客户生效倍率<input id="vr" type="number" min="0" step="any" value="1"></label>
+<button data-rate="0.8">八折</button><button data-rate="1">原价</button><button data-rate="1.2">加价 20%</button></div>
+<output id="vcost" aria-live="polite"></output>
+<small>按每美元 500,000 额度估算。客户消费日志中的预扣和补扣相加，再减去退款，得到净扣费。为避免价格变为零，完整价格公式只放在「表达式编辑器」，请求规则倍率留空。</small>
+</section>
+<section>
+<h2>5　文本账单试算</h2>
 <p>输入总数包括缓存。Ember 1.0 超过 200,000 输入 Token 时整笔按长上下文价格。</p>
 <div class="row"><select id="tm" aria-label="文本型号"></select>
 <label>总输入<input id="total" type="number" min="0" value="100000"></label>
@@ -92,5 +103,17 @@ function calculate(){
  const i=el('tm').selectedIndex,long=i===4&&total>200000,[a,b,c]=long?[.3,.012,1.5]:rates[i];
  el('cost').textContent='$'+(((total-cache)*a+cache*b+out*c)/1e6+web*.0025).toFixed(9).replace(/0+$/,'').replace(/\.$/,'')+(long?'　长上下文价':'')
 }
-document.addEventListener('input',calculate);sync();calculate();
+function videoCost(){
+ const [i,o,r]=['vi','vo','vr'].map(id=>el(id).valueAsNumber);
+ const output=el('vcost');
+ if(!Number.isFinite(i)||i<0||i>30||!Number.isInteger(o)||o<4||o>30||
+    !Number.isFinite(r)||r<0||r*(i+o)*40000>Number.MAX_SAFE_INTEGER){
+  output.textContent='请输入 0 至 30 秒输入、4 至 30 整秒输出和有效的非负倍率';return
+ }
+ const base=(i+o)*.08,amount=base*r;
+ const usd=n=>'$'+n.toFixed(9).replace(/0+$/,'').replace(/\.$/,'');
+ output.textContent='标准价 '+usd(base)+' × '+r+' ＝ 客户价 '+usd(amount)+'　约 '+Math.round(amount*500000).toLocaleString('zh-CN')+' 额度';
+}
+for(const b of document.querySelectorAll('[data-rate]')) b.onclick=()=>{el('vr').value=b.dataset.rate;videoCost()};
+document.addEventListener('input',()=>{calculate();videoCost()});sync();calculate();videoCost();
 </script></html>

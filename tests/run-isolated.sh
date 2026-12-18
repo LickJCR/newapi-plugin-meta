@@ -28,6 +28,7 @@ python3 -u tests/qa.py
 if [ "${1:-main}" = rc47 ]; then
  python3 -u tests/rc47.py
  python3 -u tests/integration.py
+ python3 -u tests/usage_e2e.py
 elif [ "${1:-main}" = pricing ]; then
  python3 -u tests/prices.py
 elif [ "${1:-main}" = upgrade ]; then
@@ -38,4 +39,5 @@ else
  python3 -u tests/catalog_e2e.py
  python3 -u tests/voice_boundary.py
  python3 -u tests/integration.py
+ python3 -u tests/usage_e2e.py
 fi

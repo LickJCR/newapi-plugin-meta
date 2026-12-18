@@ -1,6 +1,27 @@
-# v2.0.3 验收单
+# v2.0.4 验收单
 
-**New API Plugin for Meta**　｜　2026-12-18 UTC+8　｜　[可直接上传的 JS](../plugin.js)　｜　[如何复测](../tests/README.md)
+**New API Plugin for Meta**　｜　2026-12-18 UTC+8　｜　[安装文件](../plugin.js)　｜　[复测方法](../tests/README.md)　｜　[本版测试输出摘录](../tests/evidence/usage-204.txt)
+
+```text
+meta-muse-video@2.0.4
+SHA-256 3a624d4fa06d6fc89fac9fdc300cc194c3c9c6a45663720b3a75a9acb1367406
+```
+
+| 环境 | 本版实测 |
+|---|---|
+| 原版 rc.47 | 视频模式 125＋39 项。隔离 11 个原有视频场景、24 笔新账单通过 |
+| 原版 rc.53 | 完整模式 125＋39＋133 项。隔离 14 个原有视频场景、24 笔新账单通过。另测目录、免费检查、语音拒绝、跨模型按价扣费和工具价格 |
+| 隔离账本 | 两版均覆盖 0.8、1、1.2 倍、上下调账、输入为零、字段缺失、异常值和失败退款。每版 24 笔净扣 5760000 额度，逐笔匹配客户日志 |
+| 隔离回退 | rc.53 在 2.0.3 和 2.0.4 间往返，保留渠道、密钥及价格。验证旧任务查询、下载、续写、拒绝跨用户访问 |
+| 原版 rc.53 正式站 | 激活 2.0.4，保留原有配置及 9 条旧任务。真实 4 秒视频在 Mac 完整解码。官方输入 0 秒、输出 4 秒，客户账本 160000 额度 |
+| 原版 rc.53 IPv4 测试站 | 原有独立测试实例升级，同一插件经渠道代理，另一次真实 4 秒任务、下载、解码及 160000 额度对账通过。保留 3 条旧任务 |
+| 配置页及运维工具 | 页面脚本离线试算和价格一致性通过。IPv6、代理策略共 32 项本地测试。部署和测试 Shell 脚本通过 shellcheck |
+
+[本轮明细和限制](history/25-官方用量与倍率结算.md)包含调账样例与两台机器的实际执行顺序。真实视频仅测试 1 倍文生。rc.47、八折、溢价、编辑、续写和异常调账均采用模拟上游，未以供应商最终账单验收。原版 Images 在 HTTP 200 且空数组时仍有[已知差异](billing.md#图片)。
+
+## 2.0.3 历史验收单
+
+**New API Plugin for Meta**　｜　2026-12-18 UTC+8　｜　[当时的脚本](https://github.com/LickJCR/newapi-plugin-meta/blob/v2.0.3/plugin.js)　｜　[如何复测](../tests/README.md)
 
 ```text
 meta-muse-video@2.0.3
@@ -19,9 +40,9 @@ SHA-256 b52f7be1f72816b3faa320e0056bb97e15462154ba2fab556e9d83f1ac32f6e8
 
 本版没有在客户自己的旧服务器、真实的 rc.47 上游或真实的其他付费模型上联调。未覆盖中间每个发行版的完整运行行为。正式站仅升级插件，原版 New API 版本保持不变。
 
-## 上一版 2.0.2 的验收单
+## 2.0.2 历史验收单
 
-**New API Plugin for Meta**　｜　2026-12-18 UTC+8　｜　[正式脚本](../plugin.js)　｜　[复测入口](../tests/README.md)
+**New API Plugin for Meta**　｜　2026-12-18 UTC+8　｜　[当时的脚本](https://github.com/LickJCR/newapi-plugin-meta/blob/v2.0.2/plugin.js)　｜　[复测入口](../tests/README.md)
 
 ```text
 New API v1.0.0-rc.53

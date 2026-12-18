@@ -8,9 +8,10 @@
 
 - [verify.go](verify.go) 是本项目的测试入口，引用原版运行时，仓库不包含宿主源码。
 - `fixture.json` 覆盖 125 个视频和任务钩子用例。`catalog_cases.py` 生成 133 个目录、目标校验、错误与凭据隔离用例，生成物为 `catalog-fixture.json`。
+- [usage_cases.py](usage_cases.py) 另生成 39 个用量优先级、独立回退、非法输入、状态及响应白名单用例。本版[离线和隔离摘要](evidence/usage-204.txt)按宿主分段。
 - [离线结果](evidence/offline.txt) 记录 2.0.2。2.0.3 的双版本结果见[兼容性验证](../docs/history/22-原版rc47兼容修复.md)。
 
-脚本按原版提交核对实际加载到的字段。rc.47 必须只有视频任务，运行 125 项。rc.53 需要另有三项元数据和 7 条转发规则，额外再测 133 项。用户端无需安装 Go。
+脚本按原版提交核对实际加载到的字段。rc.47 必须只有视频任务，运行 125＋39 项。rc.53 需要另有三项元数据和 7 条转发规则，额外再测 133 项。用户端无需安装 Go。
 
 ## 2. 原版 Docker 端到端
 
@@ -20,17 +21,23 @@ rc.47 在干净测试副本运行 `sh tests/run-isolated.sh rc47`。使用独立
 
 在临时副本根目录执行 `sh tests/run-isolated.sh`。`qa.py` 先确认网关只加入内部网络，没有对外端口，再初始化模拟站点、临时管理员、令牌和价格。`catalog_e2e.py` 从后台建立模拟渠道，验证目录、测试、个人令牌限制和逐模型余额。`voice_boundary.py` 在隔离库刻意添加并定价两个不支持型号，断言无调用和无扣费，恢复十个型号。`integration.py` 验证视频、文件、失败退款、续写及下载。见[筛选后的结果](evidence/isolated.txt)。
 
+两个主场景均在 `integration.py` 后运行 [usage_e2e.py](usage_e2e.py)。模拟器短暂保持任务处理中，在 0.8、1、1.2 倍下各提交八笔。复查预扣后将倍率调回 1，再释放任务，验证结算快照。按任务 ID 核对 `/api/log/token` 的逐项消费、补扣和退款，核对任务、用户、令牌和渠道总数。每版净额度 5760000。[各场景输入和预期](../docs/history/25-官方用量与倍率结算.md)。此脚本会改变模拟站的分组，限本节的临时测试环境使用。
+
 测试会在临时副本根目录创建环境文件、一次性凭据、证书和测试数据。成功或中途退出后先确认 `docker compose ls` 所示项目及目录为本次的 `newapi-meta-qa`，再在该副本执行 `docker compose -p newapi-meta-qa down -v`。只删除该模拟项目的临时副本。它与线上安装无关。
 
 ## 3. 升级演练
 
-另取一份空白副本，用 `git show v2.0.1:plugin.js > previous.js` 准备旧版本兼容样本。若另有原 1.4.0 交付物，可放置 `legacy-seed.js`，用于从旧版本建立历史停用渠道。两者都校验摘要。当前仓库不携带旧执行分支。前一个测试项目清理完毕后执行 `sh tests/run-isolated.sh upgrade`。
+另取一份空白副本，用 `git show v2.0.3:plugin.js > previous.js` 准备旧版本兼容样本。若另有原 1.4.0 交付物，可放置 `legacy-seed.js`，用于从旧版本建立历史停用渠道。两者都校验摘要。当前仓库不携带旧执行分支。前一个测试项目清理完毕后执行 `sh tests/run-isolated.sh upgrade`。
 
-`upgrade.py` 在隔离宿主准备旧版渠道，测试来回激活。`endpoints.py` 测新建预览与已保存目录。`legacy.py` 在旧版生成合成任务，切换正式版后验证同用户下载、跨用户拒绝与续写。见[回执](evidence/upgrade.txt)。本次按主场景、升级、计费顺序在独立空白副本运行，每轮结束后释放前一组容器、网络和卷。离线和主场景无需旧插件。
+`upgrade.py` 在隔离宿主准备旧版渠道，测试来回激活。`endpoints.py` 测新建预览与已保存目录。`legacy.py` 在旧版生成合成任务，切换正式版后验证同用户下载、跨用户拒绝与续写。本版在 rc.53 验证了 2.0.3 与 2.0.4 间的来回激活，详见[本版记录](evidence/usage-204.txt)。主场景、兼容、升级、计费使用独立空白副本，各自释放容器、网络和卷。离线和主场景无需旧插件。
 
 ## 4. 按官方价验证模拟账本
 
-按第 2 节准备另一份隔离副本，包含 `examples/prices-usd.json`。执行 `sh tests/run-isolated.sh pricing`。在测试站通过原生价格接口分别保存十个型号和工具价，检查实际生效值，模拟触发缓存、长上下文、搜索事件、图像数量、Responses 图片工具和单图分割。输出见 [prices.txt](evidence/prices.txt)。视频由第 2 节实测。HTTP 200 图片空数组保留申请数量是已知差异，测试如实记为 LIMIT。测试结束后同样清理该临时项目。
+按第 2 节准备另一份隔离副本，包含 `examples/prices-usd.json`。执行 `sh tests/run-isolated.sh pricing`。在测试站通过原生价格接口分别保存十个型号和工具价，检查实际生效值，模拟触发缓存、长上下文、搜索事件、图像数量、Responses 图片工具和单图分割。本版输出见 [usage-204.txt](evidence/usage-204.txt) 的 rc.53 价格段。视频由第 2 节实测。HTTP 200 图片空数组保留申请数量是已知差异，测试如实记为 LIMIT。测试结束后同样清理该临时项目。
+
+## 离线配置页
+
+在根目录运行 `node tests/pricing-page.cjs`。测试使用 Node 内置模块执行页面脚本，核对内嵌单价和 `examples/prices-usd.json`、型号选择、文本试算、视频倍率按钮、带小数的输入时长与异常输入。该测试无需浏览器，也不检查页面渲染。
 
 ## Docker IPv6 工具
 

@@ -48,7 +48,7 @@ const providerMeta = providerHost ? {
     STANDARD.map(pair=>({incoming_path:pair[0],upstream_path:pair[0],models:pair[1],converter:"none",pass_through_body_enabled:true}))),
 } : {};
 export const meta = {
-  apiVersion: 1, key: "meta-muse-video", version: "2.0.3",
+  apiVersion: 1, key: "meta-muse-video", version: "2.0.4",
   name: "Meta", author: {name: "Muse integration"},
   description: providerHost ? {en:"Official Meta API. Select priced models. Voice models are catalog only.",zh:"Meta 官方。仅选择已定价的兼容模型，两个语音型号仅展示。"} :
     {en:"Video only on this New API version. Save the video model manually.",zh:"当前宿主支持视频任务。仅添加 muse-video-2.0，保存后通过 /muse/v1/check 检查上游。"},
@@ -525,7 +525,7 @@ function prepare(req,ctx) {
           if(type==="audio") audioBytes+=Number(task.data.bytes||0);
         } else {
           check(task.action!==UPLOAD,"Expected a completed video");
-          total+=duration(task.data.seconds);
+          total+=duration(cleanFields(task.data).seconds);
           check(!expected || expected===task.data.size,"Continuation size mismatch");
         }
         out[field]=id(task.upstreamTaskId);
@@ -559,9 +559,33 @@ function prepare(req,ctx) {
   return {body:body,ids:ids,input:total,action:action};
 }
 
+// Only allow known measurements from a completed Meta response. Never accept
+// client-supplied usage, a provider price, or a multiplier as a billing fact.
+function measurement(value,min,max,whole) {
+  if(typeof value==="string" && /^(0|[1-9]\d?)(\.\d{1,9})?$/.test(value)) value=Number(value);
+  if(!Number.isFinite(value) || value<min || value>max || (whole && !Number.isInteger(value))) return undefined;
+  return value;
+}
+function measuredUsage(data) {
+  const u=data && data.usage;
+  if(!object(u)) return {};
+  const facts={};
+  const output=measurement(u.output_video_seconds,4,30,true);
+  const input=measurement(u.input_video_seconds,0,30,false);
+  const images=measurement(u.input_images,0,20,true);
+  if(output!==undefined) facts.output_video_seconds=output;
+  if(input!==undefined) facts.input_video_seconds=input;
+  if(images!==undefined) facts.input_images=images;
+  return facts;
+}
 function cleanFields(data) {
   const out={};
-  if (data && Number.isInteger(Number(data.seconds)) && Number(data.seconds)>=4 && Number(data.seconds)<=30) out.seconds=String(Number(data.seconds));
+  const seconds=measurement(data && data.seconds,4,30,true);
+  if(seconds!==undefined) out.seconds=String(seconds);
+  else {
+    const duration=measuredUsage(data).output_video_seconds;
+    if(duration!==undefined) out.seconds=String(duration);
+  }
   if (data && SIZE.includes(data.size)) out.size=data.size;
   return out;
 }
@@ -582,6 +606,10 @@ export const protocols = {openai_video:{
       return task.data && task.data.seconds ? Object.assign(cleanFields(task.data),{error:f}) : {error:f};
     }
     const out=cleanFields(task.data);
+    if(task.status==="SUCCESS") {
+      const usage=measuredUsage(task.data);
+      if(Object.keys(usage).length) out.usage=usage;
+    }
     if(task.status==="FAILURE") out.error={code:failure(task.data),message:"Video generation failed"};
     return out;
   }
@@ -685,11 +713,17 @@ export function parseTaskResult(ctx,data) {
   }
 }
 export function extractUsageOnComplete(ctx,result,data) {
-  if(!result || result.status!=="SUCCESS" || ctx.action===UPLOAD) return {};
-  const state=ctx.state||{};
-  // Preserve precharge when the upstream did not supply a final duration.
-  if(typeof state.inputSeconds!=="number" || !cleanFields(data).seconds) return {};
-  return {seconds:Number(data.seconds),input_video_seconds:state.inputSeconds};
+  if(!result || result.status!=="SUCCESS" || ctx.action===UPLOAD || ctx.action===PROBE) return {};
+  const usage=measuredUsage(data);
+  // Output and input fall back independently. A reported zero input is valid.
+  const output=usage.output_video_seconds!==undefined ? usage.output_video_seconds :
+    measurement(data && data.seconds,4,30,true);
+  const input=usage.input_video_seconds!==undefined ? usage.input_video_seconds :
+    measurement(ctx.state && ctx.state.inputSeconds,0,30.0000001,false);
+  // An incomplete pair cannot safely replace the reservation. The host owns
+  // the price, the frozen group ratio, balance adjustments and refunds.
+  if(output===undefined || input===undefined) return {};
+  return {seconds:output,input_video_seconds:input};
 }
 function nonVideo(data) {return data && ["check","image","audio","video"].includes(data.media);}
 export function listArtifacts(task) {

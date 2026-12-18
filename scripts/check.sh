@@ -11,12 +11,14 @@ esac
 export EXPECT_META_MODE
 test -z "$(git -C "$NEW_API_SOURCE" status --porcelain)"
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/check"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/check" "$tmp/usage.json"; rmdir "$tmp"' EXIT
 (cd "$NEW_API_SOURCE" && go build -mod=readonly -o "$tmp/check" "$ROOT/tests/verify.go")
 python3 tests/catalog_cases.py
 "$tmp/check" lint plugin.js
 "$tmp/check" routes plugin.js
 "$tmp/check" test plugin.js --fixture tests/fixture.json
+python3 tests/usage_cases.py > "$tmp/usage.json"
+"$tmp/check" test plugin.js --fixture "$tmp/usage.json"
 if [ "$EXPECT_META_MODE" = provider ]; then
   "$tmp/check" test plugin.js --fixture tests/catalog-fixture.json
 fi

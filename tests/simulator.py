@@ -81,6 +81,9 @@ class API(BaseHTTPRequestHandler):
    verify(d)
    mode=d['prompt'] if d['prompt'] in ['qa-policy','qa-400','qa-429','qa-500','qa-slow','qa-different','qa-401','qa-poll-retry'] else 'normal'
    if mode[3:].isdigit():return self.error(int(mode[3:]),'simulated_error')
+   if d['prompt'] in ('usage-lower','usage-higher','usage-zero','usage-invalid',
+                      'usage-only','usage-text','usage-keep','usage-failure'):
+    mode=d['prompt']
    data=dict(id='video_'+secrets.token_hex(10),object='video',type='video',model=M,seconds=str(d['duration']),size=SIZES[d['ratio']],created_at=now(),status='queued')
    put(dict(data,mode=mode,polls=0))
    return self.reply(200,data)
@@ -100,14 +103,26 @@ class API(BaseHTTPRequestHandler):
     if d['mode']=='qa-poll-retry' and d['polls']==1:
      put(d)
      return self.error(503,'server_error')
-    if d['polls']<(4 if d['mode']=='qa-slow' else 2):d['status']='in_progress'
+    hold=d['mode'].startswith('usage-') and (DIR/'hold-usage').exists()
+    if hold or d['polls']<(4 if d['mode']=='qa-slow' else 2):d['status']='in_progress'
     else:
      d.setdefault('completed_at',now())
-     if d['mode']=='qa-policy':
+     if d['mode'] in ('qa-policy','usage-failure'):
       d.update(status='failed',error=dict(code='content_policy_violation',message='private-upstream-message',retryable=False))
+      if d['mode']=='usage-failure':d['usage']={'output_video_seconds':10,'input_video_seconds':4}
      else:
       d['status']='completed'
       if d['mode']=='qa-different':d['seconds']='4'
+      if d['mode'].startswith('usage-'):
+       measures={
+        'usage-lower':(4,2.5), 'usage-higher':(6,4.5), 'usage-zero':(4,0),
+        'usage-invalid':(False,-1), 'usage-only':('5','0'), 'usage-text':(4,0),
+        'usage-keep':(0,0)
+       }
+       out,inp=measures[d['mode']]
+       if d['mode'] in ('usage-only','usage-keep'):d.pop('seconds',None)
+       d['usage']=dict(output_video_seconds=out,input_video_seconds=inp,input_images=0,
+                       cost=400,quota=777,other='private-upstream-message')
     put(d)
     return self.reply(200,{k:v for k,v in d.items() if k not in ('mode','polls')})
   if d['status']!='completed':return self.error(409,'video_not_ready')
