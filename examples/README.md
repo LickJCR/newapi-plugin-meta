@@ -1,0 +1,31 @@
+# 最小请求示例
+
+先在客户端安全地提供 `NEW_API_BASE_URL`（站点 HTTPS 根地址，不含 `/v1`）和 `NEW_API_TOKEN`（站内令牌）。示例不需要 Meta 官方 Key。以下第一条仅查本站模型。
+
+```sh
+curl -fsS "$NEW_API_BASE_URL/v1/models" -H "Authorization: Bearer $NEW_API_TOKEN"
+```
+
+下表均为**可能收费**的业务请求。文件中的素材链接与任务 ID 是占位符，提交前请替换为自己有权使用的内容。参考图片需要公开可读 HTTPS 或合规的内联图片。
+
+| 示例文件 | POST 路径 |
+|---|---|
+| [chat.json](chat.json) | `/v1/chat/completions` |
+| [messages.json](messages.json) | `/v1/messages` |
+| [responses.json](responses.json) | `/v1/responses` |
+| [image.json](image.json) | `/v1/images/generations` |
+| [edit-image.json](edit-image.json) | `/v1/images/edits` |
+| [sam.json](sam.json) | `/v1/responses`，用 SSE 读取 |
+| [video.json](video.json) | `/v1/videos`，4 秒竖屏 |
+| [reference.json](reference.json) | `/v1/videos`，参考图 |
+| [extend.json](extend.json) | `/v1/videos`，用旧任务续写 |
+
+在仓库根目录执行视频示例。先取得 `id`，再查询，完成后下载。勿重复提交。
+
+```sh
+curl -fsS "$NEW_API_BASE_URL/v1/videos" -H "Authorization: Bearer $NEW_API_TOKEN" -H "Content-Type: application/json" --data-binary @examples/video.json
+curl -fsS "$NEW_API_BASE_URL/v1/videos/$TASK_ID" -H "Authorization: Bearer $NEW_API_TOKEN"
+curl -fsS "$NEW_API_BASE_URL/v1/videos/$TASK_ID/content" -H "Authorization: Bearer $NEW_API_TOKEN" -o result.mp4
+```
+
+可选的 [Python 视频客户端](../scripts/muse.py) 使用相同环境变量。`python3 scripts/muse.py --help` 显示参数。`check` 请求视频辅助接口，`create` 发起可能收费的任务，`get --id` 续查下载。

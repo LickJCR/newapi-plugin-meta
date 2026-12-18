@@ -1,0 +1,2061 @@
+{
+  "cases": [
+    {
+      "name": "reject base http://api.meta.ai",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "http://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "http://api.meta.ai/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "mismatched target http://api.meta.ai",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "http://api.meta.ai/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "reject task origin http://api.meta.ai",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "http://api.meta.ai",
+          "model": "muse-video-2.0"
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "reject base https://api.meta.ai:444",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai:444"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai:444/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "mismatched target https://api.meta.ai:444",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai:444/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "reject task origin https://api.meta.ai:444",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai:444",
+          "model": "muse-video-2.0"
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "reject base https://api.meta.ai.evil.org",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai.evil.org"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai.evil.org/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "mismatched target https://api.meta.ai.evil.org",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai.evil.org/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "reject task origin https://api.meta.ai.evil.org",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai.evil.org",
+          "model": "muse-video-2.0"
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "reject base https://api.meta.ai@other.net",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai@other.net"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai@other.net/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "mismatched target https://api.meta.ai@other.net",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai@other.net/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "reject task origin https://api.meta.ai@other.net",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai@other.net",
+          "model": "muse-video-2.0"
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "reject base https://api.meta.ai/v1",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai/v1"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "mismatched target https://api.meta.ai/v1",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "reject task origin https://api.meta.ai/v1",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai/v1",
+          "model": "muse-video-2.0"
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "reject base https://api.apimart.ai",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.apimart.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.apimart.ai/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "mismatched target https://api.apimart.ai",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.apimart.ai/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "reject task origin https://api.apimart.ai",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.apimart.ai",
+          "model": "muse-video-2.0"
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "reject base https://api.beatapi.io",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.beatapi.io"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.beatapi.io/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "mismatched target https://api.beatapi.io",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.beatapi.io/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "reject task origin https://api.beatapi.io",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.beatapi.io",
+          "model": "muse-video-2.0"
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "reject base https://media.example.com",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://media.example.com"
+        },
+        {
+          "method": "GET",
+          "url": "https://media.example.com/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "mismatched target https://media.example.com",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://media.example.com/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "reject task origin https://media.example.com",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://media.example.com",
+          "model": "muse-video-2.0"
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "reject base http://localhost:8080",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "http://localhost:8080"
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:8080/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "mismatched target http://localhost:8080",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:8080/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "reject task origin http://localhost:8080",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "http://localhost:8080",
+          "model": "muse-video-2.0"
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "reject base https://127.0.0.1",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://127.0.0.1"
+        },
+        {
+          "method": "GET",
+          "url": "https://127.0.0.1/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "mismatched target https://127.0.0.1",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://127.0.0.1/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "reject task origin https://127.0.0.1",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://127.0.0.1",
+          "model": "muse-video-2.0"
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "reject base ",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": ""
+        },
+        {
+          "method": "GET",
+          "url": "/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "reject task origin ",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "",
+          "model": "muse-video-2.0"
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "official path /v1/chat/completions",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.meta.ai/v1/chat/completions",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "credential mismatch /v1/chat/completions",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.meta.ai/v1/chat/completions",
+          "headers": {
+            "Authorization": "Bearer replacement"
+          }
+        }
+      ],
+      "expectedError": "authorization"
+    },
+    {
+      "name": "official path /v1/messages",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.meta.ai/v1/messages",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "credential mismatch /v1/messages",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.meta.ai/v1/messages",
+          "headers": {
+            "Authorization": "Bearer replacement"
+          }
+        }
+      ],
+      "expectedError": "authorization"
+    },
+    {
+      "name": "official path /v1/responses",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.meta.ai/v1/responses",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "credential mismatch /v1/responses",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.meta.ai/v1/responses",
+          "headers": {
+            "Authorization": "Bearer replacement"
+          }
+        }
+      ],
+      "expectedError": "authorization"
+    },
+    {
+      "name": "official path /v1/images/generations",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.meta.ai/v1/images/generations",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "credential mismatch /v1/images/generations",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.meta.ai/v1/images/generations",
+          "headers": {
+            "Authorization": "Bearer replacement"
+          }
+        }
+      ],
+      "expectedError": "authorization"
+    },
+    {
+      "name": "official path /v1/images/edits",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.meta.ai/v1/images/edits",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "credential mismatch /v1/images/edits",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.meta.ai/v1/images/edits",
+          "headers": {
+            "Authorization": "Bearer replacement"
+          }
+        }
+      ],
+      "expectedError": "authorization"
+    },
+    {
+      "name": "official path /v1/videos",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.meta.ai/v1/videos",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "credential mismatch /v1/videos",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.meta.ai/v1/videos",
+          "headers": {
+            "Authorization": "Bearer replacement"
+          }
+        }
+      ],
+      "expectedError": "authorization"
+    },
+    {
+      "name": "official path /v1/files",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.meta.ai/v1/files",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "credential mismatch /v1/files",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.meta.ai/v1/files",
+          "headers": {
+            "Authorization": "Bearer replacement"
+          }
+        }
+      ],
+      "expectedError": "authorization"
+    },
+    {
+      "name": "safe read /v1/models",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "safe read /v1/models/muse-video-2.0",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/models/muse-video-2.0",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "safe read /v1/videos/vid",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/videos/vid",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "safe read /v1/videos/vid/content",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/videos/vid/content",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "unsafe path /v1/models/../../v1/models",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/models/../../v1/models",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "unsafe path /v1/models?k=x",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/models?k=x",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "unsafe path /v1/unknown",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/unknown",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "unsafe path /v1/models/unknown",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/models/unknown",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "unsafe path /v1/videos/../../files",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/videos/../../files",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "unsafe path /v1/asr/realtime",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/asr/realtime",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "unsafe path /v1/voice/realtime",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.meta.ai/v1/voice/realtime",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "no transcription relay",
+      "hook": "signRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.meta.ai/v1/asr/transcribe",
+          "headers": {
+            "Authorization": "Bearer fixture-key"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "no voice through video muse-voice-transcribe-1.0",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "model": "muse-voice-transcribe-1.0"
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "no voice through video muse-realtime-voice-1.0",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "model": "muse-realtime-voice-1.0"
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "task isolation {'keyTag': 'wrong'}",
+      "hook": "buildQueryRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "state": {
+            "keyTag": "wrong"
+          },
+          "taskId": "vid"
+        }
+      ],
+      "expectedError": "Task"
+    },
+    {
+      "name": "task isolation {'protocol': 'other'}",
+      "hook": "buildQueryRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "state": {
+            "protocol": "other"
+          },
+          "taskId": "vid"
+        }
+      ],
+      "expectedError": "task"
+    },
+    {
+      "name": "task isolation {'root': 'https://media.example.com'}",
+      "hook": "buildQueryRequest",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "state": {
+            "root": "https://media.example.com"
+          },
+          "taskId": "vid"
+        }
+      ],
+      "expectedError": "Task"
+    },
+    {
+      "name": "directory 0",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {}
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": [{\"object\": \"model\", \"id\": \"muse-video-2.0\"}, {\"object\": \"model\", \"id\": \"sam-3.1\"}]}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models",
+          "delayMs": 350
+        },
+        "state": {
+          "reads": 1,
+          "ids": [
+            "muse-video-2.0",
+            "sam-3.1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "directory 1",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {}
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": []}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models",
+          "delayMs": 1200
+        },
+        "state": {
+          "reads": 1,
+          "ids": []
+        }
+      }
+    },
+    {
+      "name": "directory 2",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "reads": 1,
+            "ids": []
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": []}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models",
+          "delayMs": 3000
+        },
+        "state": {
+          "reads": 2,
+          "ids": []
+        }
+      }
+    },
+    {
+      "name": "directory 3",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "reads": 1,
+            "ids": [
+              "muse-video-2.0",
+              "sam-3.1"
+            ]
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": [{\"object\": \"model\", \"id\": \"sam-3.1\"}, {\"object\": \"model\", \"id\": \"muse-video-2.0\"}]}"
+        }
+      ],
+      "expected": {
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "object": "model",
+              "id": "sam-3.1"
+            },
+            {
+              "object": "model",
+              "id": "muse-video-2.0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "directory 4",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "reads": 1,
+            "ids": [
+              "muse-video-2.0",
+              "sam-3.1"
+            ]
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": [{\"object\": \"model\", \"id\": \"other\"}]}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models",
+          "delayMs": 1100
+        },
+        "state": {
+          "reads": 2,
+          "ids": [
+            "other",
+            "muse-video-2.0",
+            "sam-3.1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "directory 5",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "reads": 2,
+            "ids": [
+              "muse-video-2.0",
+              "sam-3.1"
+            ]
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": [{\"object\": \"model\", \"id\": \"other\"}]}"
+        }
+      ],
+      "expected": {
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "object": "model",
+              "id": "other"
+            },
+            {
+              "object": "model",
+              "id": "muse-video-2.0"
+            },
+            {
+              "object": "model",
+              "id": "sam-3.1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "directory 6",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "reads": 2,
+            "ids": [
+              "muse-video-2.0",
+              "sam-3.1"
+            ]
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": []}"
+        }
+      ],
+      "expected": {
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "object": "model",
+              "id": "muse-video-2.0"
+            },
+            {
+              "object": "model",
+              "id": "sam-3.1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "directory 7",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "reads": 2,
+            "ids": []
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": []}"
+        }
+      ],
+      "expected": {
+        "error": {
+          "status": 502,
+          "message": "上游返回 0 个模型，请稍后重新获取。若持续为空，请核对团队和模型权限。"
+        }
+      }
+    },
+    {
+      "name": "directory 8",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "reads": 2,
+            "ids": []
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": [{\"object\": \"model\", \"id\": \"not-video\"}]}"
+        }
+      ],
+      "expected": {
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "object": "model",
+              "id": "not-video"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "directory 9",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "reads": 2,
+            "ids": []
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": [{\"object\": \"model\", \"id\": \"muse-video-2.0\"}, {\"object\": \"model\", \"id\": \" a \"}, {\"object\": \"model\", \"id\": \"a\"}, {\"object\": \"model\", \"id\": \"b,c\"}, {\"object\": \"model\", \"id\": \"re:foo\"}, {\"object\": \"model\", \"id\": \"*\"}, {\"object\": \"model\", \"id\": \"__proto__\"}, {\"object\": \"model\", \"id\": \"constructor\"}, {\"object\": \"model\", \"id\": \"muse-catalog-check\"}, {\"object\": \"model\", \"id\": null}]}"
+        }
+      ],
+      "expected": {
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "object": "model",
+              "id": "muse-video-2.0"
+            },
+            {
+              "object": "model",
+              "id": "a"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "do not retry or fall back 401",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "reads": 1,
+            "ids": [
+              "muse-video-2.0",
+              "sam-3.1"
+            ]
+          }
+        },
+        {
+          "status": 401,
+          "body": "{}"
+        }
+      ],
+      "expected": {
+        "error": {
+          "status": 401,
+          "message": "上游拒绝读取模型目录，请检查已保存的密钥和权限。"
+        }
+      }
+    },
+    {
+      "name": "do not retry or fall back 403",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "reads": 1,
+            "ids": [
+              "muse-video-2.0",
+              "sam-3.1"
+            ]
+          }
+        },
+        {
+          "status": 403,
+          "body": "{}"
+        }
+      ],
+      "expected": {
+        "error": {
+          "status": 403,
+          "message": "上游拒绝读取模型目录，请检查已保存的密钥和权限。"
+        }
+      }
+    },
+    {
+      "name": "do not retry or fall back 429",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "apiKey": "fixture-key",
+          "baseUrl": "https://api.meta.ai",
+          "path": "/v1/models",
+          "state": {
+            "reads": 1,
+            "ids": [
+              "muse-video-2.0",
+              "sam-3.1"
+            ]
+          }
+        },
+        {
+          "status": 429,
+          "body": "{}"
+        }
+      ],
+      "expected": {
+        "error": {
+          "status": 429,
+          "message": "上游限制了模型目录的请求频率，请稍后重试。"
+        }
+      }
+    },
+    {
+      "name": "GET only",
+      "hook": "convertRequest",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true
+          }
+        },
+        {
+          "model": "muse-catalog-check",
+          "stream": false,
+          "body": {
+            "model": "muse-catalog-check"
+          }
+        }
+      ],
+      "expected": {
+        "method": "GET",
+        "path": "/v1/models",
+        "stream": false,
+        "state": {
+          "testCatalog": true
+        }
+      }
+    },
+    {
+      "name": "reject model confusion",
+      "hook": "convertRequest",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true
+          }
+        },
+        {
+          "model": "muse-video-2.0",
+          "stream": false,
+          "body": {
+            "model": "muse-catalog-check"
+          }
+        }
+      ],
+      "expectedError": "non-streaming"
+    },
+    {
+      "name": "reject streaming check",
+      "hook": "convertRequest",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true
+          }
+        },
+        {
+          "model": "muse-catalog-check",
+          "stream": true,
+          "body": {
+            "model": "muse-catalog-check"
+          }
+        }
+      ],
+      "expectedError": "non-streaming"
+    },
+    {
+      "name": "detail muse-video-2.0",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true
+          },
+          "config": {
+            "catalog_target": "muse-video-2.0"
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": [{\"object\": \"model\", \"id\": \"other\"}]}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models/muse-video-2.0",
+          "delayMs": 1200
+        },
+        "state": {
+          "testCatalog": true,
+          "checkDetail": true
+        }
+      }
+    },
+    {
+      "name": "detail fallback muse-video-2.0",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true,
+            "checkDetail": true
+          },
+          "config": {
+            "catalog_target": "muse-video-2.0"
+          }
+        },
+        {
+          "status": 404,
+          "body": "{}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models",
+          "delayMs": 3000
+        },
+        "state": {
+          "testCatalog": true,
+          "lastCheck": true
+        }
+      }
+    },
+    {
+      "name": "unrelated model muse-video-2.0",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true,
+            "checkDetail": true
+          },
+          "config": {
+            "catalog_target": "muse-video-2.0"
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":\"other\",\"object\":\"model\"}"
+        }
+      ],
+      "expected": {
+        "error": {
+          "status": 502,
+          "message": "上游单模型查询没有返回指定模型 muse-video-2.0。"
+        }
+      }
+    },
+    {
+      "name": "detail sam-3.1",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true
+          },
+          "config": {
+            "catalog_target": "sam-3.1"
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": [{\"object\": \"model\", \"id\": \"other\"}]}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models/sam-3.1",
+          "delayMs": 1200
+        },
+        "state": {
+          "testCatalog": true,
+          "checkDetail": true
+        }
+      }
+    },
+    {
+      "name": "detail fallback sam-3.1",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true,
+            "checkDetail": true
+          },
+          "config": {
+            "catalog_target": "sam-3.1"
+          }
+        },
+        {
+          "status": 404,
+          "body": "{}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models",
+          "delayMs": 3000
+        },
+        "state": {
+          "testCatalog": true,
+          "lastCheck": true
+        }
+      }
+    },
+    {
+      "name": "unrelated model sam-3.1",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true,
+            "checkDetail": true
+          },
+          "config": {
+            "catalog_target": "sam-3.1"
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":\"other\",\"object\":\"model\"}"
+        }
+      ],
+      "expected": {
+        "error": {
+          "status": 502,
+          "message": "上游单模型查询没有返回指定模型 sam-3.1。"
+        }
+      }
+    },
+    {
+      "name": "detail muse-spark-1.3",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true
+          },
+          "config": {
+            "catalog_target": "muse-spark-1.3"
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": [{\"object\": \"model\", \"id\": \"other\"}]}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models/muse-spark-1.3",
+          "delayMs": 1200
+        },
+        "state": {
+          "testCatalog": true,
+          "checkDetail": true
+        }
+      }
+    },
+    {
+      "name": "detail fallback muse-spark-1.3",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true,
+            "checkDetail": true
+          },
+          "config": {
+            "catalog_target": "muse-spark-1.3"
+          }
+        },
+        {
+          "status": 404,
+          "body": "{}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models",
+          "delayMs": 3000
+        },
+        "state": {
+          "testCatalog": true,
+          "lastCheck": true
+        }
+      }
+    },
+    {
+      "name": "unrelated model muse-spark-1.3",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true,
+            "checkDetail": true
+          },
+          "config": {
+            "catalog_target": "muse-spark-1.3"
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":\"other\",\"object\":\"model\"}"
+        }
+      ],
+      "expected": {
+        "error": {
+          "status": 502,
+          "message": "上游单模型查询没有返回指定模型 muse-spark-1.3。"
+        }
+      }
+    },
+    {
+      "name": "detail muse-voice-transcribe-1.0",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true
+          },
+          "config": {
+            "catalog_target": "muse-voice-transcribe-1.0"
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": [{\"object\": \"model\", \"id\": \"other\"}]}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models/muse-voice-transcribe-1.0",
+          "delayMs": 1200
+        },
+        "state": {
+          "testCatalog": true,
+          "checkDetail": true
+        }
+      }
+    },
+    {
+      "name": "detail fallback muse-voice-transcribe-1.0",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true,
+            "checkDetail": true
+          },
+          "config": {
+            "catalog_target": "muse-voice-transcribe-1.0"
+          }
+        },
+        {
+          "status": 404,
+          "body": "{}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models",
+          "delayMs": 3000
+        },
+        "state": {
+          "testCatalog": true,
+          "lastCheck": true
+        }
+      }
+    },
+    {
+      "name": "unrelated model muse-voice-transcribe-1.0",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true,
+            "checkDetail": true
+          },
+          "config": {
+            "catalog_target": "muse-voice-transcribe-1.0"
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":\"other\",\"object\":\"model\"}"
+        }
+      ],
+      "expected": {
+        "error": {
+          "status": 502,
+          "message": "上游单模型查询没有返回指定模型 muse-voice-transcribe-1.0。"
+        }
+      }
+    },
+    {
+      "name": "detail muse-realtime-voice-1.0",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true
+          },
+          "config": {
+            "catalog_target": "muse-realtime-voice-1.0"
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"object\": \"list\", \"data\": [{\"object\": \"model\", \"id\": \"other\"}]}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models/muse-realtime-voice-1.0",
+          "delayMs": 1200
+        },
+        "state": {
+          "testCatalog": true,
+          "checkDetail": true
+        }
+      }
+    },
+    {
+      "name": "detail fallback muse-realtime-voice-1.0",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true,
+            "checkDetail": true
+          },
+          "config": {
+            "catalog_target": "muse-realtime-voice-1.0"
+          }
+        },
+        {
+          "status": 404,
+          "body": "{}"
+        }
+      ],
+      "expected": {
+        "next": {
+          "method": "GET",
+          "path": "/v1/models",
+          "delayMs": 3000
+        },
+        "state": {
+          "testCatalog": true,
+          "lastCheck": true
+        }
+      }
+    },
+    {
+      "name": "unrelated model muse-realtime-voice-1.0",
+      "hook": "convertResponse",
+      "args": [
+        {
+          "path": "/v1/chat/completions",
+          "state": {
+            "testCatalog": true,
+            "checkDetail": true
+          },
+          "config": {
+            "catalog_target": "muse-realtime-voice-1.0"
+          }
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":\"other\",\"object\":\"model\"}"
+        }
+      ],
+      "expected": {
+        "error": {
+          "status": 502,
+          "message": "上游单模型查询没有返回指定模型 muse-realtime-voice-1.0。"
+        }
+      }
+    },
+    {
+      "name": "shared resources previous_response_id",
+      "hook": "prepareRequest",
+      "args": [
+        {
+          "path": "/v1/responses"
+        },
+        {
+          "model": "muse-spark-1.3",
+          "body": {
+            "previous_response_id": "other"
+          }
+        }
+      ],
+      "expectedError": "stateless"
+    },
+    {
+      "name": "shared resources conversation",
+      "hook": "prepareRequest",
+      "args": [
+        {
+          "path": "/v1/responses"
+        },
+        {
+          "model": "muse-spark-1.3",
+          "body": {
+            "conversation": "other"
+          }
+        }
+      ],
+      "expectedError": "stateless"
+    },
+    {
+      "name": "shared resources store",
+      "hook": "prepareRequest",
+      "args": [
+        {
+          "path": "/v1/responses"
+        },
+        {
+          "model": "muse-spark-1.3",
+          "body": {
+            "store": "other"
+          }
+        }
+      ],
+      "expectedError": "stateless"
+    },
+    {
+      "name": "shared resources background",
+      "hook": "prepareRequest",
+      "args": [
+        {
+          "path": "/v1/responses"
+        },
+        {
+          "model": "muse-spark-1.3",
+          "body": {
+            "background": "other"
+          }
+        }
+      ],
+      "expectedError": "stateless"
+    },
+    {
+      "name": "shared resources file_id",
+      "hook": "prepareRequest",
+      "args": [
+        {
+          "path": "/v1/responses"
+        },
+        {
+          "model": "muse-spark-1.3",
+          "body": {
+            "file_id": "other"
+          }
+        }
+      ],
+      "expectedError": "stateless"
+    },
+    {
+      "name": "shared resources vector_store_ids",
+      "hook": "prepareRequest",
+      "args": [
+        {
+          "path": "/v1/responses"
+        },
+        {
+          "model": "muse-spark-1.3",
+          "body": {
+            "vector_store_ids": "other"
+          }
+        }
+      ],
+      "expectedError": "stateless"
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+# 客户端调用
+
+将客户端指向自己的 New API 站点。请求头使用 `Authorization: Bearer <本站令牌>`。OpenAI 风格 SDK 通常将 Base URL 设到 `https://你的站点/v1`，直接发 HTTP 时使用下表的完整路径，避免拼出两个 `/v1`。上游渠道单独填官方根地址。示例请求放在 [examples](../examples/README.md)。
+
+## 接口对照
+
+| 客户路径 | 输入、结果和限制 |
+|---|---|
+| `GET /v1/models` | 当前站内令牌可见模型。与后台上游目录分开 |
+| `POST /v1/chat/completions` | 六个文本型号，JSON 消息数组，普通或流式 |
+| `POST /v1/messages` | 六个文本型号，Messages JSON，传 `max_tokens`。不承诺 `count_tokens` |
+| `POST /v1/responses` | 六个文本型号、Image 1 和 SAM。SAM 用带图像和分割提示的 `stream:true`。通过 `response.output_text.delta` 读分割文本 |
+| `POST /v1/images/generations`、`POST /v1/images/edits` | Image 1 与 Image 2。已验证 JSON 和内联编辑图。请勿把图像 SDK 默认的 multipart 行为当作已验证 |
+| `POST /v1/videos` | 创建视频，JSON 或插件兼容表单，返回本站任务 ID |
+| `GET /v1/videos/{id}` | 用本站任务 ID 查询，状态为 `queued`、`in_progress`、`completed` 或 `failed` |
+| `GET /v1/videos/{id}/content` | 成功后下载。支持 HEAD 和 Range，客户端收到 MP4。查询、下载和续写都需本用户有权限的任务 |
+| `POST /muse/v1/files` | 视频素材上传，multipart 单文件字段 `file`，可带 `purpose=user_data`。返回本站文件任务 ID。只传给视频请求的 `file_id` |
+| `POST /muse/v1/check` | 视频专用辅助检查，JSON 中仅传视频模型名。走任务路径，可能建检查记录。后台默认检查使用另一条免费路径 |
+
+## 视频输入
+
+- `model=muse-video-2.0`，`prompt` 为非空提示词。`duration` 用 4 到 30 的整数秒，默认 10。兼容 `seconds`，不要同时传两个。插件未实现官方的 `auto` 时长。
+- 输出仅 `720p`。`ratio` 允许 `16:9`、`9:16`、`4:3`、`3:4`、`1:1`、`21:9`。若传 `size`，要与比例匹配。素材应符合 [Meta 视频约束](https://dev.meta.ai/docs/muse-video)。
+- 数组 `reference_images` 最多 20、`reference_audios` 最多 5、`reference_videos` 最多 5。每项只用一种来源，例如 `image_url`、`audio_url`、`video_url`、`file_id` 或视频的 `video_id`。提示词的 `@Image1`、`@Audio1`、`@Video1` 从 1 编号。
+- 编辑用 `reference_videos`。续写用 `previous_video` 单对象，建议用同账户已完成的本站视频 ID。续写的画幅需一致。历史任务不对其他用户开放。
+- 输入视频累计不超过 30 秒。非分片单视频轨 MP4 Data URL 会读取 24 fps 的采样表，接受 96 到 720 帧。网关已完成视频按记录的秒数计。外链、表单与文件 ID 视频不能在插件中可靠测时，默认拒绝。只有受信渠道可申报 `input_video_seconds`。图片和音频的外链不会附带官方认证头。
+- 为代理服务的最终用户提供稳定、不可反推身份的 `safety_identifier`。视频接受 1 到 64 位字母、数字、下划线、短横线。插件不生成客户身份。原生 Responses 实验验证了客户端传入的该字段到达模拟端，其他客户端仍需按接口核对。
+
+## 不可直接替换的部分
+
+[Meta 原生 API](https://dev.meta.ai/docs/api-reference) 有项目级文件和历史列表。本版本没有向所有客户转发共享项目的 `GET /v1/videos`、`/v1/files` 增删查及 Responses 远端会话管理。原版已占用部分路径。调用方应保存本站任务 ID，客户只查询自己提交的任务。JSON 转发会拒绝直接使用共享上游的 `file_id`、`previous_response_id` 等私有句柄，改用内联素材和无状态输入。视频的本站文件 ID 经所属任务解析。
+
+不要把可见的语音型号接到文本接口或 OpenAI Realtime。两个语音型号在这一版没有可调用路由。本版不保证任意 Meta SDK 调用只改地址和密钥就能工作。
+
+## 失败处理
+
+若创建请求断线，先查本站任务记录和额度，避免重复生成。遇到失败只记录站内请求编号、脱敏模型、状态和时间。上游同步错误可能由宿主原样返回，分享前检查内容。无权访问时不要尝试替换其他用户的任务 ID。

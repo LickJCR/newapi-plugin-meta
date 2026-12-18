@@ -1,0 +1,18 @@
+New API v1.0.0-rc.53
+0143253591179419b6a1a374ee8e350018dd6c66
+1def5cc91d6a4d41f3438d3f651b14d77c30a0d73f6bad9ea0f39dc71830e939  plugin.js
+plugin meta-muse-video@2.0.0 is valid
+Host: create [POST] /v1/videos (model field "model")
+Host: retrieve [GET] /v1/videos/:task_id (model field "")
+Host: content [GET HEAD] /v1/videos/:task_id/content (model field "")
+before: 17 plugins. POST /v1/videos muse-video-2.0 => 0
+sora-2 => sora
+after: 18 plugins. POST /v1/videos muse-video-2.0 => 1 meta-muse-video
+sora-2 => sora
+rollback: 17 plugins. POST /v1/videos muse-video-2.0 => 0
+sora-2 => sora
+fixture
+plugin fixture passed: 125/125 cases
+catalog-fixture
+plugin fixture passed: 100/100 cases
+Python sources and JSON files validated

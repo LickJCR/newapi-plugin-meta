@@ -1,0 +1,12 @@
+{
+  "model": "muse-video-2.0",
+  "prompt": "让 @Image1 里的小船向右缓慢移动。",
+  "duration": 4,
+  "ratio": "9:16",
+  "safety_identifier": "example_user_001",
+  "reference_images": [
+    {
+      "image_url": "https://media.example.org/boat.png"
+    }
+  ]
+}

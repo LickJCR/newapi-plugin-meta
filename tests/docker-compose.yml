@@ -1,0 +1,79 @@
+name: newapi-meta-qa
+services:
+  new-api:
+    image: calciumion/new-api:v1.0.0-rc.53@sha256:23e75ce025da34f2cbb9e5f232fb5ee8db511e01d9ccc600771cf9e2e53cec3f
+    command: ["--log-dir","/app/logs"]
+    volumes:
+      - ./cert.pem:/ca/cert.pem:ro
+      - ./data:/data
+      - ./logs:/app/logs
+    environment:
+      SQL_DSN: postgresql://muse:${DB_PASSWORD}@db:5432/muse?sslmode=disable
+      REDIS_CONN_STRING: redis://:${REDIS_PASSWORD}@cache:6379
+      SESSION_SECRET: ${SESSION_SECRET}
+      CRYPTO_SECRET: ${CRYPTO_SECRET}
+      TZ: Asia/Shanghai
+      SESSION_COOKIE_SECURE: "true"
+      SESSION_COOKIE_TRUSTED_URL: https://qa.test
+      TRUSTED_PROXIES: "172.29.83.1/32"
+      TASK_PLUGIN_ENABLED: "true"
+      UPDATE_TASK: "true"
+      DEFAULT_LANGUAGE: zh-CN
+      NODE_NAME: newapi-meta-qa
+      SSL_CERT_FILE: /ca/cert.pem
+      SYNC_FREQUENCY: 5
+      ERROR_LOG_ENABLED: "true"
+      MAX_REQUEST_BODY_MB: 96
+      MAX_FILE_DOWNLOAD_MB: 96
+    depends_on:
+      db: {condition: service_healthy}
+      cache: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:3000/api/status | grep -q 'success.*true'"]
+      interval: 15s
+      retries: 5
+      timeout: 5s
+  db:
+    image: postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
+    volumes: ["db:/var/lib/postgresql/data"]
+    environment:
+      POSTGRES_USER: muse
+      POSTGRES_DB: muse
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U muse -d muse"]
+      interval: 3s
+      timeout: 4s
+      retries: 15
+  cache:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    environment: {REDIS_PASSWORD: "${REDIS_PASSWORD}"}
+    command: ["sh","-c","exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes: ["cache:/data"]
+    healthcheck:
+      test: ["CMD-SHELL","REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep PONG"]
+      interval: 3s
+      timeout: 4s
+      retries: 12
+  ui-meta:
+    image: python:3.12-alpine@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8
+    command: ["python","-u","/app/discovery_mock.py"]
+    networks:
+      default: {aliases: [api.meta.ai, meta-cdn.example.org]}
+    volumes:
+      - ./tests:/app:ro
+      - ./cert.pem:/ca/cert.pem:ro
+      - ./key.pem:/ca/key.pem:ro
+      - ./state-meta:/state
+    environment:
+      MOCK_KEY: "fixture-ui-meta-13"
+      QA_SIDE: "meta"
+
+volumes:
+  db:
+  cache:
+networks:
+  default:
+    internal: true
+    ipam:
+      config: [{subnet: 172.29.83.0/24}]

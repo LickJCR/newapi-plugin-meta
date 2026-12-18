@@ -1,0 +1,67 @@
+"""Pinned rc.53 CLI fixtures, including negative origin, catalog, relay and conversion cases."""
+from pathlib import Path
+import json
+cases=[]
+root='https://api.meta.ai'
+m='muse-video-2.0'
+probe='muse-catalog-check'
+chat='/v1/chat/completions'
+modelpath='/v1/models'
+def add(name,hook,ctx,x,answer):
+ cases.append(dict(name=name,hook=hook,args=[ctx,x],**{('expectedError' if isinstance(answer,str) else 'expected'):answer}))
+def sign(base,path,verb='GET',key='fixture-key'):
+ return dict(method=verb,url=base+path,headers={'Authorization':'Bearer '+key})
+ctx=dict(apiKey='fixture-key',baseUrl=root)
+for base in ['http://api.meta.ai','https://api.meta.ai:444','https://api.meta.ai.evil.org','https://api.meta.ai@other.net','https://api.meta.ai/v1','https://api.apimart.ai','https://api.beatapi.io','https://media.example.com','http://localhost:8080','https://127.0.0.1','']:
+ add('reject base '+base,'signRequest',dict(ctx,baseUrl=base),sign(base,modelpath),'origin')
+ if base:
+  add('mismatched target '+base,'signRequest',ctx,sign(base,modelpath),'Unexpected')
+ add('reject task origin '+base,'buildSubmitRequest',dict(ctx,baseUrl=base,model=m),None,'origin')
+for path in [chat,'/v1/messages','/v1/responses','/v1/images/generations','/v1/images/edits','/v1/videos','/v1/files']:
+ add('official path '+path,'signRequest',ctx,sign(root,path,'POST'),{})
+ add('credential mismatch '+path,'signRequest',ctx,sign(root,path,'POST','replacement'),'authorization')
+for path in [modelpath,modelpath+'/'+m,'/v1/videos/vid','/v1/videos/vid/content']:
+ add('safe read '+path,'signRequest',ctx,sign(root,path),{})
+for path in ['/v1/models/../../v1/models','/v1/models?k=x','/v1/unknown','/v1/models/unknown','/v1/videos/../../files','/v1/asr/realtime','/v1/voice/realtime']:
+ add('unsafe path '+path,'signRequest',ctx,sign(root,path),'Unexpected')
+add('no transcription relay','signRequest',ctx,sign(root,'/v1/asr/transcribe','POST'),'Unexpected')
+for voice in ['muse-voice-transcribe-1.0','muse-realtime-voice-1.0']:
+ add('no voice through video '+voice,'buildSubmitRequest',dict(ctx,model=voice),None,'Unexpected')
+for state in [dict(keyTag='wrong'),dict(protocol='other'),dict(root='https://media.example.com')]:
+ add('task isolation '+str(state),'buildQueryRequest',dict(ctx,state=state,taskId='vid'),None,'')
+def rows(ids):return [dict(object='model',id=k) for k in ids]
+def response(ids):return dict(status=200,body=json.dumps(dict(object='list',data=rows(ids))))
+def result(ids):return dict(body=dict(object='list',data=rows(ids)))
+def again(num,ids,ms):return dict(next=dict(method='GET',path=modelpath,delayMs=ms),state=dict(reads=num,ids=ids))
+def error(code,s):return dict(error=dict(status=code,message=s))
+cat=dict(ctx,path=modelpath)
+want=[m,'sam-3.1']
+for n,(prev,seen,expected) in enumerate([
+ ({},want,again(1,want,350)),({},[],again(1,[],1200)),({'reads':1,'ids':[]},[],again(2,[],3000)),
+ ({'reads':1,'ids':want},list(reversed(want)),result(list(reversed(want)))),
+ ({'reads':1,'ids':want},['other'],again(2,['other']+want,1100)),
+ ({'reads':2,'ids':want},['other'],result(['other']+want)),
+ ({'reads':2,'ids':want},[],result(want)),
+ ({'reads':2,'ids':[]},[],error(502,'上游返回 0 个模型，请稍后重新获取。若持续为空，请核对团队和模型权限。')),
+ ({'reads':2,'ids':[]},['not-video'],result(['not-video'])),
+ ({'reads':2,'ids':[]},[m,' a ','a','b,c','re:foo','*','__proto__','constructor',probe,None],result([m,'a']))]):
+ add('directory '+str(n),'convertResponse',dict(cat,state=prev),response(seen),expected)
+for status,msg in [(401,'上游拒绝读取模型目录，请检查已保存的密钥和权限。'),(403,'上游拒绝读取模型目录，请检查已保存的密钥和权限。'),(429,'上游限制了模型目录的请求频率，请稍后重试。')]:
+ add('do not retry or fall back '+str(status),'convertResponse',dict(cat,state=dict(reads=1,ids=want)),dict(status=status,body='{}'),error(status,msg))
+diag=dict(path=chat,state=dict(testCatalog=True))
+body=dict(model=probe,stream=False,body=dict(model=probe))
+add('GET only','convertRequest',diag,body,dict(method='GET',path=modelpath,stream=False,state=diag['state']))
+add('reject model confusion','convertRequest',diag,dict(body,model=m),'non-streaming')
+add('reject streaming check','convertRequest',diag,dict(body,stream=True),'non-streaming')
+for name in [m,'sam-3.1','muse-spark-1.3','muse-voice-transcribe-1.0','muse-realtime-voice-1.0']:
+ check=dict(diag,config=dict(catalog_target=name))
+ add('detail '+name,'convertResponse',check,response(['other']),dict(next=dict(method='GET',path=modelpath+'/'+name,delayMs=1200),state=dict(testCatalog=True,checkDetail=True)))
+ detail=dict(check,state=dict(testCatalog=True,checkDetail=True))
+ add('detail fallback '+name,'convertResponse',detail,dict(status=404,body='{}'),dict(next=dict(method='GET',path=modelpath,delayMs=3000),state=dict(testCatalog=True,lastCheck=True)))
+ add('unrelated model '+name,'convertResponse',detail,dict(status=200,body='{"id":"other","object":"model"}'),error(502,'上游单模型查询没有返回指定模型 '+name+'。'))
+for key in ['previous_response_id','conversation','store','background','file_id','vector_store_ids']:
+ add('shared resources '+key,'prepareRequest',dict(path='/v1/responses'),dict(model='muse-spark-1.3',body={key:'other'}),'stateless')
+for c in cases:
+ if c['args'][-1] is None:c['args'].pop()
+ if 'expectedError' in c and not c['expectedError']:c['expectedError']='task' if 'protocol' in c['name'] else 'Task'
+Path(__file__).with_name('catalog-fixture.json').write_text(json.dumps(dict(cases=cases),indent=2,ensure_ascii=False)+'\n')

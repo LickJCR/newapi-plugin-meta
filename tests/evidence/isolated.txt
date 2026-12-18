@@ -1,0 +1,82 @@
+2026-12-18  UTC+8  rc.53  isolated simulator only
+plugin.js SHA-256 1def5cc91d6a4d41f3438d3f651b14d77c30a0d73f6bad9ea0f39dc71830e939
+Selected results, synthetic inputs only, no production data
+full catalog 12 GET 2
+partial catalog 3 GET 3
+once catalog 3 GET 3
+once checktest True GET 2
+no-muse catalog 2 GET 2
+no-muse checktest False GET 3
+empty checktest False GET 3
+empty catalog None GET 3
+busy catalog None GET 1
+denied catalog None GET 1
+bad catalog None GET 1
+busy checktest False GET 1
+normal checktest True GET 1
+PASS native channel test and admin fetch: no POST, no task, no exposure, no charges
+QA muse-spark-1.3 messages HTTP 200 quota 34
+QA muse-spark-1.3 messages HTTP 200 quota 34
+QA muse-spark-1.3 chat/completions HTTP 200 quota 34
+QA muse-spark-1.3 chat/completions HTTP 200 quota 34
+QA muse-spark-1.3 responses HTTP 200 quota 39
+QA muse-spark-1.3 responses HTTP 200 quota 39
+QA muse-spark-1.2 messages HTTP 200 quota 34
+QA muse-spark-1.2 messages HTTP 200 quota 34
+QA muse-spark-1.2 chat/completions HTTP 200 quota 34
+QA muse-spark-1.2 chat/completions HTTP 200 quota 34
+QA muse-spark-1.2 responses HTTP 200 quota 39
+QA muse-spark-1.2 responses HTTP 200 quota 39
+QA muse-spark-1.1 messages HTTP 200 quota 34
+QA muse-spark-1.1 messages HTTP 200 quota 34
+QA muse-spark-1.1 chat/completions HTTP 200 quota 34
+QA muse-spark-1.1 chat/completions HTTP 200 quota 34
+QA muse-spark-1.1 responses HTTP 200 quota 39
+QA muse-spark-1.1 responses HTTP 200 quota 39
+QA muse-ember-1.1 messages HTTP 200 quota 34
+QA muse-ember-1.1 messages HTTP 200 quota 34
+QA muse-ember-1.1 chat/completions HTTP 200 quota 34
+QA muse-ember-1.1 chat/completions HTTP 200 quota 34
+QA muse-ember-1.1 responses HTTP 200 quota 39
+QA muse-ember-1.1 responses HTTP 200 quota 39
+QA muse-ember-1.0 messages HTTP 200 quota 34
+QA muse-ember-1.0 messages HTTP 200 quota 34
+QA muse-ember-1.0 chat/completions HTTP 200 quota 34
+QA muse-ember-1.0 chat/completions HTTP 200 quota 34
+QA muse-ember-1.0 responses HTTP 200 quota 39
+QA muse-ember-1.0 responses HTTP 200 quota 39
+QA muse-wonder-1.0 messages HTTP 200 quota 34
+QA muse-wonder-1.0 messages HTTP 200 quota 34
+QA muse-wonder-1.0 chat/completions HTTP 200 quota 34
+QA muse-wonder-1.0 chat/completions HTTP 200 quota 34
+QA muse-wonder-1.0 responses HTTP 200 quota 39
+QA muse-wonder-1.0 responses HTTP 200 quota 39
+QA muse-image-1.0 responses HTTP 200 quota 10000
+QA muse-image-2.0 images/generations HTTP 200 quota 10000
+QA muse-image-2.0 images/edits HTTP 200 quota 10000
+QA muse-image-1.0 images/generations HTTP 200 quota 10000
+QA muse-image-1.0 images/edits HTTP 200 quota 10000
+QA sam-3.1 responses HTTP 200 quota 39
+wrong endpoint or hidden model rejected muse-video-2.0 503
+wrong endpoint or hidden model rejected muse-image-2.0 503
+wrong endpoint or hidden model rejected muse-catalog-check 404
+PASS private project handles blocked, upstream rejection at zero charge
+PASS separate user model limits and same-channel billing
+PASS same channel same site token video completed 4 seconds charged 160000, download exact
+unavailable muse-voice-transcribe-1.0 chat/completions 503
+unavailable muse-voice-transcribe-1.0 responses 503
+unavailable muse-voice-transcribe-1.0 videos 503
+unavailable muse-realtime-voice-1.0 chat/completions 503
+unavailable muse-realtime-voice-1.0 responses 503
+unavailable muse-realtime-voice-1.0 videos 503
+unavailable /v1/asr/transcribe 404
+unavailable /v1/audio/transcriptions 503
+unavailable HTTP route /v1/asr/realtime 404
+unavailable HTTP route /v1/voice/realtime 404
+unavailable HTTP route /v1/realtime?model=muse-realtime-voice-1.0 503
+PASS 12 listed, selected and saved, both voice names priced for negative tests, 11 rejections, no simulator call, no task, no debit. Restored ten.
+Model listing, probe and three file uploads verified at zero charge
+Malformed, unowned, unauthorized, no-balance and upstream HTTP errors left both balances unchanged
+GET, HEAD and 206 Range match source, SHA-256 3bd74b0d1ee66ccd7a50f06a407bec557fbfa1bcbd23218306c7989127f6bbba
+PASS 14 video scenarios, including final seconds, refund, edit, continuation and combined billing
+Total simulated seconds 90 quota debit 3600000 paid calls 0

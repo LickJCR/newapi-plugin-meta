@@ -1,0 +1,9 @@
+{
+  "model": "muse-image-1.0",
+  "prompt": "保留船体，改为黄昏。",
+  "images": [
+    {
+      "image_url": "https://media.example.org/boat.png"
+    }
+  ]
+}

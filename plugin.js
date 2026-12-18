@@ -1,0 +1,648 @@
+// Meta Model API. New API v1 task + provider hooks. One upload, no external dependencies.
+const MODEL = "muse-video-2.0";
+const BASE = "https://api.meta.ai";
+const RATIO = ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"];
+const SIZE = ["1280x720", "720x1280", "960x720", "720x960", "720x720", "1680x720"];
+const LIMIT = {image: 50000000, video: 52428800, audio: 134217728};
+const TYPES = {
+  image: ["image/png","image/jpeg","image/gif","image/webp","image/x-icon","image/vnd.microsoft.icon"],
+  video: ["video/mp4","video/quicktime"],
+  audio: ["audio/mpeg","audio/mp3","audio/wav","audio/x-wav","audio/ogg","audio/flac","audio/x-flac","audio/mp4","audio/m4a","audio/x-m4a"]
+};
+const PROBE = "muse_check";
+const UPLOAD = "muse_upload";
+const INPUTS = ["model","prompt","duration","seconds","ratio","size","resolution","moderation","safety_identifier",
+  "reference_images","reference_audios","reference_videos","previous_video","input_reference","input_video_seconds"];
+
+// Only video uses tasks. These standard endpoints are dispatched and billed
+// by New API's native handlers on the same type-61 channel.
+const TEXT_MODELS = ["muse-spark-1.3","muse-spark-1.2","muse-spark-1.1","muse-ember-1.1","muse-ember-1.0","muse-wonder-1.0"];
+const IMAGE_MODELS = ["muse-image-2.0","muse-image-1.0"];
+// This name is only a channel test target. Never advertise it as a model.
+const TARGETS=[MODEL,"muse-voice-transcribe-1.0","muse-realtime-voice-1.0","sam-3.1"].concat(TEXT_MODELS,IMAGE_MODELS);
+const CATALOG_CHECK = "muse-catalog-check";
+const TEST_PATH = "/v1/chat/completions";
+const STANDARD = [
+  [TEST_PATH,TEXT_MODELS],
+  ["/v1/messages",TEXT_MODELS],
+  ["/v1/responses",TEXT_MODELS.concat(["muse-image-1.0","sam-3.1"])],
+  ["/v1/images/generations",IMAGE_MODELS],
+  ["/v1/images/edits",IMAGE_MODELS]
+];
+export const meta = {
+  apiVersion: 1, key: "meta-muse-video", version: "2.0.0",
+  name: "Meta", author: {name: "Muse integration"},
+  description: {en:"Official Meta API. Select priced models. Voice models are catalog only.",zh:"Meta 官方。仅选择已定价的兼容模型，两个语音型号仅展示。"},
+  website: "https://dev.meta.ai/docs/models",
+  baseUrl: BASE, models: [MODEL], auth: "api_key", upstreams: ["vendor"],
+  keyHint: {en:"One official Meta key. Fetch the live catalog, then choose priced models. Leave both voice models unselected.",zh:"仅填官方原始 Key。获取上游目录后按需勾选已定价的模型。请勿勾选两个语音模型。"},
+  channelConfig: {type:"object",properties:{
+    catalog_target:{type:"string",default:MODEL,title:{en:"Free catalog check target",zh:"免费目录检查目标"},
+      enum:["any"].concat(TARGETS),enumTitles:[{en:"Any visible model",zh:"任意可见模型（渠道连通性）"}].concat(TARGETS.map(n=>({en:n,zh:n}))),
+      description:{en:"For the muse-catalog-check test only. Never generates content.",zh:"仅对测试模型 muse-catalog-check 生效，仅查权限，不执行生成。"}},
+    trusted_durations:{type:"boolean",default:false,title:{en:"Trust declared external clip durations",zh:"仅限可信客户端申报外部视频时长"},
+      description:{en:"For HTTPS, multipart or uploaded videos. Keep off on public channels.",zh:"用于外链、表单和文件 ID 视频。公开渠道请关闭。"}}
+  }},
+  relay:[{incoming_path:"/v1/models",upstream_path:"/v1/models",converter:"plugin"},
+    {incoming_path:TEST_PATH,upstream_path:"/v1/models",models:[CATALOG_CHECK],converter:"plugin"}].concat(
+    STANDARD.map(pair=>({incoming_path:pair[0],upstream_path:pair[0],models:pair[1],converter:"none",pass_through_body_enabled:true}))),
+  fetchMode: "per_task", protocols: ["openai_video"],
+  routes: [
+    {method:"POST",path:"/muse/v1/files",type:"submit",decode:"upload",render:"fileCreated"},
+    {method:"POST",path:"/muse/v1/check",type:"submit",decode:"probe",render:"checked",models:[MODEL]}],
+  usageSchema: {
+    seconds: {type:"number",unit:"second",description:{en:"Generated video",zh:"输出视频"}},
+    input_video_seconds: {type:"number",unit:"second",description:{en:"Input video",zh:"输入视频"}}
+  },
+  usageExamples: [
+    {label:"4s",facts:{seconds:4,input_video_seconds:0}},
+    {label:"4s + 10s",facts:{seconds:10,input_video_seconds:4}}
+  ]
+};
+
+function check(ok, msg) { if (!ok) throw new Error(msg); }
+function object(v) { return v && typeof v === "object" && !Array.isArray(v); }
+function requireFields(v, names) {
+  check(object(v), "Object expected");
+  for (const k of Object.keys(v)) check(names.includes(k), "Unsupported field: " + k.slice(0,48));
+}
+function once(o,k,v) {
+  check(o[k] === undefined,"Duplicate field: " + k);
+  o[k] = v;
+}
+function id(s) {
+  check(typeof s === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(s), "Invalid resource ID");
+  return s;
+}
+function duration(n) {
+  if (typeof n === "string" && /^\d{1,2}$/.test(n)) n = Number(n);
+  check(Number.isInteger(n) && n >= 4 && n <= 30, "Use 4 to 30 whole seconds");
+  return n;
+}
+const SAFE_FAILURES=["bad_request","content_policy_violation","processing_unavailable",
+  "processing_timeout","processing_failed","result_transfer_failed","task_cancelled",
+  "video_generation_failed","user_blocked","invalid_request","unsupported_parameter","invalid_value","server_error"];
+function has(o,k) {return o!==null && o!==undefined && Object.prototype.hasOwnProperty.call(o,k);}
+function boundKey(ctx,root,tid) {
+  return utils.hmacSHA256("muse:channel:"+root+":"+tid,ctx.apiKey);
+}
+const LIST="/v1/models";
+
+function base(ctx) {
+  const root=BASE+"/v1";
+  check(ctx.baseUrl===BASE || ctx.baseUrl===BASE+"/","Invalid origin. Only https://api.meta.ai is allowed");
+  check(typeof ctx.apiKey==="string" && ctx.apiKey.length>0 && !/[\s\x00-\x1f\x7f]/.test(ctx.apiKey) &&
+    !ctx.apiKey.startsWith("PENDING_"),"Set the channel API key");
+  if(ctx.state) {
+    check(!ctx.state.protocol || ctx.state.protocol==="meta","Not a Meta task");
+    check(!ctx.state.root || ctx.state.root===root,"Task channel origin changed");
+    if(ctx.state.keyTag) {
+      const tid=id(ctx.upstreamTaskId || ctx.taskId);
+      check(ctx.state.keyTag===boundKey(ctx,root,tid),"Task channel credential or identity changed");
+    }
+  }
+  return root;
+}
+function modelName(ctx) {
+  check((!ctx.model || ctx.model===MODEL) && (!ctx.upstreamModel || ctx.upstreamModel===MODEL),"Unexpected model. Expected muse-video-2.0");
+  return MODEL;
+}
+export function checkKey(ctx,key) {
+  base({baseUrl:ctx.baseUrl,apiKey:key});
+}
+export function signRequest(ctx,req) {
+  base(ctx);
+  check(req.url.startsWith(BASE+"/v1/"),"Unexpected API origin");
+  const path=req.url.slice(BASE.length);
+  const content=/^\/v1\/videos\/[a-zA-Z0-9_-]{1,256}\/content$/.test(path);
+  const read=path===LIST || TARGETS.some(m=>path===LIST+"/"+m) || content || /^\/v1\/videos\/[a-zA-Z0-9_-]{1,256}$/.test(path);
+  const write=STANDARD.some(pair=>path===pair[0]) || path==="/v1/videos" || path==="/v1/files";
+  check((req.method==="GET" && read) || (req.method==="POST" && write) || (req.method==="HEAD" && content),
+    "Unexpected upstream method or path");
+  check(req.headers && req.headers.Authorization==="Bearer "+ctx.apiKey,"Use the original channel authorization");
+  return {};
+}
+// A shared upstream project has no per-customer file/response namespaces.
+// For stateless relays refuse private upstream handles rather than reusing them.
+export function prepareRequest(ctx,req) {
+  if(!STANDARD.some(pair=>ctx.path===pair[0]) || !object(req.body) || req.model===CATALOG_CHECK) return {};
+  const b=req.body;
+  check(!b.previous_response_id && !b.conversation && !b.background && !b.store,"Use stateless requests with inline inputs");
+  check(!b.model || b.model===req.model,"Use the original Meta model name");
+  function guard(v,level) {
+    if(v===null || typeof v!=="object") return;
+    check(level<40,"Input exceeds maximum depth");
+    for(const k of Object.keys(v)) {
+      check(!["file_id","file_ids","vector_store_ids","container_id","conversation_id"].includes(k) &&
+        !(k==="type" && ["item_reference","file_search","computer_use_preview","mcp","code_interpreter"].includes(v[k])),
+        "Use inline media and stateless inputs");
+      guard(v[k],level+1);
+    }
+  }
+  guard(b,0);
+  return {};
+}
+// This dedicated relay never forwards the incoming body or initiates inference.
+export function convertRequest(ctx,req) {
+  check(ctx.path===TEST_PATH && req.model===CATALOG_CHECK && req.body &&
+    req.body.model===CATALOG_CHECK && !req.stream,"Use the non-streaming channel catalog check");
+  return {method:"GET",path:LIST,stream:false,state:{testCatalog:true}};
+}
+export function convertStreamEvent() {
+  return {error:{status:400,message:"Channel catalog check does not stream"}};
+}
+function catalogError(message,status) {
+  return {error:{status:status||502,message:message}};
+}
+function checkOK(expected) {
+  return {body:{id:"catalog-check",object:"chat.completion",created:Math.floor(Date.now()/1000),
+    model:CATALOG_CHECK,choices:[{index:0,finish_reason:"stop",
+      message:{role:"assistant",content:"Catalog check only: "+expected+" is visible. No generation requested."}}],
+    usage:{prompt_tokens:0,completion_tokens:0,total_tokens:0}}};
+}
+function lastCheck() {
+  return {next:{method:"GET",path:LIST,delayMs:3000},state:{testCatalog:true,lastCheck:true}};
+}
+export function convertResponse(ctx,resp) {
+  const test=ctx && ctx.path===TEST_PATH && ctx.state && ctx.state.testCatalog===true;
+  check(ctx && (test || ctx.path===LIST) && resp,"Unexpected model list response");
+  if(resp.status===401 || resp.status===403) return catalogError("上游拒绝读取模型目录，请检查已保存的密钥和权限。",resp.status);
+  if(resp.status===429) return catalogError("上游限制了模型目录的请求频率，请稍后重试。",429);
+  const state=ctx.state||{}, expected=(ctx.config && ctx.config.catalog_target)||MODEL;
+  check(!test || expected==="any" || TARGETS.includes(expected),"Unknown catalog check target");
+  const detail=test && state.checkDetail===true;
+  if(detail && resp.status===404) return lastCheck();
+  if(resp.status!==200 || typeof resp.body!=="string") return catalogError("暂时无法读取上游模型目录。");
+  let page;
+  try {page=JSON.parse(resp.body);} catch(e) {return catalogError("上游模型目录不是有效的 JSON。");}
+  if(detail) {
+    if(!object(page) || page.error || page.success===false || page.object!=="model" ||
+       (page.code!==undefined && page.code!==0 && page.code!==200) || page.id!==expected)
+      return catalogError("上游单模型查询没有返回指定模型 "+expected+"。");
+    return checkOK(expected);
+  }
+  if(!(object(page) && page.success!==false && !page.error &&
+    (page.code===undefined || page.code===0 || page.code===200) && Array.isArray(page.data)))
+    return catalogError("上游未返回有效的模型目录，请检查渠道地址、协议和访问权限。");
+  // The admin catalog and the set of models bound to the video protocol
+  // are independent. Return only names, never provider metadata or URLs.
+  const data=[], seen=Object.create(null);
+  for(const row of page.data) {
+    if(!object(row) || typeof row.id!=="string") continue;
+    const name=row.id.trim();
+    // New API stores selected names as CSV. Reject separators, controls,
+    // prototype keys and wildcard rules instead of injecting extra models.
+    if(!name || name===CATALOG_CHECK || name.length>255 || /[,\x00-\x1f\x7f*]/.test(name) ||
+       /^(?:__proto__|prototype|constructor|re:.*)$/.test(name)) continue;
+    const id=name;
+    if(!has(seen,id)) {
+      seen[id]=true;
+      data.push({object:"model",id:id});
+    }
+  }
+  if(page.data.length && !data.length) return catalogError("上游目录没有可用的模型 ID，请核对上游目录。");
+  if(test && expected==="any") {
+    if(data.length) return checkOK(data[0].id);
+    if(state.lastCheck) return catalogError("上游未返回任何可见模型。");
+    if(state.repeat) return lastCheck();
+    return {next:{method:"GET",path:LIST,delayMs:1200},state:{testCatalog:true,repeat:true}};
+  }
+  if(test && has(seen,expected)) return checkOK(expected);
+  if(test && !state.lastCheck)
+    return {next:{method:"GET",path:LIST+"/"+expected,delayMs:1200},state:{testCatalog:true,checkDetail:true}};
+  // Meta can return different subsets to the same key seconds apart. Use
+  // request-local state only. Two matching nonempty reads finish early.
+  // Authentication, malformed data and rate limits always fail closed.
+  if(!test) {
+    const prev=Array.isArray(state.ids)?state.ids:[];
+    const match=prev.length===data.length && data.length>0 && prev.every(name=>has(seen,name));
+    const wait=data.length?350:1200;
+    for(const name of prev) if(!has(seen,name)) data.push({object:"model",id:name});
+    const count=state.reads||0;
+    if(!match && (count===0 || count===1) && data.length<=128) {
+      const ids=data.map(row=>row.id);
+      if(JSON.stringify(ids).length<=6000)
+        return {next:{method:"GET",path:LIST,delayMs:count===0?wait:(wait===350?1100:3000)},
+          state:{reads:count+1,ids:ids}};
+    }
+  }
+  if(data.length && !test) return {body:{object:"list",data:data}};
+  if(data.length) return catalogError("上游目录未列出 "+expected+"，请核对上游权限。",404);
+  return catalogError("上游返回 0 个模型，请稍后重新获取。若持续为空，请核对团队和模型权限。");
+}
+function auth(ctx) {return {Authorization:"Bearer " + ctx.apiKey};}
+function kindOf(mime) {
+  for (const t of ["image","audio","video"]) if (TYPES[t].includes(mime)) return t;
+  throw new Error("Unsupported media MIME type");
+}
+function fileCheck(f, upload) {
+  const type = kindOf(f.mimeType);
+  check(f.ref && Number.isInteger(f.size) && f.size > 0 && f.size <= (upload && type === "video" ? 201326592 : LIMIT[type]), "Invalid media size");
+  return type;
+}
+function urlCheck(s, type) {
+  check(typeof s === "string","Use HTTPS or a base64 data URL");
+  if (s.startsWith("https://")) {
+    const match = /^https:\/\/([a-zA-Z0-9.-]+)(?::443)?\/[^\s\\#]+$/.exec(s);
+    check(s.length <= 16384 && match && /^([a-z0-9][a-z0-9-]*\.)+[a-z]{2,63}$/i.test(match[1]) &&
+      !/\.(local|internal|localhost|home|lan)$/i.test(match[1]), "Use a public HTTPS media URL");
+    return 0;
+  }
+  const comma = s.indexOf(",");
+  check(comma > 0 && comma < 64 && s.startsWith("data:") && s.slice(comma-7,comma) === ";base64" &&
+    TYPES[type].includes(s.slice(5,comma-7)), "Unsupported data URL");
+  const n = s.length-comma-1;
+  const bytes = n/4*3 - (s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0);
+  check(n >= 4 && n%4 === 0 && bytes <= LIMIT[type], "Invalid media size");
+  const payload=s.slice(comma+1);
+  check(!/[^A-Za-z0-9+/=]/.test(payload) && (payload.indexOf("=") < 0 || payload.indexOf("=") === n-(s.endsWith("==")?2:1)), "Invalid base64 media");
+  return bytes;
+}
+
+// Read bounded ISO BMFF box headers directly in padded base64. The sample table
+// supplies the number of frames, independently of user-provided second counts.
+function inspectClip(s, bytes, expected) {
+  const chars="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const offset=s.indexOf(",")+1;
+  function byte(i) {
+    check(i>=0 && i<bytes,"Truncated video");
+    const j=offset+Math.floor(i/3)*4+i%3, shift=4-2*(i%3);
+    return ((chars.indexOf(s.charAt(j))*64 + chars.indexOf(s.charAt(j+1))) >> shift) & 255;
+  }
+  function num(i) {return ((byte(i)*256+byte(i+1))*256+byte(i+2))*256+byte(i+3);}
+  function name(i) {return String.fromCharCode(byte(i),byte(i+1),byte(i+2),byte(i+3));}
+  let budget=512;
+  function boxes(a,b) {
+    const out=[];
+    for (let p=a;p<b;) {
+      check(--budget>0 && p+8<=b,"Invalid video box");
+      let n=num(p), head=8;
+      if (n===1) {check(p+16<=b && num(p+8)===0,"Video box too large"); n=num(p+12); head=16;}
+      else if (n===0) n=b-p;
+      check(n>=head && p+n<=b,"Invalid video box length");
+      out.push({name:name(p+4),start:p+head,end:p+n});
+      p+=n;
+    }
+    return out;
+  }
+  function child(list,kind,min) {
+    const found=list.filter(x=>x.name===kind);
+    check(found.length===1 && found[0].end-found[0].start>=(min||0),"Missing or duplicate "+kind+" in clip");
+    return found[0];
+  }
+  function parts(list,kind) {
+    const c=child(list,kind,8);
+    return boxes(c.start,c.end);
+  }
+  const top=boxes(0,bytes);
+  check(!top.some(x=>x.name==="moof"),"Remux fragmented input as MP4 first");
+  const tracks=parts(top,"moov").filter(x=>x.name==="trak");
+  let frames=0;
+  for (const track of tracks) {
+    const members=boxes(track.start,track.end), mdia=parts(members,"mdia");
+    if (name(child(mdia,"hdlr",12).start+8)!=="vide") continue;
+    check(!frames,"Use a single video track");
+    const tk=child(members,"tkhd",84);
+    const size=(num(tk.end-8)>>>16)+"x"+(num(tk.end-4)>>>16);
+    check(SIZE.includes(size) && (!expected || expected===size), "Clip size does not match the requested video");
+    const md=child(mdia,"mdhd",20);
+    const scale=num(md.start+(byte(md.start)===1 ? 20 : 12));
+    const table=parts(parts(mdia,"minf"),"stbl");
+    const st=child(table,"stts",16);
+    const entries=num(st.start+4);
+    check(scale>0 && entries>0 && entries<=720 && st.start+8+entries*8===st.end,"Invalid video timing");
+    for (let p=st.start+8;p<st.end;p+=8) {
+      check(num(p+4)*24===scale,"Input must run at 24 fps");
+      frames+=num(p);
+    }
+    check(frames>=96 && frames<=720 && num(child(table,"stsz",12).start+8)===frames,"Clip must contain 96 to 720 frames");
+  }
+  check(frames,"No video track");
+  return frames/24;
+}
+
+function addFile(req,f) {
+  const t=fileCheck(f,false);
+  const field=f.field.replace(/\[\]$/,"");
+  const key=field==="input_reference" || field==="reference_image" ? "reference_images" :
+    field==="reference_video" ? "reference_videos" : field==="reference_audio" ? "reference_audios" : field;
+  check(key==="reference_"+t+"s" || (key==="previous_video" && t==="video"),"Unexpected file field or type");
+  const item={};
+  item[t+"_url"]={__fileRef:f.ref,encoding:"dataUrl",mimeType:f.mimeType,maxBytes:LIMIT[t]};
+  if (key==="previous_video") once(req,key,item);
+  else {
+    if (req[key]===undefined) req[key]=[];
+    check(Array.isArray(req[key]),"Reference array expected");
+    req[key].push(item);
+  }
+}
+function parseJSON(s) {
+  try { return JSON.parse(s); } catch(e) { throw new Error("Invalid JSON in form field"); }
+}
+// Both SDKs encode nested form fields using bracket notation.
+function unflatten(fields) {
+  const out={}, repeated={};
+  for(const k of Object.keys(fields)) {
+    const vals=fields[k];
+    const obj=/^(input_reference|previous_video)\[(file_id|video_id|image_url|video_url)\]$/.exec(k);
+    const list=/^(reference_images|reference_videos|reference_audios)\[(\d{0,2})\]\[(file_id|video_id|image_url|video_url|audio_url)\]$/.exec(k);
+    if(obj) {
+      check(vals.length===1,"Duplicate reference");
+      const item={}; item[obj[2]]=vals[0];
+      once(out,obj[1],[JSON.stringify(item)]);
+    } else if(list) {
+      const name=list[1];
+      if(!repeated[name]) repeated[name]=[];
+      const items=repeated[name];
+      for(const v of vals){
+        const pos=list[2]==="" ? items.length : Number(list[2]);
+        check(pos<20 && !items[pos],"Duplicate reference index");
+        const item={}; item[list[3]]=v;
+        items[pos]=item;
+      }
+    } else {
+      check(INPUTS.includes(k) || k==="metadata","Unsupported form field");
+      once(out,k,vals);
+    }
+  }
+  for (const k of Object.keys(repeated)) once(out,k,[JSON.stringify(repeated[k])]);
+  return out;
+}
+function clientBody(b) {
+  const req={};
+  check(b && (b.kind==="json" || b.kind==="multipart"),"JSON or multipart body required");
+  const src=b.kind==="json" ? b.value : unflatten(b.fields||{});
+  requireFields(src,INPUTS.concat(["metadata"]));
+  for (const k of Object.keys(src)) {
+    let v=src[k];
+    if (b.kind==="multipart") {
+      check(v.length===1,"Duplicate form field");
+      v=v[0];
+      if (k==="metadata" || k==="previous_video" || k.startsWith("reference_") ||
+        (k==="input_reference" && (v.startsWith("{") || v.startsWith("[")))) v=parseJSON(v);
+    }
+    if (k==="metadata") {
+      requireFields(v,INPUTS.filter(n=>n!=="prompt" && n!=="model"));
+      for (const n of Object.keys(v)) once(req,n,v[n]);
+    } else once(req,k,v);
+  }
+  if (req.input_reference!==undefined) {
+    check(!req.reference_images,"Use input_reference or reference_images");
+    const refs=Array.isArray(req.input_reference)?req.input_reference:[req.input_reference];
+    req.reference_images=refs.map(x=>{
+      if (typeof x==="string") return {image_url:x};
+      if (object(x) && Object.keys(x).length===1 && typeof x.url==="string") return {image_url:x.url};
+      return x;
+    });
+    delete req.input_reference;
+  }
+  if (Array.isArray(req.reference_images)) req.reference_images=req.reference_images.map(x=>typeof x==="string"?{image_url:x}:x);
+  // No file placeholders from clients, even inside multipart text fields.
+  for (const t of ["image","video","audio"]) {
+    const items=req["reference_"+t+"s"];
+    if (Array.isArray(items)) for(const r of items) check(!object(r) || !object(r[t+"_url"]),"Client file placeholder rejected");
+  }
+  check(!object(req.previous_video) || !object(req.previous_video.video_url),"Client file placeholder rejected");
+  for (const file of b.files||[]) addFile(req,file);
+  return req;
+}
+
+// Revalidate after host overrides and at the generic /v1/tasks entry point.
+function prepare(req,ctx) {
+  requireFields(req,INPUTS);
+  check(req.input_reference===undefined,"Use reference_images on the task endpoint");
+  const upstream=ctx ? modelName(ctx) : MODEL;
+  check(req.model===undefined || req.model===MODEL || req.model===upstream,"Expected muse-video-2.0");
+  check(typeof req.prompt==="string" && req.prompt.trim() && req.prompt.length<=64000 && Array.from(req.prompt).length<=32000,"Invalid prompt");
+  check(req.duration===undefined || req.seconds===undefined,"Use either seconds or duration");
+  check(req.resolution===undefined || req.resolution==="720p","Only 720p is supported");
+  const index=SIZE.indexOf(req.size);
+  check(req.size===undefined || index>=0,"Unsupported 720p size");
+  const ratio=req.ratio===undefined ? RATIO[Math.max(0,index)] : req.ratio;
+  check(RATIO.includes(ratio) && (index<0 || RATIO[index]===ratio),"Invalid or conflicting ratio");
+  const seconds=duration(req.seconds!==undefined ? req.seconds : req.duration===undefined ? 10 : req.duration);
+  const body={model:upstream,prompt:req.prompt,duration:seconds,resolution:"720p",ratio:ratio};
+  if(req.moderation!==undefined) {
+    check(["auto","low"].includes(req.moderation),"Invalid moderation");
+    body.moderation=req.moderation;
+  }
+  if(req.safety_identifier!==undefined) {
+    check(typeof req.safety_identifier==="string" && /^[a-zA-Z0-9_-]{1,64}$/.test(req.safety_identifier),"Use an opaque safety_identifier");
+    body.safety_identifier=req.safety_identifier;
+  }
+  let total=0, opaque=0, audioBytes=0;
+  const ids=[], used=[];
+  function reference(r,type,continuation) {
+    const key=type+"_url", expected=continuation?SIZE[RATIO.indexOf(ratio)]:"";
+    requireFields(r,type==="video" ? [key,"file_id","video_id"] : [key,"file_id"]);
+    check(Object.keys(r).length===1,"Exactly one reference source required");
+    const field=Object.keys(r)[0], v=r[field], out={};
+    if (field===key) {
+      let bytes;
+      if (object(v)) {
+        requireFields(v,["__fileRef","encoding","mimeType","maxBytes"]);
+        check(v.__fileRef && v.encoding==="dataUrl" && v.maxBytes===LIMIT[type] && TYPES[type].includes(v.mimeType),"Invalid file reference");
+        if (ctx) {
+          const f=(ctx.files||[]).find(x=>x.ref===v.__fileRef);
+          check(f && fileCheck(f,false)===type && f.mimeType===v.mimeType && !used.includes(f.ref),"Unknown or reused form file");
+          used.push(f.ref);
+          if (type==="audio") audioBytes+=f.size;
+        }
+        if (type==="video") opaque++;
+      } else {
+        bytes=urlCheck(v,type);
+        if(type==="audio") audioBytes+=bytes;
+        if(type==="video") {
+          if(bytes) total+=inspectClip(v,bytes,expected);
+          else opaque++;
+        }
+      }
+      out[key]=v;
+    } else {
+      const gatewayID=id(v);
+      if(!ids.includes(gatewayID)) ids.push(gatewayID);
+      check(ids.length<=16,"At most 16 distinct gateway IDs per request");
+      if(field==="file_id" && type==="video") opaque++;
+      if(ctx) {
+        const task=(ctx.originTasks||[]).find(x=>x.taskId===gatewayID);
+        check(task && task.status==="SUCCESS" && task.data,"Reference must be a completed task of this account");
+        if (field==="file_id") {
+          check(task.action===UPLOAD && task.data.media===type,"File type mismatch");
+          if(type==="audio") audioBytes+=Number(task.data.bytes||0);
+        } else {
+          check(task.action!==UPLOAD,"Expected a completed video");
+          total+=duration(task.data.seconds);
+          check(!expected || expected===task.data.size,"Continuation size mismatch");
+        }
+        out[field]=id(task.upstreamTaskId);
+      } else out[field]=gatewayID;
+    }
+    return out;
+  }
+  const counts={Image:0,Audio:0,Video:0};
+  for (const t of ["image","audio","video"]) {
+    const k="reference_"+t+"s";
+    if (req[k]===undefined) continue;
+    check(Array.isArray(req[k]) && req[k].length>=1 && req[k].length<=(t==="image"?20:5),"Invalid "+t+" reference count");
+    body[k]=req[k].map(r=>reference(r,t,false));
+    counts[t[0].toUpperCase()+t.slice(1)]=req[k].length;
+  }
+  if (req.previous_video!==undefined) {body.previous_video=reference(req.previous_video,"video",true);counts.Video++;}
+  const tags=/@(Image|Audio|Video)([0-9]+)/g;
+  let m;
+  while ((m=tags.exec(req.prompt))!==null) check(Number(m[2])>=1 && Number(m[2])<=counts[m[1]],"Prompt references missing media");
+  check(audioBytes<=LIMIT.audio,"Audio exceeds 128 MiB");
+  if(ctx) check(used.length===(ctx.files||[]).length,"Unreferenced multipart file");
+  if (opaque) {
+    check(!ctx || (ctx.config && ctx.config.trusted_durations===true),"Use MP4 data URLs or completed gateway video IDs on this channel");
+    const declared=typeof req.input_video_seconds==="string" && /^\d{1,2}(\.\d{1,6})?$/.test(req.input_video_seconds)?Number(req.input_video_seconds):req.input_video_seconds;
+    check(typeof declared==="number" && declared>=opaque*4 && declared<=30,"Declare seconds of external videos as input_video_seconds");
+    total+=declared;
+    if (!ctx) body.input_video_seconds=declared;
+  } else check(req.input_video_seconds===undefined,"Input duration is measured automatically");
+  check(total<=30.0000001,"Input clips exceed 30 seconds");
+  const action=body.previous_video?"video_extension":body.reference_videos?"video_edit":body.reference_images?"image_to_video":body.reference_audios?"audio_to_video":"text_to_video";
+  return {body:body,ids:ids,input:total,action:action};
+}
+
+function cleanFields(data) {
+  const out={};
+  if (data && Number.isInteger(Number(data.seconds)) && Number(data.seconds)>=4 && Number(data.seconds)<=30) out.seconds=String(Number(data.seconds));
+  if (data && SIZE.includes(data.size)) out.size=data.size;
+  return out;
+}
+function failure(d) {
+  const c=d && d.error && d.error.code;
+  return ["content_policy_violation","user_blocked","invalid_request","server_error","unsupported_parameter","invalid_value"].includes(c)?c:"video_generation_failed";
+}
+
+export const protocols = {openai_video:{
+  decodeRequest(ctx) {
+    check(ctx.model===MODEL,"Expected muse-video-2.0");
+    const plan=prepare(clientBody(ctx.body),null);
+    return {kind:"submit",model:MODEL,action:plan.action,requestBody:plan.body,originTaskIds:plan.ids};
+  },
+  render(ctx,task) {
+    if(task.status==="FAILURE" && SAFE_FAILURES.includes(task.fail_reason)) {
+      const f={code:task.fail_reason,message:"Video generation failed"};
+      return task.data && task.data.seconds ? Object.assign(cleanFields(task.data),{error:f}) : {error:f};
+    }
+    const out=cleanFields(task.data);
+    if(task.status==="FAILURE") out.error={code:failure(task.data),message:"Video generation failed"};
+    return out;
+  }
+}};
+
+function uploadFile(files) {
+  check(files && files.length===1 && files[0].field==="file","Send a single file");
+  fileCheck(files[0],true);
+  return files[0];
+}
+
+export const native = {
+  probe(ctx) {
+    check(ctx.body && ctx.body.kind==="json","JSON body required");
+    requireFields(ctx.body.value,["model"]);
+    check(ctx.body.value.model===MODEL,"Expected muse-video-2.0");
+    return {kind:"submit",model:MODEL,action:PROBE,requestBody:{model:MODEL}};
+  },
+  checked(ctx,task) {
+    check(task.status==="SUCCESS" && task.data && task.data.media==="check","Check failed");
+    return {model:MODEL,listed:task.data.listed,object:"model_check"};
+  },
+  upload(ctx) {
+    const b=ctx.body;
+    check(b && b.kind==="multipart","Multipart form required");
+    requireFields(b.fields||{},["model","purpose"]);
+    for(const k of Object.keys(b.fields||{})) check(b.fields[k].length===1 && b.fields[k][0]===(k==="model"?MODEL:"user_data"),"Invalid file parameter");
+    uploadFile(b.files);
+    return {kind:"submit",model:MODEL,action:UPLOAD,requestBody:{model:MODEL,purpose:"user_data"}};
+  },
+  fileCreated(ctx,task) {
+    check(task.status==="SUCCESS" && task.data && task.data.media,"Upload did not finish");
+    return {id:task.task_id,object:"file",purpose:"user_data",media:task.data.media,bytes:task.data.bytes,expires_at:task.data.expires_at};
+  }
+};
+
+export function buildSubmitRequest(ctx) {
+  const root=base(ctx), headers=auth(ctx);
+  modelName(ctx);
+  if (ctx.action===PROBE) return {method:"GET",url:root+"/models",headers:headers};
+  if (ctx.action===UPLOAD) {
+    const f=uploadFile(ctx.files);
+    const fn=(f.filename||"media").split(/[\\/]/).pop().replace(/[^A-Za-z0-9._-]/g,"_").slice(-96);
+    return {method:"POST",url:root+"/files",headers:headers,bodyType:"multipart",parts:[
+      {name:"purpose",value:"user_data"},{name:"expires_after[anchor]",value:"created_at"},
+      {name:"expires_after[seconds]",value:"86400"},{name:"file",fileRef:f.ref,filename:fn||"media"}
+    ]};
+  }
+  const plan=prepare(ctx.requestBody,ctx);
+  headers["Content-Type"]="application/json";
+  return {method:"POST",url:root+"/videos",headers:headers,body:plan.body};
+}
+export function extractUsage(ctx) {
+  if(ctx.usagePurpose==="billing_ratios") return {};
+  modelName(ctx);
+  if(ctx.action===PROBE) return {seconds:0,input_video_seconds:0};
+  if(ctx.action===UPLOAD) {
+    uploadFile(ctx.files);
+    return {seconds:0,input_video_seconds:0};
+  }
+  const plan=prepare(ctx.requestBody,ctx);
+  return {seconds:plan.body.duration,input_video_seconds:plan.input};
+}
+export function parseSubmitResponse(ctx,resp) {
+  const d=resp.body;
+  check(object(d),"Missing response");
+  const name=modelName(ctx);
+  if(ctx.action===PROBE) {
+    check(Array.isArray(d.data),"Invalid model catalog");
+    const listed=d.data.some(m=>m && m.id===name);
+    return {taskId:"check_"+id(ctx.publicTaskId),taskData:{media:"check",listed:listed},immediate:{status:"SUCCESS"}};
+  }
+  const resource=id(d.id);
+  if(ctx.action===UPLOAD) {
+    const f=uploadFile(ctx.files);
+    check(d.object==="file" && d.bytes===f.size && Number.isInteger(d.expires_at),"Invalid file response");
+    return {taskId:resource,taskData:{media:fileCheck(f,true),bytes:d.bytes,expires_at:d.expires_at},immediate:{status:"SUCCESS"}};
+  }
+  const plan=prepare(ctx.requestBody,ctx);
+  check((!d.model || d.model===name) && (!d.object || d.object==="video"),"Unexpected video response");
+  const data=cleanFields(d);
+  data.seconds=data.seconds||String(plan.body.duration);
+  data.size=data.size||SIZE[RATIO.indexOf(plan.body.ratio)];
+  return {taskId:resource,taskData:data,state:{protocol:"meta",root:base(ctx),keyTag:boundKey(ctx,base(ctx),resource),model:name,inputSeconds:plan.input,outputSeconds:plan.body.duration}};
+}
+export function buildQueryRequest(ctx) {
+  return {method:"GET",url:base(ctx)+"/videos/"+id(ctx.taskId),headers:auth(ctx)};
+}
+export function parseTaskResult(ctx,data) {
+  const name=modelName(ctx);
+  if(!data || !data.id || data.id!==ctx.taskId || (data.model && data.model!==name))
+    return {status:"UNKNOWN",reason:"Unmatched video"};
+  switch(data.status) {
+    case "queued":return {status:"QUEUED"};
+    case "in_progress":return {status:"IN_PROGRESS"};
+    case "completed":return {status:"SUCCESS"};
+    case "failed":return {status:"FAILURE",reason:failure(data)};
+    default:return {status:"UNKNOWN",reason:"Unexpected video status"};
+  }
+}
+export function extractUsageOnComplete(ctx,result,data) {
+  if(!result || result.status!=="SUCCESS" || ctx.action===UPLOAD) return {};
+  const state=ctx.state||{};
+  // Preserve precharge when the upstream did not supply a final duration.
+  if(typeof state.inputSeconds!=="number" || !cleanFields(data).seconds) return {};
+  return {seconds:Number(data.seconds),input_video_seconds:state.inputSeconds};
+}
+function nonVideo(data) {return data && ["check","image","audio","video"].includes(data.media);}
+export function listArtifacts(task) {
+  return task.status==="SUCCESS" && !nonVideo(task.data) ?
+    [{key:"video",type:"video",mimeType:"video/mp4"}] : [];
+}
+export function buildContentRequest(ctx) {
+  if(ctx.artifactKey!=="video" || nonVideo(ctx.data)) throw new Error("artifact_not_found");
+  const method=ctx.clientRequest && ctx.clientRequest.method==="HEAD"?"HEAD":"GET";
+  return {method:method,
+    url:base(ctx)+"/videos/"+id(ctx.upstreamTaskId)+"/content",headers:auth(ctx)};
+}

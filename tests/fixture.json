@@ -1,0 +1,3688 @@
+{
+  "cases": [
+    {
+      "name": "ratio 16:9",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "ratio": "16:9",
+              "duration": 30
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "text_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 30,
+          "ratio": "16:9",
+          "resolution": "720p"
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "size 1280x720",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "size": "1280x720",
+              "seconds": "4"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "text_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 4,
+          "ratio": "16:9",
+          "resolution": "720p"
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "ratio 9:16",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "ratio": "9:16",
+              "duration": 30
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "text_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 30,
+          "ratio": "9:16",
+          "resolution": "720p"
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "size 720x1280",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "size": "720x1280",
+              "seconds": "4"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "text_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 4,
+          "ratio": "9:16",
+          "resolution": "720p"
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "ratio 4:3",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "ratio": "4:3",
+              "duration": 30
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "text_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 30,
+          "ratio": "4:3",
+          "resolution": "720p"
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "size 960x720",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "size": "960x720",
+              "seconds": "4"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "text_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 4,
+          "ratio": "4:3",
+          "resolution": "720p"
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "ratio 3:4",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "ratio": "3:4",
+              "duration": 30
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "text_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 30,
+          "ratio": "3:4",
+          "resolution": "720p"
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "size 720x960",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "size": "720x960",
+              "seconds": "4"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "text_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 4,
+          "ratio": "3:4",
+          "resolution": "720p"
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "ratio 1:1",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "ratio": "1:1",
+              "duration": 30
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "text_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 30,
+          "ratio": "1:1",
+          "resolution": "720p"
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "size 720x720",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "size": "720x720",
+              "seconds": "4"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "text_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 4,
+          "ratio": "1:1",
+          "resolution": "720p"
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "ratio 21:9",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "ratio": "21:9",
+              "duration": 30
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "text_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 30,
+          "ratio": "21:9",
+          "resolution": "720p"
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "size 1680x720",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "size": "1680x720",
+              "seconds": "4"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "text_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 4,
+          "ratio": "21:9",
+          "resolution": "720p"
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "defaults",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "text_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 10,
+          "ratio": "16:9",
+          "resolution": "720p"
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "opaque end user",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "metadata": {
+                "safety_identifier": "account_1",
+                "moderation": "auto",
+                "duration": 6
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "text_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 6,
+          "ratio": "16:9",
+          "resolution": "720p",
+          "safety_identifier": "account_1",
+          "moderation": "auto"
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "duration 0",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "duration": 0
+            }
+          }
+        }
+      ],
+      "expectedError": "whole seconds"
+    },
+    {
+      "name": "duration 3",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "duration": 3
+            }
+          }
+        }
+      ],
+      "expectedError": "whole seconds"
+    },
+    {
+      "name": "duration -1",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "duration": -1
+            }
+          }
+        }
+      ],
+      "expectedError": "whole seconds"
+    },
+    {
+      "name": "duration 4.1",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "duration": 4.1
+            }
+          }
+        }
+      ],
+      "expectedError": "whole seconds"
+    },
+    {
+      "name": "duration 31",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "duration": 31
+            }
+          }
+        }
+      ],
+      "expectedError": "whole seconds"
+    },
+    {
+      "name": "duration \"auto\"",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "duration": "auto"
+            }
+          }
+        }
+      ],
+      "expectedError": "whole seconds"
+    },
+    {
+      "name": "duration false",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "duration": false
+            }
+          }
+        }
+      ],
+      "expectedError": "whole seconds"
+    },
+    {
+      "name": "duration null",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "duration": null
+            }
+          }
+        }
+      ],
+      "expectedError": "whole seconds"
+    },
+    {
+      "name": "duration \"4.0\"",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "duration": "4.0"
+            }
+          }
+        }
+      ],
+      "expectedError": "whole seconds"
+    },
+    {
+      "name": "duration \"4x\"",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "duration": "4x"
+            }
+          }
+        }
+      ],
+      "expectedError": "whole seconds"
+    },
+    {
+      "name": "reject 24 model",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "other",
+              "prompt": "Sailboat over a quiet sea"
+            }
+          }
+        }
+      ],
+      "expectedError": "Expected"
+    },
+    {
+      "name": "reject 25 prompt",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "   "
+            }
+          }
+        }
+      ],
+      "expectedError": "Invalid prompt"
+    },
+    {
+      "name": "reject 26 prompt",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": 5
+            }
+          }
+        }
+      ],
+      "expectedError": "Invalid prompt"
+    },
+    {
+      "name": "reject 27 size",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "size": "1920x1080"
+            }
+          }
+        }
+      ],
+      "expectedError": "size"
+    },
+    {
+      "name": "reject 28 ratio",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "ratio": "2:1"
+            }
+          }
+        }
+      ],
+      "expectedError": "ratio"
+    },
+    {
+      "name": "reject 29 size ratio",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "size": "720x720",
+              "ratio": "9:16"
+            }
+          }
+        }
+      ],
+      "expectedError": "ratio"
+    },
+    {
+      "name": "reject 30 seconds duration",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "seconds": "4",
+              "duration": 4
+            }
+          }
+        }
+      ],
+      "expectedError": "seconds or duration"
+    },
+    {
+      "name": "reject 31 resolution",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "resolution": "1080p"
+            }
+          }
+        }
+      ],
+      "expectedError": "720p"
+    },
+    {
+      "name": "reject 32 safety_identifier",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "safety_identifier": "user@co.test"
+            }
+          }
+        }
+      ],
+      "expectedError": "opaque"
+    },
+    {
+      "name": "reject 33 safety_identifier",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "safety_identifier": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            }
+          }
+        }
+      ],
+      "expectedError": "opaque"
+    },
+    {
+      "name": "reject 34 moderation",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "moderation": "off"
+            }
+          }
+        }
+      ],
+      "expectedError": "moderation"
+    },
+    {
+      "name": "reject 35 apiKey",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "apiKey": "x"
+            }
+          }
+        }
+      ],
+      "expectedError": "Unsupported"
+    },
+    {
+      "name": "reject 36 metadata",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "metadata": {
+                "url": "x"
+              }
+            }
+          }
+        }
+      ],
+      "expectedError": "Unsupported"
+    },
+    {
+      "name": "reject 37 metadata duration",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "metadata": {
+                "duration": 5
+              },
+              "duration": 4
+            }
+          }
+        }
+      ],
+      "expectedError": "Duplicate"
+    },
+    {
+      "name": "reject 38 requestBody",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "requestBody": {}
+            }
+          }
+        }
+      ],
+      "expectedError": "Unsupported"
+    },
+    {
+      "name": "reject 39 prompt",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "@Image1"
+            }
+          }
+        }
+      ],
+      "expectedError": "missing"
+    },
+    {
+      "name": "reject 40 prompt",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "@Audio0"
+            }
+          }
+        }
+      ],
+      "expectedError": "missing"
+    },
+    {
+      "name": "reject 41 prompt",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "@Video2"
+            }
+          }
+        }
+      ],
+      "expectedError": "missing"
+    },
+    {
+      "name": "reject 42 reference_images",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "reference_images": []
+            }
+          }
+        }
+      ],
+      "expectedError": "count"
+    },
+    {
+      "name": "reject 43 reference_videos",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "reference_videos": [
+                {},
+                {},
+                {},
+                {},
+                {},
+                {}
+              ]
+            }
+          }
+        }
+      ],
+      "expectedError": "count"
+    },
+    {
+      "name": "reject 44 reference_audios",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "reference_audios": [
+                {},
+                {},
+                {},
+                {},
+                {},
+                {}
+              ]
+            }
+          }
+        }
+      ],
+      "expectedError": "count"
+    },
+    {
+      "name": "reject 45 reference_images",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "reference_images": [
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {},
+                {}
+              ]
+            }
+          }
+        }
+      ],
+      "expectedError": "count"
+    },
+    {
+      "name": "reject 46 reference_images",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "reference_images": [
+                {
+                  "file_id": "task_A",
+                  "image_url": "x"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "expectedError": "Exactly one"
+    },
+    {
+      "name": "reject 47 reference_images",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "reference_images": [
+                {
+                  "image_url": "https://127.0.0.1/x"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "expectedError": "public HTTPS"
+    },
+    {
+      "name": "reject 48 input_reference",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "input_reference": "http://test.net/x"
+            }
+          }
+        }
+      ],
+      "expectedError": "data URL"
+    },
+    {
+      "name": "reject 49 input_reference",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "input_reference": "https://user:pw@media.example.org/x"
+            }
+          }
+        }
+      ],
+      "expectedError": "public HTTPS"
+    },
+    {
+      "name": "reject 50 input_reference",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "input_reference": "https://intranet.local/x"
+            }
+          }
+        }
+      ],
+      "expectedError": "public HTTPS"
+    },
+    {
+      "name": "reject 51 input_reference",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "input_reference": "data:image/png;base64,!!!!"
+            }
+          }
+        }
+      ],
+      "expectedError": "Invalid base64"
+    },
+    {
+      "name": "reject 52 input_reference",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "input_reference": "data:text/html;base64,AAAA"
+            }
+          }
+        }
+      ],
+      "expectedError": "Unsupported"
+    },
+    {
+      "name": "reject 53 reference_audios",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "reference_audios": [
+                {
+                  "audio_url": "data:video/mp4;base64,AAAA"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "expectedError": "Unsupported"
+    },
+    {
+      "name": "reject 54 reference_images",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "reference_images": [
+                {
+                  "image_url": {
+                    "__fileRef": "x"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "expectedError": "placeholder"
+    },
+    {
+      "name": "reject 55 previous_video",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "previous_video": {
+                "video_url": "data:video/mp4;base64,AAAA"
+              }
+            }
+          }
+        }
+      ],
+      "expectedError": "video box"
+    },
+    {
+      "name": "reject 56 previous_video",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "previous_video": {
+                "video_id": "../a"
+              }
+            }
+          }
+        }
+      ],
+      "expectedError": "resource"
+    },
+    {
+      "name": "reject 57 previous_video",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "previous_video": {
+                "video_url": "https://cdn.example.com/x.mp4"
+              }
+            }
+          }
+        }
+      ],
+      "expectedError": "Declare seconds"
+    },
+    {
+      "name": "reject 58 input_video_seconds",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "input_video_seconds": 0
+            }
+          }
+        }
+      ],
+      "expectedError": "automatically"
+    },
+    {
+      "name": "reject 59 reference_images",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "reference_images": [
+                {
+                  "file_id": "task_0"
+                },
+                {
+                  "file_id": "task_1"
+                },
+                {
+                  "file_id": "task_2"
+                },
+                {
+                  "file_id": "task_3"
+                },
+                {
+                  "file_id": "task_4"
+                },
+                {
+                  "file_id": "task_5"
+                },
+                {
+                  "file_id": "task_6"
+                },
+                {
+                  "file_id": "task_7"
+                },
+                {
+                  "file_id": "task_8"
+                },
+                {
+                  "file_id": "task_9"
+                },
+                {
+                  "file_id": "task_10"
+                },
+                {
+                  "file_id": "task_11"
+                },
+                {
+                  "file_id": "task_12"
+                },
+                {
+                  "file_id": "task_13"
+                },
+                {
+                  "file_id": "task_14"
+                },
+                {
+                  "file_id": "task_15"
+                },
+                {
+                  "file_id": "task_16"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "expectedError": "16 distinct"
+    },
+    {
+      "name": "image",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "input_reference": {
+                "url": "https://media.example.org/x.png"
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "image_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 10,
+          "ratio": "16:9",
+          "resolution": "720p",
+          "reference_images": [
+            {
+              "image_url": "https://media.example.org/x.png"
+            }
+          ]
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "data audio",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "reference_audios": [
+                {
+                  "audio_url": "data:audio/wav;base64,AAAA"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "audio_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 10,
+          "ratio": "16:9",
+          "resolution": "720p",
+          "reference_audios": [
+            {
+              "audio_url": "data:audio/wav;base64,AAAA"
+            }
+          ]
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "file reference",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "input_reference": {
+                "file_id": "task_P"
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "image_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 10,
+          "ratio": "16:9",
+          "resolution": "720p",
+          "reference_images": [
+            {
+              "file_id": "task_P"
+            }
+          ]
+        },
+        "originTaskIds": [
+          "task_P"
+        ]
+      }
+    },
+    {
+      "name": "extension",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "previous_video": {
+                "video_id": "task_V"
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "video_extension",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 10,
+          "ratio": "16:9",
+          "resolution": "720p",
+          "previous_video": {
+            "video_id": "task_V"
+          }
+        },
+        "originTaskIds": [
+          "task_V"
+        ]
+      }
+    },
+    {
+      "name": "edit",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "reference_videos": [
+                {
+                  "video_id": "task_V"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "video_edit",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 10,
+          "ratio": "16:9",
+          "resolution": "720p",
+          "reference_videos": [
+            {
+              "video_id": "task_V"
+            }
+          ]
+        },
+        "originTaskIds": [
+          "task_V"
+        ]
+      }
+    },
+    {
+      "name": "deduplicated references",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "json",
+            "value": {
+              "model": "muse-video-2.0",
+              "prompt": "Sailboat over a quiet sea",
+              "reference_videos": [
+                {
+                  "video_id": "task_V"
+                }
+              ],
+              "previous_video": {
+                "video_id": "task_V"
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "video_extension",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 10,
+          "ratio": "16:9",
+          "resolution": "720p",
+          "reference_videos": [
+            {
+              "video_id": "task_V"
+            }
+          ],
+          "previous_video": {
+            "video_id": "task_V"
+          }
+        },
+        "originTaskIds": [
+          "task_V"
+        ]
+      }
+    },
+    {
+      "name": "file placeholder",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "multipart",
+            "fields": {
+              "model": [
+                "muse-video-2.0"
+              ],
+              "prompt": [
+                "Sailboat over a quiet sea"
+              ],
+              "seconds": [
+                "4"
+              ]
+            },
+            "files": [
+              {
+                "ref": "request_file:input_reference",
+                "field": "input_reference",
+                "filename": "test.png",
+                "mimeType": "image/png",
+                "size": 128
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "image_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 4,
+          "ratio": "16:9",
+          "resolution": "720p",
+          "reference_images": [
+            {
+              "image_url": {
+                "__fileRef": "request_file:input_reference",
+                "encoding": "dataUrl",
+                "mimeType": "image/png",
+                "maxBytes": 50000000
+              }
+            }
+          ]
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "image field",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "multipart",
+            "fields": {
+              "model": [
+                "muse-video-2.0"
+              ],
+              "prompt": [
+                "Sailboat over a quiet sea"
+              ],
+              "input_reference[image_url]": [
+                "https://media.example.org/x.png"
+              ]
+            },
+            "files": []
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "image_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 10,
+          "ratio": "16:9",
+          "resolution": "720p",
+          "reference_images": [
+            {
+              "image_url": "https://media.example.org/x.png"
+            }
+          ]
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "brackets",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "multipart",
+            "fields": {
+              "model": [
+                "muse-video-2.0"
+              ],
+              "prompt": [
+                "Sailboat over a quiet sea"
+              ],
+              "reference_images[0][image_url]": [
+                "https://media.example.org/x.png"
+              ]
+            },
+            "files": []
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "image_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 10,
+          "ratio": "16:9",
+          "resolution": "720p",
+          "reference_images": [
+            {
+              "image_url": "https://media.example.org/x.png"
+            }
+          ]
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "obj metadata",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "multipart",
+            "fields": {
+              "model": [
+                "muse-video-2.0"
+              ],
+              "prompt": [
+                "Sailboat over a quiet sea"
+              ],
+              "metadata": [
+                "{\"duration\":4}"
+              ]
+            },
+            "files": []
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "text_to_video",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 4,
+          "ratio": "16:9",
+          "resolution": "720p"
+        },
+        "originTaskIds": []
+      }
+    },
+    {
+      "name": "size duplicate",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "multipart",
+            "fields": {
+              "model": [
+                "muse-video-2.0"
+              ],
+              "prompt": [
+                "Sailboat over a quiet sea"
+              ],
+              "size": [
+                "a",
+                "b"
+              ]
+            },
+            "files": []
+          }
+        }
+      ],
+      "expectedError": "Duplicate"
+    },
+    {
+      "name": "mime",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "multipart",
+            "fields": {
+              "model": [
+                "muse-video-2.0"
+              ],
+              "prompt": [
+                "Sailboat over a quiet sea"
+              ]
+            },
+            "files": [
+              {
+                "ref": "request_file:input_reference",
+                "field": "input_reference",
+                "filename": "test.png",
+                "mimeType": "text/plain",
+                "size": 128
+              }
+            ]
+          }
+        }
+      ],
+      "expectedError": "MIME"
+    },
+    {
+      "name": "too large",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "multipart",
+            "fields": {
+              "model": [
+                "muse-video-2.0"
+              ],
+              "prompt": [
+                "Sailboat over a quiet sea"
+              ]
+            },
+            "files": [
+              {
+                "ref": "request_file:input_reference",
+                "field": "input_reference",
+                "filename": "test.png",
+                "mimeType": "image/png",
+                "size": 50000001
+              }
+            ]
+          }
+        }
+      ],
+      "expectedError": "media size"
+    },
+    {
+      "name": "unknown part",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "multipart",
+            "fields": {
+              "model": [
+                "muse-video-2.0"
+              ],
+              "prompt": [
+                "Sailboat over a quiet sea"
+              ]
+            },
+            "files": [
+              {
+                "ref": "request_file:input_reference",
+                "field": "bad",
+                "filename": "test.png",
+                "mimeType": "image/png",
+                "size": 128
+              }
+            ]
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "bad json",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "decodeRequest"
+      ],
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "body": {
+            "kind": "multipart",
+            "fields": {
+              "model": [
+                "muse-video-2.0"
+              ],
+              "prompt": [
+                "Sailboat over a quiet sea"
+              ],
+              "reference_images": [
+                "["
+              ]
+            },
+            "files": []
+          }
+        }
+      ],
+      "expectedError": "Invalid JSON"
+    },
+    {
+      "name": "post text",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p"
+          }
+        }
+      ],
+      "expected": {
+        "method": "POST",
+        "url": "https://api.meta.ai/v1/videos",
+        "headers": {
+          "Authorization": "Bearer fixture-secret",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 10,
+          "ratio": "16:9",
+          "resolution": "720p"
+        }
+      }
+    },
+    {
+      "name": "host placeholder",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "files": [
+            {
+              "ref": "request_file:input_reference",
+              "field": "input_reference",
+              "filename": "test.png",
+              "mimeType": "image/png",
+              "size": 128
+            }
+          ],
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p",
+            "reference_images": [
+              {
+                "image_url": {
+                  "__fileRef": "request_file:input_reference",
+                  "encoding": "dataUrl",
+                  "mimeType": "image/png",
+                  "maxBytes": 50000000
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "method": "POST",
+        "url": "https://api.meta.ai/v1/videos",
+        "headers": {
+          "Authorization": "Bearer fixture-secret",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 10,
+          "ratio": "16:9",
+          "resolution": "720p",
+          "reference_images": [
+            {
+              "image_url": {
+                "__fileRef": "request_file:input_reference",
+                "encoding": "dataUrl",
+                "mimeType": "image/png",
+                "maxBytes": 50000000
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "driver rejects 77",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p"
+          }
+        }
+      ],
+      "expectedError": "key"
+    },
+    {
+      "name": "driver rejects 78",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "PENDING_01",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p"
+          }
+        }
+      ],
+      "expectedError": "key"
+    },
+    {
+      "name": "driver rejects 79",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "a\nb",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p"
+          }
+        }
+      ],
+      "expectedError": "key"
+    },
+    {
+      "name": "driver rejects 80",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai.evil.org",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p"
+          }
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "driver rejects 81",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://meta.test",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p"
+          }
+        }
+      ],
+      "expectedError": "origin"
+    },
+    {
+      "name": "driver rejects 82",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "x",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p"
+          }
+        }
+      ],
+      "expectedError": "Unexpected"
+    },
+    {
+      "name": "driver rejects 83",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p",
+            "auth": "bad"
+          }
+        }
+      ],
+      "expectedError": "Unsupported"
+    },
+    {
+      "name": "driver rejects 84",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p"
+          },
+          "files": [
+            {
+              "ref": "request_file:input_reference",
+              "field": "input_reference",
+              "filename": "test.png",
+              "mimeType": "image/png",
+              "size": 128
+            }
+          ]
+        }
+      ],
+      "expectedError": "Unreferenced"
+    },
+    {
+      "name": "driver rejects 85",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p",
+            "previous_video": {
+              "video_id": "task_V"
+            }
+          }
+        }
+      ],
+      "expectedError": "completed task"
+    },
+    {
+      "name": "private ID conversion",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p",
+            "previous_video": {
+              "video_id": "task_V"
+            }
+          },
+          "originTasks": [
+            {
+              "taskId": "task_V",
+              "upstreamTaskId": "video_upstream",
+              "status": "SUCCESS",
+              "action": "text_to_video",
+              "data": {
+                "seconds": "8",
+                "size": "1280x720"
+              }
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "method": "POST",
+        "url": "https://api.meta.ai/v1/videos",
+        "headers": {
+          "Authorization": "Bearer fixture-secret",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 10,
+          "ratio": "16:9",
+          "resolution": "720p",
+          "previous_video": {
+            "video_id": "video_upstream"
+          }
+        }
+      }
+    },
+    {
+      "name": "reject unfinished",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p",
+            "previous_video": {
+              "video_id": "task_V"
+            }
+          },
+          "originTasks": [
+            {
+              "taskId": "task_V",
+              "upstreamTaskId": "video_upstream",
+              "status": "IN_PROGRESS",
+              "action": "text_to_video",
+              "data": {
+                "seconds": "8",
+                "size": "1280x720"
+              }
+            }
+          ]
+        }
+      ],
+      "expectedError": "completed task"
+    },
+    {
+      "name": "reject wrong ratio",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "9:16",
+            "resolution": "720p",
+            "previous_video": {
+              "video_id": "task_V"
+            }
+          },
+          "originTasks": [
+            {
+              "taskId": "task_V",
+              "upstreamTaskId": "video_upstream",
+              "status": "SUCCESS",
+              "action": "text_to_video",
+              "data": {
+                "seconds": "8",
+                "size": "1280x720"
+              }
+            }
+          ]
+        }
+      ],
+      "expectedError": "size mismatch"
+    },
+    {
+      "name": "reject excessive input",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p",
+            "reference_videos": [
+              {
+                "video_id": "task_V"
+              },
+              {
+                "video_id": "task_V"
+              },
+              {
+                "video_id": "task_V"
+              },
+              {
+                "video_id": "task_V"
+              }
+            ]
+          },
+          "originTasks": [
+            {
+              "taskId": "task_V",
+              "upstreamTaskId": "video_upstream",
+              "status": "SUCCESS",
+              "action": "text_to_video",
+              "data": {
+                "seconds": "8",
+                "size": "1280x720"
+              }
+            }
+          ]
+        }
+      ],
+      "expectedError": "30 seconds"
+    },
+    {
+      "name": "billing text",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p"
+          }
+        }
+      ],
+      "expected": {
+        "seconds": 10,
+        "input_video_seconds": 0
+      }
+    },
+    {
+      "name": "billing continuation",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p",
+            "previous_video": {
+              "video_id": "task_V"
+            }
+          },
+          "originTasks": [
+            {
+              "taskId": "task_V",
+              "upstreamTaskId": "video_upstream",
+              "status": "SUCCESS",
+              "action": "text_to_video",
+              "data": {
+                "seconds": "8",
+                "size": "1280x720"
+              }
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "seconds": 10,
+        "input_video_seconds": 8
+      }
+    },
+    {
+      "name": "billing duplicates",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p",
+            "previous_video": {
+              "video_id": "task_V"
+            },
+            "reference_videos": [
+              {
+                "video_id": "task_V"
+              }
+            ]
+          },
+          "originTasks": [
+            {
+              "taskId": "task_V",
+              "upstreamTaskId": "video_upstream",
+              "status": "SUCCESS",
+              "action": "text_to_video",
+              "data": {
+                "seconds": "8",
+                "size": "1280x720"
+              }
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "seconds": 10,
+        "input_video_seconds": 16
+      }
+    },
+    {
+      "name": "no ratio multiplication",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p",
+            "previous_video": {
+              "video_id": "task_V"
+            }
+          },
+          "originTasks": [
+            {
+              "taskId": "task_V",
+              "upstreamTaskId": "video_upstream",
+              "status": "SUCCESS",
+              "action": "text_to_video",
+              "data": {
+                "seconds": "8",
+                "size": "1280x720"
+              }
+            }
+          ],
+          "usagePurpose": "billing_ratios"
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "public duration guard",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p",
+            "reference_videos": [
+              {
+                "video_url": "https://media.example.com/x.mp4"
+              }
+            ],
+            "input_video_seconds": 5
+          }
+        }
+      ],
+      "expectedError": "MP4 data URLs"
+    },
+    {
+      "name": "declared duration stripped",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p",
+            "reference_videos": [
+              {
+                "video_url": "https://media.example.com/x.mp4"
+              }
+            ],
+            "input_video_seconds": 5
+          },
+          "config": {
+            "trusted_durations": true
+          }
+        }
+      ],
+      "expected": {
+        "method": "POST",
+        "url": "https://api.meta.ai/v1/videos",
+        "headers": {
+          "Authorization": "Bearer fixture-secret",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "duration": 10,
+          "ratio": "16:9",
+          "resolution": "720p",
+          "reference_videos": [
+            {
+              "video_url": "https://media.example.com/x.mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "declared duration used",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p",
+            "reference_videos": [
+              {
+                "video_url": "https://media.example.com/x.mp4"
+              }
+            ],
+            "input_video_seconds": 5
+          },
+          "config": {
+            "trusted_durations": true
+          }
+        }
+      ],
+      "expected": {
+        "seconds": 10,
+        "input_video_seconds": 5
+      }
+    },
+    {
+      "name": "minimal submit state",
+      "hook": "parseSubmitResponse",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p",
+            "previous_video": {
+              "video_id": "task_V"
+            }
+          },
+          "originTasks": [
+            {
+              "taskId": "task_V",
+              "upstreamTaskId": "video_upstream",
+              "status": "SUCCESS",
+              "action": "text_to_video",
+              "data": {
+                "seconds": "8",
+                "size": "1280x720"
+              }
+            }
+          ]
+        },
+        {
+          "body": {
+            "id": "video_123",
+            "seconds": "10",
+            "size": "1280x720",
+            "prompt": "secret",
+            "data": {
+              "url": "redact"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "taskId": "video_123",
+        "taskData": {
+          "seconds": "10",
+          "size": "1280x720"
+        },
+        "state": {
+          "inputSeconds": 8,
+          "outputSeconds": 10,
+          "model": "muse-video-2.0",
+          "protocol": "meta",
+          "root": "https://api.meta.ai/v1",
+          "keyTag": "378221f554ea96bf5cdae64f8eef753f9b84eca16cf57dcf859aba28ada63931"
+        }
+      }
+    },
+    {
+      "name": "missing upstream ID",
+      "hook": "parseSubmitResponse",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "requestBody": {
+            "model": "muse-video-2.0",
+            "prompt": "Sailboat over a quiet sea",
+            "duration": 10,
+            "ratio": "16:9",
+            "resolution": "720p"
+          }
+        },
+        {
+          "body": {}
+        }
+      ],
+      "expectedError": "resource"
+    },
+    {
+      "name": "query descriptor",
+      "hook": "buildQueryRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "taskId": "video_123",
+          "state": {
+            "inputSeconds": 8,
+            "outputSeconds": 10
+          }
+        }
+      ],
+      "expected": {
+        "method": "GET",
+        "url": "https://api.meta.ai/v1/videos/video_123",
+        "headers": {
+          "Authorization": "Bearer fixture-secret"
+        }
+      }
+    },
+    {
+      "name": "unsafe query ID",
+      "hook": "buildQueryRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "taskId": "a/b",
+          "state": {
+            "inputSeconds": 8,
+            "outputSeconds": 10
+          }
+        }
+      ],
+      "expectedError": "resource"
+    },
+    {
+      "name": "queued",
+      "hook": "parseTaskResult",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "taskId": "video_123",
+          "state": {
+            "inputSeconds": 8,
+            "outputSeconds": 10
+          }
+        },
+        {
+          "id": "video_123",
+          "status": "queued"
+        }
+      ],
+      "expected": {
+        "status": "QUEUED"
+      }
+    },
+    {
+      "name": "in_progress",
+      "hook": "parseTaskResult",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "taskId": "video_123",
+          "state": {
+            "inputSeconds": 8,
+            "outputSeconds": 10
+          }
+        },
+        {
+          "id": "video_123",
+          "status": "in_progress"
+        }
+      ],
+      "expected": {
+        "status": "IN_PROGRESS"
+      }
+    },
+    {
+      "name": "completed",
+      "hook": "parseTaskResult",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "taskId": "video_123",
+          "state": {
+            "inputSeconds": 8,
+            "outputSeconds": 10
+          }
+        },
+        {
+          "id": "video_123",
+          "status": "completed"
+        }
+      ],
+      "expected": {
+        "status": "SUCCESS"
+      }
+    },
+    {
+      "name": "policy",
+      "hook": "parseTaskResult",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "taskId": "video_123",
+          "state": {
+            "inputSeconds": 8,
+            "outputSeconds": 10
+          }
+        },
+        {
+          "id": "video_123",
+          "status": "failed",
+          "error": {
+            "code": "content_policy_violation",
+            "message": "redact"
+          }
+        }
+      ],
+      "expected": {
+        "status": "FAILURE",
+        "reason": "content_policy_violation"
+      }
+    },
+    {
+      "name": "unexpected status",
+      "hook": "parseTaskResult",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "taskId": "video_123",
+          "state": {
+            "inputSeconds": 8,
+            "outputSeconds": 10
+          }
+        },
+        {
+          "id": "video_123",
+          "status": "bad"
+        }
+      ],
+      "expected": {
+        "status": "UNKNOWN",
+        "reason": "Unexpected video status"
+      }
+    },
+    {
+      "name": "wrong ID",
+      "hook": "parseTaskResult",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "taskId": "video_123",
+          "state": {
+            "inputSeconds": 8,
+            "outputSeconds": 10
+          }
+        },
+        {
+          "id": "other",
+          "status": "completed"
+        }
+      ],
+      "expected": {
+        "status": "UNKNOWN",
+        "reason": "Unmatched video"
+      }
+    },
+    {
+      "name": "reconcile",
+      "hook": "extractUsageOnComplete",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "taskId": "video_123",
+          "state": {
+            "inputSeconds": 8,
+            "outputSeconds": 10
+          }
+        },
+        {
+          "status": "SUCCESS"
+        },
+        {
+          "seconds": "4"
+        }
+      ],
+      "expected": {
+        "seconds": 4,
+        "input_video_seconds": 8
+      }
+    },
+    {
+      "name": "refund",
+      "hook": "extractUsageOnComplete",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "taskId": "video_123",
+          "state": {
+            "inputSeconds": 8,
+            "outputSeconds": 10
+          }
+        },
+        {
+          "status": "FAILURE"
+        },
+        {
+          "seconds": "10"
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "no fake correction",
+      "hook": "extractUsageOnComplete",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "taskId": "video_123",
+          "state": {
+            "inputSeconds": 8,
+            "outputSeconds": 10
+          }
+        },
+        {
+          "status": "SUCCESS"
+        },
+        {}
+      ],
+      "expected": {}
+    },
+    {
+      "name": "response privacy",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "render"
+      ],
+      "args": [
+        {},
+        {
+          "status": "SUCCESS",
+          "data": {
+            "id": "video_123",
+            "seconds": "8",
+            "size": "1280x720",
+            "prompt": "secret",
+            "url": "secret"
+          }
+        }
+      ],
+      "expected": {
+        "seconds": "8",
+        "size": "1280x720"
+      }
+    },
+    {
+      "name": "failure privacy",
+      "hook": "protocols",
+      "path": [
+        "openai_video",
+        "render"
+      ],
+      "args": [
+        {},
+        {
+          "status": "FAILURE",
+          "data": {
+            "error": {
+              "code": "some-secret"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "error": {
+          "code": "video_generation_failed",
+          "message": "Video generation failed"
+        }
+      }
+    },
+    {
+      "name": "no unfinished artifact",
+      "hook": "listArtifacts",
+      "args": [
+        {
+          "status": "IN_PROGRESS"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "no file artifact",
+      "hook": "listArtifacts",
+      "args": [
+        {
+          "status": "SUCCESS",
+          "data": {
+            "media": "image"
+          }
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "video artifact",
+      "hook": "listArtifacts",
+      "args": [
+        {
+          "status": "SUCCESS"
+        }
+      ],
+      "expected": [
+        {
+          "key": "video",
+          "type": "video",
+          "mimeType": "video/mp4"
+        }
+      ]
+    },
+    {
+      "name": "content GET",
+      "hook": "buildContentRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "artifactKey": "video",
+          "clientRequest": {
+            "method": "GET"
+          },
+          "upstreamTaskId": "video_123"
+        }
+      ],
+      "expected": {
+        "method": "GET",
+        "url": "https://api.meta.ai/v1/videos/video_123/content",
+        "headers": {
+          "Authorization": "Bearer fixture-secret"
+        }
+      }
+    },
+    {
+      "name": "content HEAD",
+      "hook": "buildContentRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "artifactKey": "video",
+          "clientRequest": {
+            "method": "HEAD"
+          },
+          "upstreamTaskId": "video_123"
+        }
+      ],
+      "expected": {
+        "method": "HEAD",
+        "url": "https://api.meta.ai/v1/videos/video_123/content",
+        "headers": {
+          "Authorization": "Bearer fixture-secret"
+        }
+      }
+    },
+    {
+      "name": "unknown artifact",
+      "hook": "buildContentRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "artifactKey": "other"
+        }
+      ],
+      "expectedError": "artifact_not_found"
+    },
+    {
+      "name": "catalog check",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "action": "muse_check"
+        }
+      ],
+      "expected": {
+        "method": "GET",
+        "url": "https://api.meta.ai/v1/models",
+        "headers": {
+          "Authorization": "Bearer fixture-secret"
+        }
+      }
+    },
+    {
+      "name": "check data privacy",
+      "hook": "parseSubmitResponse",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "action": "muse_check"
+        },
+        {
+          "body": {
+            "data": [
+              {
+                "id": "other"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "taskId": "check_task_A",
+        "taskData": {
+          "media": "check",
+          "listed": false
+        },
+        "immediate": {
+          "status": "SUCCESS"
+        }
+      }
+    },
+    {
+      "name": "check cost",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "action": "muse_check"
+        }
+      ],
+      "expected": {
+        "seconds": 0,
+        "input_video_seconds": 0
+      }
+    },
+    {
+      "name": "upload intent",
+      "hook": "native",
+      "path": [
+        "upload"
+      ],
+      "args": [
+        {
+          "body": {
+            "kind": "multipart",
+            "fields": {},
+            "files": [
+              {
+                "ref": "request_file:file",
+                "field": "file",
+                "filename": "test.png",
+                "mimeType": "image/png",
+                "size": 128
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "muse_upload",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "purpose": "user_data"
+        }
+      }
+    },
+    {
+      "name": "file upload cost",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "action": "muse_upload",
+          "files": [
+            {
+              "ref": "request_file:file",
+              "field": "file",
+              "filename": "test.png",
+              "mimeType": "image/png",
+              "size": 128
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "seconds": 0,
+        "input_video_seconds": 0
+      }
+    },
+    {
+      "name": "file response",
+      "hook": "parseSubmitResponse",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "action": "muse_upload",
+          "files": [
+            {
+              "ref": "request_file:file",
+              "field": "file",
+              "filename": "test.png",
+              "mimeType": "image/png",
+              "size": 128
+            }
+          ]
+        },
+        {
+          "body": {
+            "id": "file_up",
+            "object": "file",
+            "bytes": 128,
+            "expires_at": 12345
+          }
+        }
+      ],
+      "expected": {
+        "taskId": "file_up",
+        "taskData": {
+          "media": "image",
+          "bytes": 128,
+          "expires_at": 12345
+        },
+        "immediate": {
+          "status": "SUCCESS"
+        }
+      }
+    },
+    {
+      "name": "bad file response",
+      "hook": "parseSubmitResponse",
+      "args": [
+        {
+          "model": "muse-video-2.0",
+          "upstreamModel": "muse-video-2.0",
+          "baseUrl": "https://api.meta.ai",
+          "apiKey": "fixture-secret",
+          "publicTaskId": "task_A",
+          "action": "muse_upload",
+          "files": [
+            {
+              "ref": "request_file:file",
+              "field": "file",
+              "filename": "test.png",
+              "mimeType": "image/png",
+              "size": 128
+            }
+          ]
+        },
+        {
+          "body": {
+            "id": "file_up",
+            "object": "file",
+            "bytes": 127,
+            "expires_at": 12345
+          }
+        }
+      ],
+      "expectedError": "file response"
+    }
+  ]
+}
