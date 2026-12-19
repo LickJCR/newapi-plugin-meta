@@ -71,3 +71,7 @@ node tests/caddy-compatibility.mjs
 脚本读取[站点模板](../deploy/compatibility/caddy/Caddyfile.example)、实际 `plugin.js`、三份示例 JSON 和合成样片。使用临时目录和回环端口，关闭该测试进程的管理接口与自动 HTTPS。无需更改正在运行的 Caddy。测试检查直接前缀下载有一次同源 307，Caddy 下的文生、编辑和续写没有跳转。还会检查创建字段、请求正文、查询字符串、鉴权转发、非视频路径和提交次数。正常结束或断言失败都会关闭测试进程并清理临时目录。
 
 后端用合成状态代替数据库、鉴权服务和 Meta。这个测试不覆盖 TLS、实际 SDK、生产路由和真实扣费。参见[结果与限制](../docs/history/28-标准视频路径兼容验证.md)。
+
+现行模板还会检查受限路径、非 JSON 视频创建、伪造来源头处理、授权下载和宿主生成的绝对 `data.url`。配置生成器可运行 `python3 -B tests/test_render_caddy.py` 离线测试。脚本只渲染站点文本，不连接服务器。
+
+[公网验收](../docs/history/29-Caddy九模型实测.md)另使用 Mac 官方示例完成。`python3 -B tests/verify_receipts.py` 会一并复算[专用域名的九条明细](evidence/live-caddy-210.csv)，不会向上游提交请求。

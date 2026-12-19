@@ -2,6 +2,8 @@
 
 目标是沿用原程序的 JSON、轮询和下载逻辑，只改 Base URL 和 Key。先在 New API 安装并激活 [Meta 2.1.0](installation.md)，配好视频模型和[计费](billing.md#视频)。下例的域名均为占位符。**上游渠道仍填 `https://api.meta.ai`，客户只使用站内令牌。**
 
+[三种接法和 Docker 逐步部署](caddy-docker.md) · [新域名九个官方示例的真实结果](history/29-Caddy九模型实测.md) · [分发商数据隔离评估](resource-isolation-plan.md)
+
 - [客户端怎么填](#客户端怎么填)
 - [创建首包有哪些字段](#创建首包有哪些字段)
 - [配置独立的 Caddy 入口](#配置独立的-caddy-入口)
@@ -12,22 +14,25 @@
 
 先确认应用最终发出的 URL。官方 [Python 示例](https://dev.meta.ai/docs/muse-video) 把 `/v1` 放在 Base URL 里，再拼接 `/videos`。其他客户端可能自行补上 `/v1`，甚至用绝对路径覆盖原前缀。
 
-| 程序已有的拼接方式 | 方案 A，直接用插件的视频入口 | 方案 B，专用域名兼容标准路径 |
-|---|---|---|
-| `BASE_URL + "/videos"` | `https://gateway.example.com/muse/v1` | `https://meta-api.example.com/v1` |
-| `BASE_URL + "/v1/videos"` | `https://gateway.example.com/muse` | `https://meta-api.example.com` |
-| 固定请求域名根路径 `/v1/videos` | 程序会丢掉 `/muse`，选 B | `https://meta-api.example.com` |
+| 程序已有的拼接方式 | 通用站标准入口 | 插件视频增强入口 | 专用 Caddy 入口 |
+|---|---|---|---|
+| `BASE_URL + "/videos"` | `https://gateway.example.com/v1` | `https://gateway.example.com/muse/v1` | `https://meta-api.example.com/v1` |
+| `BASE_URL + "/v1/videos"` | `https://gateway.example.com` | `https://gateway.example.com/muse` | `https://meta-api.example.com` |
+| 固定请求根路径 `/v1/videos` | `https://gateway.example.com` | 程序会丢掉 `/muse`，改用专用域名 | `https://meta-api.example.com` |
 
-### 方案 A　只改客户端配置
+### 通用站标准入口
+
+创建时能拿到任务号和状态，支持后续查询与下载。创建首包缺少 `type`、`seconds` 等部分官方字段。若现有程序只读取任务号和状态，可以沿用该入口。原站的其他视频渠道也继续使用这里。
+
+### 插件视频增强入口
 
 适合仅调用视频、使用原版 rc.53 且可保留路径前缀的应用。客户按上表填写已有网关的地址，再把官方 Key 换成网关签发的站内令牌。后台无需增加代理配置。使用 `GET /muse/v1/videos/{id}/content` 时，rc.53 会 307 到同站的标准下载地址。程序要支持同源跳转并保留授权。
 
-- 在 rc.47 上，增强创建和单任务查询可用，下载仍需走 `/v1/videos/{id}/content`。如果客户端只能使用一个前缀完成三步，选 B。
-- `/muse/v1` 没有代理模型目录、文本、图片等所有接口。需要统一 Base URL 时选 B。
-- 如果客户端只依赖创建返回的 `id` 和 `status`，原有 `https://gateway.example.com/v1` 也可继续用，不必切换。
-- 项目自带的 `scripts/muse.py` 有自己的路径选择。`NEW_API_BASE_URL` 始终填站点根地址。普通站加 `--meta` 使用增强入口并走标准下载。方案 B 填专用根地址，省略 `--meta`。`check` 需用普通站点根地址。
+- 在 rc.47 上，增强创建和单任务查询可用，下载仍需走 `/v1/videos/{id}/content`。如果客户端只能使用一个前缀完成三步，选专用域名。
+- `/muse/v1` 没有代理模型目录、文本、图片等所有接口。需要统一 Base URL 时选专用域名。
+- 项目自带的 `scripts/muse.py` 有自己的路径选择。`NEW_API_BASE_URL` 始终填站点根地址。普通站加 `--meta` 使用增强入口并走标准下载。使用专用域名时填该域名的根地址，省略 `--meta`。`check` 需用普通站点根地址。
 
-### 方案 B　保留客户端标准路径
+### 专用 Caddy 入口
 
 管理员给现有 New API 增加一个独立的 Meta API 域名。Caddy 在转发前做[内部改写](https://caddyserver.com/docs/caddyfile/directives/rewrite)。创建请求仍然只发送一次，不用客户端重发 POST。原有通用域名不改。两个入口共用用户、权限、任务、渠道、价格与余额。
 
@@ -36,11 +41,12 @@
 | `POST /v1/videos` | `POST /muse/v1/videos` | Content-Type 为 `application/json`，保留 JSON 和查询串 |
 | `GET /v1/videos/task_…` | `GET /muse/v1/videos/task_…` | 只匹配站内格式的单任务 ID |
 | `GET` 或 `HEAD /v1/videos/{id}/content` | 保留标准路径 | 下载带站内授权，可避开增强路径的 307 |
-| 其他 `/v1/*` | 保持原路径 | 具体能力仍由宿主、插件和令牌决定 |
+| `/v1/models`、`/v1/chat/completions`、`/v1/messages`、`/v1/responses`、`/v1/images/generations`、`/v1/images/edits` | 保持原路径 | 具体能力由宿主、插件和令牌决定 |
+| `GET /v1/videos`、文件库、非 JSON 视频创建及其他未列出的路径 | 示例站点返回 404 | 请勿直接放行共享项目资源 |
 | `/api/*`、`/muse/*`、控制台等 | 示例站点返回 404 | 在原站管理渠道。专用域名不提供后台 |
 
 > [!IMPORTANT]
-> Caddy 示例只按请求方法、路径和内容类型匹配，**不解析正文中的模型名**。不要直接把规则套在兼有 Sora 等其他视频渠道的通用域名上。专用域名仍可转发其他 `/v1/*` 请求，模型访问范围要在 New API 令牌与分组中限制。
+> Caddy 示例只按请求方法、路径和内容类型匹配，**不解析正文中的模型名**。不要直接把规则套在兼有 Sora 等其他视频渠道的通用域名上。专用域名仍会转发上述允许路径的请求，模型访问范围要在 New API 令牌与分组中限制。
 
 ## 创建首包有哪些字段
 
@@ -75,7 +81,7 @@
 
 ## 配置独立的 Caddy 入口
 
-只在方案 B 需要这一节。下载 [Caddyfile.example](../deploy/compatibility/caddy/Caddyfile.example)。这是独立站点块，保留原站及其全局配置。配置文件不需要任何 Key。
+只在启用专用域名时需要这一节。使用 1Panel、Docker、host 网络或 `admin off` 的用户优先按[完整教程](caddy-docker.md)操作。下载 [Caddyfile.example](../deploy/compatibility/caddy/Caddyfile.example)。这是独立站点块，保留原站及其全局配置。配置文件不需要任何 Key。
 
 ### 1. 选择域名与上游
 
@@ -124,7 +130,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$META_GATEWAY/api/status"
 
 ## 用同一套请求验证
 
-**以下 POST 创建一笔付费任务。** 选择一个地址，发送一次。方案 A 把 `VIDEO_BASE` 设为 `https://gateway.example.com/muse/v1`，方案 B 使用下方地址。`CONTENT_BASE` 始终使用同一可信站点的标准 `/v1` 前缀。站内令牌只送到自己的网关。
+**以下 POST 创建一笔付费任务。** 选择一个地址，发送一次。使用增强入口时把 `VIDEO_BASE` 设为 `https://gateway.example.com/muse/v1`，专用域名使用下方地址。`CONTENT_BASE` 始终使用同一可信站点的标准 `/v1` 前缀。站内令牌只送到自己的网关。
 
 ```sh
 export VIDEO_BASE='https://meta-api.example.com/v1'
@@ -157,9 +163,9 @@ curl -fsS "$CONTENT_BASE/videos/$TASK_ID/content" \
 |---|---|
 | 仍收到 `progress` 且缺少 `type`、`seconds` | 核对请求实际域名、路径、POST 和 Content-Type。检查是否丢了 `/muse`、重复了 `/v1` 或未加载新站点块 |
 | `/muse/v1/models` 或专用域名下 `/muse/v1/check` 返回 404 | 仅在普通站用 `/v1/models`、`/muse/v1/check`。专用入口的目录使用 `/v1/models` |
-| 下载得到 307 或 401 | 方案 A 可直接按上面命令下载。检查是否使用同一账户的站内令牌、任务已完成、目标为可信站点 |
+| 下载得到 307 或 401 | 增强入口可直接按上面命令下载。检查是否使用同一账户的站内令牌、任务已完成、目标为可信站点 |
 | 502 或连接被拒绝 | 从 Caddy 的运行环境确认上游服务名、网络和端口。不要把地址指回专用域名 |
-| 返回 400，报不支持的请求格式 | 核对客户端的实际请求体。增强创建使用 JSON，检查 SDK 是否自动转为 multipart |
+| 返回 400 或专用站视频创建返回 404 | 核对客户端的实际请求体。增强创建使用 JSON，检查 SDK 是否自动转为 multipart |
 | 只想取消域名兼容 | 先把客户端切回普通站的可用地址，保留任务号。恢复原 Caddyfile 或移除新增站点块，校验后重载并复查原站 |
 
 变更入口无需删除渠道、令牌、插件或任务。若还要切换插件版本，按[升级和回退说明](upgrade.md)处理。原站已验收的真实请求和这里的本地改写实验分别记录在[版本验收](verification.md)和[兼容入口验证](history/28-标准视频路径兼容验证.md)中。

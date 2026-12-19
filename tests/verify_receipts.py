@@ -1,4 +1,4 @@
-"""Recalculate the redacted successful 2.0.5 and 2.1.0 receipts. Offline, no API keys."""
+"""Recalculate the redacted site and Caddy receipts. Offline, no API keys."""
 import csv
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
@@ -41,13 +41,32 @@ def charge(row):
     return int((amount*units).to_integral_value(rounding=ROUND_HALF_UP))
 
 
-for version in ('205', '210'):
+for version in ('205', '210', 'caddy-210'):
     with (root/f'evidence/live-{version}.csv').open(encoding='utf-8') as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == len({(r['model'], r['case']) for r in rows})
     assert {r['model'] for r in rows} == set(rates) | images | {video}
     for row in rows:
         assert charge(row) == int(row['charged_quota']), (row['model'], row['case'])
+    if version == 'caddy-210':
+        assert len(rows) == 9
+        for row in rows:
+            model = row['model']
+            if model == video:
+                expected = 'videos'
+                assert (row['input_seconds'], row['output_seconds']) == ('0', '10')
+            elif model in images:
+                expected = 'images/generations'
+                assert row['images'] == '1'
+            else:
+                expected = ('chat/completions' if model in ('muse-spark-1.2', 'muse-spark-1.3')
+                            else 'responses')
+            assert row['path'] == expected and row['stream'] == '0'
+            assert row['search_queries'] == row['search_actions'] == '0'
+        total = sum(charge(row) for row in rows)
+        assert total == 447604
+        print('PASS', version, len(rows), 'sanitized successful receipts,', total, 'quota, USD', total/units)
+        continue
     for m in rates:
         seen = {(r['path'], r['stream']) for r in rows if r['model'] == m}
         cases = {r['case'] for r in rows if r['model'] == m}

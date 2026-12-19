@@ -1,20 +1,38 @@
-# Use a dedicated Meta API hostname. Keep the public, shared gateway unchanged.
-# Import into an existing protected API site only after reviewing its ACLs,
-# request body limits, proxy timeouts and the New API upstream address.
+# Append this site at the top level. Keep the original site and global options.
+# Direct Internet edge, no CDN. Review ACLs, body limit and client IP handling.
 {$META_SITE:meta-api.example.com} {
+	encode zstd gzip
+	request_body {
+		max_size 96MB
+	}
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
 	handle /v1/* {
 		@metaCreate {
 			method POST
 			path /v1/videos
-			header Content-Type application/json*
+			header_regexp metaJSON Content-Type "(?i)^application/json([[:space:]]*;.*)?$"
 		}
 		@metaRead {
 			method GET
 			path_regexp metaRead ^/v1/videos/task_[a-zA-Z0-9_-]+$
 		}
-		rewrite @metaCreate /muse/v1/videos
-		rewrite @metaRead /muse{path}
-		reverse_proxy {$NEW_API_UPSTREAM:127.0.0.1:3000}
+		# Match the rewritten path. Never forward a project listing or file handle.
+		@metaAPI path_regexp metaAPI ^/(muse/v1/videos(/task_[a-zA-Z0-9_-]+)?|v1/(videos/task_[a-zA-Z0-9_-]+/content|models|chat/completions|messages|responses|images/(generations|edits)))$
+		route {
+			rewrite @metaCreate /muse/v1/videos
+			rewrite @metaRead /muse{path}
+			reverse_proxy @metaAPI {$NEW_API_UPSTREAM:127.0.0.1:3000} {
+				header_up X-Real-IP {remote_host}
+				header_up CF-Connecting-IP {remote_host}
+				header_up -True-Client-IP
+				flush_interval -1
+			}
+			respond 404
+		}
 	}
 	handle {
 		respond 404

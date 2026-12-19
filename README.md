@@ -9,7 +9,9 @@
 | 在新站安装，只开视频 | [安装与配置](#安装与配置) → [视频价格](#视频怎么收费) → [检查连接](#检查连接) |
 | 同一条渠道提供文本、图片和视频 | [九个已实测模型](#模型范围) · [模型公式与工具价格](docs/billing.md) |
 | 从 Meta 官方接口迁移，尽量只换地址和 Key | [选择客户端地址](#选择客户端地址) · [按程序拼接方式填写](docs/official-api-compatibility.md) |
-| 保留 `/v1/videos` 路径，并在创建时拿到 `type` 和 `seconds` | [Meta 专用 Caddy 入口](docs/official-api-compatibility.md#配置独立的-caddy-入口) |
+| 保留 `/v1/videos` 路径，并在创建时拿到 `type` 和 `seconds` | [Docker 与 1Panel 分步教程](docs/caddy-docker.md) · [站点模板](deploy/compatibility/caddy/Caddyfile.example) · [配置生成器](scripts/render_caddy.py) |
+| 已有 Meta 代码，想看哪些可以直接使用 | [Mac 实测的官方示例和结果](docs/history/29-Caddy九模型实测.md) · [九笔脱敏账单](tests/evidence/live-caddy-210.csv) |
+| 给个人或分发商发令牌，评估项目隔离 | [文件、历史和多把 Key 的方案](docs/resource-isolation-plan.md)，仅为评估 |
 | 升级旧插件或处理连接、模型、计费问题 | [升级清单](docs/upgrade.md) · [常见问题](#常见问题) · [网络出口](#网络出口) |
 
 ## 先确认宿主版本
@@ -103,9 +105,15 @@ curl -fsS "$NEW_API_BASE_URL/v1/models" \
 |---|---|---|
 | `https://gateway.example.com/v1` | 使用原版 New API 的客户 | 标准创建首包有任务 ID，缺 `type`、`seconds`。标准下载 |
 | `https://gateway.example.com/muse/v1` | 只调用视频、保留 URL 前缀的客户端 | 增强创建首包，rc.53 下载需支持同站 307。rc.47 请走标准下载 |
-| `https://meta-api.example.com/v1` | 希望同时使用文本、图片和标准视频路径的客户 | 管理员先配[独立 Caddy 入口](docs/official-api-compatibility.md)，视频创建和查询走插件，下载直接走原版 |
+| `https://meta-api.example.com/v1` | 希望同时使用文本、图片和标准视频路径的客户 | 管理员先配[独立 Caddy 入口](docs/caddy-docker.md)，视频创建和查询走插件，下载直接走原版 |
 
 如果客户端自行追加 `/v1/videos`，去掉表中地址末尾的 `/v1`。某些 SDK 使用绝对路径会丢弃 `/muse` 前缀。官方视频接口使用 JSON，默认上传 multipart 的 SDK 需要单独核对。[地址选择、返回字段与限制](docs/official-api-compatibility.md)
+
+**对接一次，九个型号共用。** 客户端若已有 Meta 官方示例，把 `https://api.meta.ai/v1` 换成专用域名的 `https://meta-api.example.com/v1`，把 `MODEL_API_KEY` 换成站内令牌。服务端的官方 Key 留在 New API。标准视频下载仍需授权。`data.url` 可能使用普通站的公开域名，官方示例自行拼接 `/videos/{id}/content` 就能一直用专用域名。
+
+**给站长**　已有 Docker 版 Caddy 时无需再开一个容器。可以在仓库根目录运行 `python3 scripts/render_caddy.py meta-api.example.com newapi:3000` 生成独立站点块。示例使用同一 Docker 网络内的服务名。替换成真实专用域名和内部目标，按[DNS、备份、校验、热加载和回退步骤](docs/caddy-docker.md)操作。不要把新规则直接套在通用域名上。
+
+**多用户边界**　专用入口提供九模型常用路径，未开放项目文件库和共享历史。原版按用户校验任务，同一账户下的多枚令牌不能保证下级客户隔离。[分发商接入建议](docs/resource-isolation-plan.md)
 
 ### 完成第一笔视频任务
 
@@ -139,6 +147,6 @@ python3 scripts/muse.py create --meta \
 
 ## 验证与维护
 
-v2.1.0 在 rc.47 通过 222 项运行时检查，在 rc.53 通过 373 项。rc.53 正式站有九模型 86 笔真实请求记录，含两笔外链视频退款。正向补扣、缺用量和审核失败使用模拟上游。**可选 Caddy 配置另做了本地隔离验证**，未包含在上述 86 笔实测中。
+v2.1.0 在 rc.47 通过 222 项运行时检查，在 rc.53 通过 373 项。rc.53 正式站有九模型 86 笔真实请求记录，含两笔外链视频退款。正向补扣、缺用量和审核失败使用模拟上游。后续另经 Docker Caddy 完成[九模型 9 笔公网实测](docs/history/29-Caddy九模型实测.md)，两张图片和 10 秒视频解码通过，站内净扣 447,604 额度。两轮账单分开记录。
 
 [版本变更](CHANGELOG.md) · [复测方法](tests/README.md) · [逐笔脱敏账单](tests/evidence/live-210.csv) · [历史开发记录](docs/history/README.md) · [升级和回退](docs/upgrade.md)

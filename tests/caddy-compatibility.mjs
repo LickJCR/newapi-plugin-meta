@@ -37,6 +37,11 @@ const app = http.createServer(async (req, res) => {
   for await (const chunk of req) chunks.push(chunk);
   const raw = Buffer.concat(chunks).toString();
   seen.push({method: req.method, url: req.url, raw});
+  if (req.headers['x-spoof-test'] === '1') {
+    assert.equal(req.headers['x-real-ip'], '127.0.0.1');
+    assert.equal(req.headers['cf-connecting-ip'], '127.0.0.1');
+    assert.equal(req.headers['true-client-ip'], undefined);
+  }
   const send = (status, body) => {
     res.writeHead(status, {'Content-Type': 'application/json'});
     res.end(JSON.stringify(body));
@@ -72,7 +77,14 @@ const app = http.createServer(async (req, res) => {
         res.writeHead(200, {'Content-Type': 'video/mp4'});
         return res.end(sample);
       }
-      if (enhanced) return send(200, plugin.native.showVideo(ctx, task));
+      if (enhanced) {
+        if (req.url.includes('?artifact=1')) {
+          ctx.artifacts = {video: {
+            url: 'https://gateway.example.com/v1/tasks/' + id + '/artifacts/video/content?grant=dummy'
+          }};
+        }
+        return send(200, plugin.native.showVideo(ctx, task));
+      }
     }
     send(200, {passthrough: true});
   } catch (error) {
@@ -115,6 +127,9 @@ async function workflow(base, name, viaProxy) {
   assert.equal(data.status, 'completed');
   const download = '/v1/videos/' + job.id + '/content';
   assert.equal(data.data.url, download);
+  const withArtifact = await (await request(resource + '?artifact=1')).json();
+  assert.equal(withArtifact.data.url, 'https://gateway.example.com' + download);
+  assert.equal((await request(resource + '/content', {headers: {}})).status, 401);
   let video = await request(resource + '/content');
   if (!viaProxy) {
     assert.equal(video.status, 307);
@@ -159,11 +174,16 @@ try {
     await workflow(site + '/v1', example, true);
   }
   for (const [method, path] of [
-    ['GET', '/v1/models'], ['GET', '/v1/videos'], ['POST', '/v1/responses'],
-    ['POST', '/v1/videos'], ['POST', '/v1/chat/completions'],
+    ['GET', '/v1/models'], ['POST', '/v1/messages'], ['POST', '/v1/responses'],
+    ['POST', '/v1/images/edits'], ['POST', '/v1/chat/completions'],
     ['POST', '/v1/images/generations'], ['HEAD', '/v1/videos/task_demo_1/content']
   ]) {
-    assert.equal((await request(site + path, {method})).status, 200);
+    const forwarded = await request(site + path, {method, headers: {
+      ...headers, 'X-Spoof-Test': '1', 'X-Real-IP': '192.0.2.1',
+      'CF-Connecting-IP': '192.0.2.2', 'True-Client-IP': '192.0.2.3'
+    }});
+    assert.equal(forwarded.status, 200);
+    assert.equal(forwarded.headers.get('referrer-policy'), 'no-referrer');
     assert.deepEqual(seen.at(-1), {url: path, method, raw: ''});
   }
   const invalid = await request(site + '/v1/videos', {
@@ -172,8 +192,16 @@ try {
   assert.equal(invalid.status, 401);
   assert.equal(seen.at(-1).url, prefix);
   const before = seen.length;
-  for (const path of ['/api/status', '/muse/v1/videos', '/']) {
+  for (const path of ['/api/status', '/muse/v1/videos', '/', '/v1/videos',
+    '/v1/videos?limit=1', '/v1/videos/upstream_id', '/v1/videos/task_a/unknown',
+    '/v1/files', '/v1/files/file_a/content', '/v1/responses/resp_1', '/v1/realtime']) {
     assert.equal((await request(site + path)).status, 404);
+  }
+  for (const type of ['multipart/form-data', 'application/jsonp', 'text/plain']) {
+    const r = await request(site + '/v1/videos', {
+      method: 'POST', headers: {...headers, 'Content-Type': type}, body: '{}'
+    });
+    assert.equal(r.status, 404);
   }
   assert.equal(seen.length, before);
   assert.equal(jobs.size, 4);

@@ -1,5 +1,7 @@
 # 在另一台原版 New API 安装
 
+如需原站和专用域名同时使用，先按本页安装插件并配好渠道，再看 [Docker Caddy 分步教程](caddy-docker.md)。同一台 New API 只安装一次。
+
 ## 环境
 
 本版本已在原版 rc.47 验证视频模式，完整功能用 [v1.0.0-rc.53](https://github.com/QuantumNous/new-api/tree/v1.0.0-rc.53) 验证。较早的宿主可能没有 provider relay、任务插件配置或模型发现能力。更换宿主版本先在测试实例核验。无需复制示范站点的数据库、服务器或面板。

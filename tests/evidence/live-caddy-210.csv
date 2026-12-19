@@ -1,0 +1,10 @@
+case,model,path,stream,input_tokens,cached_tokens,output_tokens,search_actions,search_queries,images,input_seconds,output_seconds,charged_quota
+resp,muse-ember-1.0,responses,0,41,0,481,0,0,0,0,0,122
+resp,muse-ember-1.1,responses,0,41,0,363,0,0,0,0,0,65
+gen,muse-image-1.0,images/generations,0,9987,0,885,0,0,1,0,0,5000
+gen,muse-image-2.0,images/generations,0,3024,0,7906,0,0,1,0,0,5000
+resp,muse-spark-1.1,responses,0,19,0,760,0,0,0,0,0,1627
+chat,muse-spark-1.2,chat/completions,0,57,0,653,0,0,0,0,0,1423
+chat,muse-spark-1.3,chat/completions,0,19,0,680,0,0,0,0,0,1457
+video,muse-video-2.0,videos,0,0,0,0,0,0,0,0,10,400000
+resp,muse-wonder-1.0,responses,0,35,0,3284,0,0,0,0,0,32910
