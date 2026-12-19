@@ -84,6 +84,12 @@ class API(BaseHTTPRequestHandler):
    if d['prompt'] in ('usage-lower','usage-higher','usage-zero','usage-invalid',
                       'usage-only','usage-text','usage-keep','usage-failure'):
     mode=d['prompt']
+   if d['prompt'].startswith('https-'):
+    mode=d['prompt']
+    clips=d.get('reference_videos',[])+([d['previous_video']] if 'previous_video' in d else [])
+    assert any(x.get("video_url","").startswith("https://") for x in clips)
+    if mode=='https-signed':assert clips[0]['video_url'].endswith('?a=1&sig=A%2B%2F%3D')
+    if mode=='https-rejected':return self.error(400,'invalid_request')
    data=dict(id='video_'+secrets.token_hex(10),object='video',type='video',model=M,seconds=str(d['duration']),size=SIZES[d['ratio']],created_at=now(),status='queued')
    put(dict(data,mode=mode,polls=0))
    return self.reply(200,data)
@@ -103,15 +109,23 @@ class API(BaseHTTPRequestHandler):
     if d['mode']=='qa-poll-retry' and d['polls']==1:
      put(d)
      return self.error(503,'server_error')
-    hold=d['mode'].startswith('usage-') and (DIR/'hold-usage').exists()
+    hold=(d['mode'].startswith('usage-') and (DIR/'hold-usage').exists()) or (
+      d['mode'].startswith('https-') and (DIR/'hold-external').exists())
     if hold or d['polls']<(4 if d['mode']=='qa-slow' else 2):d['status']='in_progress'
     else:
      d.setdefault('completed_at',now())
-     if d['mode'] in ('qa-policy','usage-failure'):
-      d.update(status='failed',error=dict(code='content_policy_violation',message='private-upstream-message',retryable=False))
+     if d['mode'] in ('qa-policy','usage-failure','https-policy'):
+      d.update(status='failed',error=dict(code='content_policy_violation',message='private-upstream-message',retryable=False,block_reasons=[dict(rule='known_entity',content_type='known_character',debug='private-upstream-message')]))
       if d['mode']=='usage-failure':d['usage']={'output_video_seconds':10,'input_video_seconds':4}
      else:
       d['status']='completed'
+      if d['mode'].startswith('https-'):
+       mode=d['mode']
+       d['prompt']=mode
+       d['data']=dict(url='https://meta.test/private-upstream-message')
+       if mode!='https-missing' and (mode!='https-late' or d['polls']>=3):
+        inp={'https-high':30,'https-boundary':30,'https-multi':12,'https-fraction':5.25,'https-invalid':31}.get(mode,4)
+        d['usage']=dict(output_video_seconds=5 if mode=='https-high' else 4,input_video_seconds=inp)
       if d['mode']=='qa-different':d['seconds']='4'
       if d['mode'].startswith('usage-'):
        measures={

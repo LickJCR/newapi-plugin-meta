@@ -1,0 +1,9 @@
+{
+  "model": "muse-video-2.0",
+  "prompt": "Restyle @Video1 as a hand-painted watercolor, preserving the original movement and timing.",
+  "reference_videos": [
+    {"video_url": "https://media.example.org/clip.mp4"}
+  ],
+  "duration": 4,
+  "ratio": "16:9"
+}

@@ -47,7 +47,7 @@ for idx, (data, expected) in enumerate([
         (dict(seconds='4', usage=[]), dict(seconds='4'))]):
     cases.append(dict(name='public usage allowlist ' + str(idx), hook='protocols',
                       path=['openai_video', 'render'], args=[{}, dict(status='SUCCESS', data=data)],
-                      expected=expected))
+                      expected=dict(expected,type="video")))
 cases.append(dict(name='never trust client usage', hook='protocols',
                   path=['openai_video', 'decodeRequest'],
                   args=[dict(model=model, body=dict(kind='json', value=dict(

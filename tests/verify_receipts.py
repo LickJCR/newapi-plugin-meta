@@ -1,4 +1,4 @@
-"""Recalculate the redacted successful 2.0.5 receipts. Offline, no API keys."""
+"""Recalculate the redacted successful 2.0.5 and 2.1.0 receipts. Offline, no API keys."""
 import csv
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
@@ -41,23 +41,30 @@ def charge(row):
     return int((amount*units).to_integral_value(rounding=ROUND_HALF_UP))
 
 
-with (root/'evidence/live-205.csv').open(encoding='utf-8') as f:
-    rows = list(csv.DictReader(f))
-assert len(rows) == len({(r['model'], r['case']) for r in rows})
-assert {r['model'] for r in rows} == set(rates) | images | {video}
-for row in rows:
-    assert charge(row) == int(row['charged_quota']), (row['model'], row['case'])
-for m in rates:
-    seen = {(r['path'], r['stream']) for r in rows if r['model'] == m}
-    cases = {r['case'] for r in rows if r['model'] == m}
-    assert {'chat', 'chats', 'resp', 'resps', 'msg', 'msgs',
-            'fun', 'funs', 'return', 'returns', 'web', 'webs'} <= cases
-    assert all((path, s) in seen for path in ['chat/completions', 'responses', 'messages']
-               for s in ['0', '1'])
-for m in images:
-    cases = {r['case'] for r in rows if r['model'] == m}
-    assert {'gen', 'gens', 'edit', 'edits'} <= cases
-    if m == 'muse-image-1.0':
-        assert {'imresp', 'imresps'} <= cases
-total = sum(charge(row) for row in rows)
-print('PASS', len(rows), 'sanitized successful receipts,', total, 'quota, USD', total/units)
+for version in ('205', '210'):
+    with (root/f'evidence/live-{version}.csv').open(encoding='utf-8') as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == len({(r['model'], r['case']) for r in rows})
+    assert {r['model'] for r in rows} == set(rates) | images | {video}
+    for row in rows:
+        assert charge(row) == int(row['charged_quota']), (row['model'], row['case'])
+    for m in rates:
+        seen = {(r['path'], r['stream']) for r in rows if r['model'] == m}
+        cases = {r['case'] for r in rows if r['model'] == m}
+        assert {'chat', 'chats', 'resp', 'resps', 'msg', 'msgs',
+                'fun', 'funs', 'return', 'returns', 'web', 'webs'} <= cases
+        assert all((path, s) in seen for path in ['chat/completions', 'responses', 'messages']
+                   for s in ['0', '1'])
+    for m in images:
+        cases = {r['case'] for r in rows if r['model'] == m}
+        assert {'gen', 'gens', 'edit', 'edits'} <= cases
+        if m == 'muse-image-1.0':
+            assert {'imresp', 'imresps'} <= cases
+    if version == '210':
+        videos = {row['case']: row for row in rows if row['model'] == video}
+        assert set(videos) == {'https_edit', 'https_extend'}
+        for r in videos.values():
+            assert charge(r) == 320000
+            assert (30 + 4) * 40000 - charge(r) == 1040000
+    total = sum(charge(row) for row in rows)
+    print('PASS', version, len(rows), 'sanitized successful receipts,', total, 'quota, USD', total/units)

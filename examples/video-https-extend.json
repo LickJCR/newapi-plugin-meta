@@ -1,0 +1,7 @@
+{
+  "model": "muse-video-2.0",
+  "prompt": "Continue the motion from the last frame. Keep the camera steady and the lighting consistent.",
+  "previous_video": {"video_url": "https://media.example.org/clip.mp4"},
+  "duration": 4,
+  "ratio": "16:9"
+}

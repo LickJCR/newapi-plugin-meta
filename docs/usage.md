@@ -16,7 +16,9 @@
 | `POST /v1/videos` | 创建视频，JSON 或插件兼容表单，返回本站任务 ID |
 | `GET /v1/videos/{id}` | 用本站任务 ID 查询，状态为 `queued`、`in_progress`、`completed` 或 `failed` |
 | `GET /v1/videos/{id}/content` | 成功后下载 MP4，可用 HEAD。Range 会转发，真实上游可能返回 HTTP 200 和完整视频。只有 206 且 Content-Range 匹配才能按段拼接，收到 200 应从头覆盖。查询、下载和续写均检查任务归属 |
-| `POST /muse/v1/files` | 视频素材上传，multipart 单文件字段 `file`，可带 `purpose=user_data`。返回本站文件任务 ID。只传给视频请求的 `file_id` |
+| `POST /muse/v1/videos` | 可选 JSON 创建入口，返回 `type`、`object`、字符串 `seconds` 和 `size`。适合校验创建回包的客户端 |
+| `GET /muse/v1/videos/{id}` | 同一站内任务的另一种呈现。rc.53 的同前缀 GET 内容路径会以 307 跳转到站内标准下载路径，rc.47 请直接使用标准下载路径 |
+| `POST /muse/v1/files` | 保留旧版受限素材入口，不承诺官方文件 API 兼容。本轮未在正式站复测上传。multipart 单文件字段 `file`，可带 `purpose=user_data`。返回本站文件任务 ID。只传给视频请求的 `file_id` |
 | `POST /muse/v1/check` | 视频专用辅助检查，JSON 中仅传视频模型名。走任务路径，可能建检查记录。后台默认检查使用另一条免费路径 |
 
 ## 文本、搜索和图片流
@@ -32,8 +34,36 @@
 - 输出仅 `720p`。`ratio` 允许 `16:9`、`9:16`、`4:3`、`3:4`、`1:1`、`21:9`。若传 `size`，要与比例匹配。素材应符合 [Meta 视频约束](https://dev.meta.ai/docs/muse-video)。
 - 数组 `reference_images` 最多 20、`reference_audios` 最多 5、`reference_videos` 最多 5。每项只用一种来源，例如 `image_url`、`audio_url`、`video_url`、`file_id` 或视频的 `video_id`。提示词的 `@Image1`、`@Audio1`、`@Video1` 从 1 编号。
 - 编辑用 `reference_videos`。续写用 `previous_video` 单对象，建议用同账户已完成的本站视频 ID。续写的画幅需一致。历史任务不对其他用户开放。
-- 输入视频累计不超过 30 秒。非分片单视频轨 MP4 Data URL 会读取 24 fps 的采样表，接受 96 到 720 帧。网关已完成视频按记录的秒数计。外链、表单与文件 ID 视频不能在插件中可靠测时，默认拒绝。只有受信渠道可申报 `input_video_seconds`。图片和音频的外链不会附带官方认证头。
+- 输入视频合计最多 30 秒。内联非分片单视频轨 MP4 按帧测时，站内已完成的 `video_id` 按任务记录测时。旧的视频表单和文件 ID 自报时长能力仍限 rc.53 的受控渠道。不能和 HTTPS 视频混用。图片和音频的外链不会附带官方认证头。
 - 为代理服务的最终用户提供稳定、不可反推身份的 `safety_identifier`。视频接受 1 到 64 位字母、数字、下划线、短横线。插件不生成客户身份。原生 Responses 实验验证了客户端传入的该字段到达模拟端，其他客户端仍需按接口核对。
+
+## HTTPS 视频编辑和续写
+
+把示例中的网址替换成可由 Meta 直接下载的 HTTPS 文件。使用站内令牌作 Bearer 认证。每个示例都会创建一个付费任务，请按需执行一次。客户不传 `input_video_seconds`。两种入口接受相同的官方 JSON，返回的站内任务号可以交叉查询。
+
+```sh
+# 外链编辑，原版标准入口
+curl -fsS "$NEW_API_BASE_URL/v1/videos" -H "Authorization: Bearer $NEW_API_TOKEN" \
+  -H 'Content-Type: application/json' --data-binary @examples/video-https-edit.json
+
+# 外链续写，插件兼容入口
+curl -fsS "$NEW_API_BASE_URL/muse/v1/videos" -H "Authorization: Bearer $NEW_API_TOKEN" \
+  -H 'Content-Type: application/json' --data-binary @examples/video-https-extend.json
+```
+
+[编辑请求](../examples/video-https-edit.json)包含 `reference_videos` 数组。[续写请求](../examples/video-https-extend.json)使用单个 `previous_video`，上一段的尺寸须匹配输出画幅。每段至少 4 秒，合计不超过 30 秒。使用 24 fps、无旋转、符合模型尺寸的 MP4 或 MOV，外链单段最大 50 MiB。请检查链接有效期、下载权限、媒体类型和网站抓取规则。插件检查地址格式，把链接交给 Meta，不在客户服务器下载或探测素材。帧率、大小、超时等限制也可能在上游异步失败。
+
+通过项目自带的 Python 客户端可直接提交、轮询和下载。`--meta` 切换视频创建和查询路径。
+
+```sh
+python3 scripts/muse.py create --edit "$CLIP_URL" --prompt 'Restyle @Video1 in watercolor.' --out edit.mp4
+python3 scripts/muse.py create --meta --previous "$CLIP_URL" --prompt 'Continue the movement.' --out next.mp4
+python3 scripts/muse.py get --id "$TASK_ID" --out result.mp4
+```
+
+**回包和权限**　[Meta 官方字段](https://dev.meta.ai/docs/api-reference/videos/schemas)中 `seconds` 是字符串，`duration` 是请求的整数秒数。标准 `POST /v1/videos` 的首包由宿主生成，缺少 `type`、`seconds` 及 `size`，可改用自定义创建路径。两种查询均保留本站身份和状态。仅在当前任务有对应数据时返回提示词、尺寸及用量。`data.url` 指向需站内授权的内容路径，可能是根相对地址。自定义查询可按管理员配置的站点根地址生成绝对地址。只允许把令牌发到自己的可信网关，最稳妥的下载方式始终是自行拼接 `/v1/videos/{id}/content`。插件不会返回官方 CDN 密钥或宿主的免认证下载签名。
+
+审核失败时保留 `error.retryable` 和上游可用的 `error.block_reasons`，筛选每条的 `rule`、`content_type`。缺少重试标志时保守返回 false。`true` 只表示另建任务可能成功，不会自动重发创建请求。创建断线先核查站内记录。插件只在用量不完整时额外查询原任务，不控制宿主的全站重试配置。同步鉴权、额度不足、限流等错误可能由宿主先行返回。
 
 ## 视频任务完成后的用量
 

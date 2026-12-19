@@ -1,10 +1,12 @@
 # New API Plugin for Meta
 
-**New API Meta 接入插件 · v2.0.5**　｜　[下载单文件](plugin.js)　｜　[安装](docs/installation.md)　｜　[配置](docs/configuration.md)　｜　[调用](docs/usage.md)　｜　[计费](docs/billing.md)　｜　[升级和回退](docs/upgrade.md)
+**New API Meta 接入插件 · v2.1.0**　｜　[下载单文件](plugin.js)　｜　[安装](docs/installation.md)　｜　[配置](docs/configuration.md)　｜　[调用](docs/usage.md)　｜　[计费](docs/billing.md)　｜　[升级和回退](docs/upgrade.md)
 
 在原版 New API 上，用一条官方渠道和一把 Meta Key 提供文本、图像和视频。后台插件显示为 **Meta**。内部标识 `meta-muse-video` 延续原有绑定。唯一需要上传的文件是根目录的 `plugin.js`。运行不需要额外进程、容器、源码补丁或 npm 依赖。完整功能基线是 [New API v1.0.0-rc.53](https://github.com/QuantumNous/new-api/releases/tag/v1.0.0-rc.53)。
 
-**2.0.5 搜索与图片**　搜索按实际查询条数计费，打开网页和页内查找不增加搜索费。Muse Image 2 的流式请求在出图后收到 SSE 完成事件。原版 rc.53 请在该官方渠道启用「透传请求体」，保留 `safety_identifier` 等字段。[设置方法和限制](docs/configuration.md)
+**2.1.0 外链视频**　编辑用 `reference_videos[].video_url`，续写用 `previous_video.video_url`。直接传 HTTPS，不用填写输入时长。整单合计预扣 30 秒视频输入，另加申请输出，按有效官方用量多退少补。[请求和两个入口](docs/usage.md#https-视频编辑和续写) · [缺失用量核账](docs/billing.md#外链核账)
+
+**搜索与图片**　搜索按实际查询条数计费，打开网页和页内查找不增加搜索费。Muse Image 2 的流式请求在出图后收到 SSE 完成事件。原版 rc.53 请在该官方渠道启用「透传请求体」，保留 `safety_identifier` 等字段。[设置方法和限制](docs/configuration.md)
 
 **视频计费**　任务完成后优先采用 Meta 返回的 `usage` 输入和输出秒数。单价和客户倍率由 New API 管理。按标准单价，4 秒纯生成在 0.8、1、1.2 倍时分别收 0.256、0.32、0.384 美元。旧版的两项秒数表达式可继续使用。[核对预扣、实扣与退款](docs/billing.md#视频)
 
@@ -14,7 +16,7 @@
 
 [只有 IPv4 的网关与独立代理](docs/proxy.md) · [原版 rc.47 安装与免费检查](docs/compatibility.md)
 
-**旧版上传提示未知字段 `channelConfig`、`keyHint` 或 `relay`**　下载同一个 2.0.5 原始文件，在原版 rc.47 上会自动切换到视频任务模式。该版本只选 `muse-video-2.0`，通过 `POST /muse/v1/check` 检查可见性。以下完整目录、渠道额外字段和原生测试说明适用于 rc.53。
+**旧版上传提示未知字段 `channelConfig`、`keyHint` 或 `relay`**　下载同一个 2.1.0 原始文件，在原版 rc.47 上会自动切换到视频任务模式。该版本只选 `muse-video-2.0`，通过 `POST /muse/v1/check` 检查可见性。以下完整目录、渠道额外字段和原生测试说明适用于 rc.53。
 
 ## 先使用
 
@@ -35,6 +37,6 @@
 
 九个常规型号由插件声明允许的路径和型号，并检查目标地址及共享资源。New API 处理请求鉴权、渠道分组、原生转发、日志和模型价格。视频由插件解析和构造任务，使用宿主账本。仅允许官方 API 源。没有第三方协议入口。
 
-**验证范围**　这一版以单个正式站的 rc.53 为基准，见[九个型号逐笔验收](docs/history/26-九模型实测与搜索计费修复.md)。六个文本、两个图片和一个视频型号按各自支持的方式验证。SAM 只在模拟环境测试，语音仅展示。视频素材、编辑、续写、异常调账和倍率仍以隔离实验为依据。共享项目文件 ID、远端会话和历史列表限制见[调用边界](docs/usage.md)。
+**验证范围**　[原版双版本与九模型验收](docs/history/27-HTTPS外链视频与结算验收.md)覆盖 rc.47 视频模式、rc.53 完整模式和正式站 86 笔真实请求。真实外链编辑、续写都已完成并按用量退款。正差额补扣、异常用量、倍率及 SAM 使用模拟上游验证。语音仅展示。共享项目文件 ID、会话和历史列表限制见[调用边界](docs/usage.md)。
 
-[变更记录](CHANGELOG.md) · [可复现实验](tests/README.md) · [验收记录](docs/verification.md) · [历史开发记录，26 个主题](docs/history/README.md)
+[变更记录](CHANGELOG.md) · [可复现实验](tests/README.md) · [验收记录](docs/verification.md) · [历史开发记录，27 个主题](docs/history/README.md)

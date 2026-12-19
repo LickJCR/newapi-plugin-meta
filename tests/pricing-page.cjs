@@ -40,6 +40,17 @@ function update(input, output, ratio) {
   elements.vr.value = ratio;
   change();
 }
+update(4, 4, 1);
+assert.equal(elements.hold.textContent, '预扣 $2.72　退款 $2.08');
+update(30, 5, 1);
+assert.equal(elements.hold.textContent, '预扣 $2.72　补扣 $0.08');
+elements.requested.value = 5;
+update(30, 5, 0.8);
+assert.equal(elements.hold.textContent, '预扣 $2.24　无差额');
+elements.requested.value = 3;
+change();
+assert.match(elements.hold.textContent, /^请检查/);
+elements.requested.value = 4;
 update(2.5, 4, 0.8);
 assert.equal(cost(), '标准价$0.52×0.8＝客户价$0.416约208000额度');
 update(4.5, 6, 1.2);
@@ -48,6 +59,7 @@ for (const bad of [[-1, 4, 1], [31, 4, 1], [0, 3, 1], [0, 4.5, 1], [0, 31, 1],
                    [0, 4, -1], ['', 4, 1], [0, 4, ''], [0, 4, 1e18]]) {
   update(...bad);
   assert.match(cost(), /^请输入/);
+  assert.match(elements.hold.textContent, /^请检查/);
 }
 elements.nine.onclick();
 assert.equal(elements.ids.value.split(',').length, 9);

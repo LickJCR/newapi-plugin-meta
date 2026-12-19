@@ -1500,7 +1500,7 @@
       "expectedError": "resource"
     },
     {
-      "name": "reject 57 previous_video",
+      "name": "HTTPS continuation without duration claim",
       "hook": "protocols",
       "path": [
         "openai_video",
@@ -1521,7 +1521,22 @@
           }
         }
       ],
-      "expectedError": "Declare seconds"
+      "expected": {
+        "kind": "submit",
+        "model": "muse-video-2.0",
+        "action": "video_extension",
+        "requestBody": {
+          "model": "muse-video-2.0",
+          "prompt": "Sailboat over a quiet sea",
+          "previous_video": {
+            "video_url": "https://cdn.example.com/x.mp4"
+          },
+          "duration": 10,
+          "ratio": "16:9",
+          "resolution": "720p"
+        },
+        "originTaskIds": []
+      }
     },
     {
       "name": "reject 58 input_video_seconds",
@@ -2854,7 +2869,7 @@
       "expected": {}
     },
     {
-      "name": "public duration guard",
+      "name": "public HTTPS ignores claim",
       "hook": "extractUsage",
       "args": [
         {
@@ -2878,7 +2893,10 @@
           }
         }
       ],
-      "expectedError": "MP4 data URLs"
+      "expected": {
+        "seconds": 10,
+        "input_video_seconds": 30
+      }
     },
     {
       "name": "declared duration stripped",
@@ -2930,7 +2948,7 @@
       }
     },
     {
-      "name": "declared duration used",
+      "name": "private HTTPS ignores claim",
       "hook": "extractUsage",
       "args": [
         {
@@ -2959,7 +2977,7 @@
       ],
       "expected": {
         "seconds": 10,
-        "input_video_seconds": 5
+        "input_video_seconds": 30
       }
     },
     {
@@ -3346,7 +3364,8 @@
       ],
       "expected": {
         "seconds": "8",
-        "size": "1280x720"
+        "size": "1280x720",
+        "type": "video"
       }
     },
     {
@@ -3370,8 +3389,10 @@
       "expected": {
         "error": {
           "code": "video_generation_failed",
-          "message": "Video generation failed"
-        }
+          "message": "Video generation failed",
+          "retryable": false
+        },
+        "type": "video"
       }
     },
     {

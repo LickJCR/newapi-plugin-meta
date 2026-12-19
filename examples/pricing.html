@@ -25,7 +25,7 @@ article b{font:600 16px ui-monospace,monospace}small,footer{color:#4c6180}output
 <main>
 <header><span>NEW API　/　META　 · 　2026-12-18　 ·　 USD</span>
 <h1>Meta 官方原价配置</h1>
-<p>适用 New API v1.0.0-rc.53 和 Meta 插件 v2.0.5。rc.47 只参考视频任务价格。此页可离线使用，不读取密钥、不连接上游、不保存后台配置。</p>
+<p>适用 New API v1.0.0-rc.53 和 Meta 插件 v2.1.0。rc.47 只参考视频任务价格。此页可离线使用，不读取密钥、不连接上游、不保存后台配置。</p>
 <a href="https://dev.meta.ai/docs/pricing-rate-limits" target="_blank" rel="noreferrer">Meta 官方价目表 ↗</a>　<a href="https://docs.newapi.pro/zh/docs/guide/feature-guide/admin/billing-expression" target="_blank" rel="noreferrer">New API 计费表达式 ↗</a></header>
 <section>
 <h2>1　复制要配置的型号</h2>
@@ -55,6 +55,10 @@ article b{font:600 16px ui-monospace,monospace}small,footer{color:#4c6180}output
 <label>客户生效倍率<input id="vr" type="number" min="0" step="any" value="1"></label>
 <button data-rate="0.8">八折</button><button data-rate="1">原价</button><button data-rate="1.2">加价 20%</button></div>
 <output id="vcost" aria-live="polite"></output>
+<h3>HTTPS 视频预扣与结算</h3>
+<label>提交时申请的输出秒数<input id="requested" type="number" min="4" max="30" step="1" value="4"></label>
+<output id="hold" aria-live="polite"></output>
+<small>本项只适用于含 HTTPS 视频的任务。整单按 30 秒输入加申请的输出预扣，采用上方倍率和预扣倍率 1。请在上方填写完整的官方用量再核对差额。用量缺失需人工核账。</small>
 <small>按每美元 500,000 额度估算。客户消费日志中的预扣和补扣相加，再减去退款，得到净扣费。为避免价格变为零，完整价格公式只放在「表达式编辑器」，请求规则倍率留空。</small>
 </section>
 <section>
@@ -105,14 +109,19 @@ function calculate(){
 }
 function videoCost(){
  const [i,o,r]=['vi','vo','vr'].map(id=>el(id).valueAsNumber);
- const output=el('vcost');
+ const output=el('vcost'), hold=el('hold'), requested=el('requested').valueAsNumber;
+ hold.textContent='请检查申请秒数、官方用量和倍率';
  if(!Number.isFinite(i)||i<0||i>30||!Number.isInteger(o)||o<4||o>30||
-    !Number.isFinite(r)||r<0||r*(i+o)*40000>Number.MAX_SAFE_INTEGER){
+    !Number.isFinite(r)||r<0||r*60*40000>Number.MAX_SAFE_INTEGER){
   output.textContent='请输入 0 至 30 秒输入、4 至 30 整秒输出和有效的非负倍率';return
  }
  const base=(i+o)*.08,amount=base*r;
  const usd=n=>'$'+n.toFixed(9).replace(/0+$/,'').replace(/\.$/,'');
  output.textContent='标准价 '+usd(base)+' × '+r+' ＝ 客户价 '+usd(amount)+'　约 '+Math.round(amount*500000).toLocaleString('zh-CN')+' 额度';
+ if(!Number.isInteger(requested)||requested<4||requested>30)return;
+ const reserve=Math.round((30+requested)*40000*r),net=Math.round((i+o)*40000*r);
+ const change=reserve-net;
+ hold.textContent='预扣 '+usd(reserve/500000)+'　'+(change===0?'无差额':(change>0?'退款 ':'补扣 ')+usd(Math.abs(change)/500000));
 }
 for(const b of document.querySelectorAll('[data-rate]')) b.onclick=()=>{el('vr').value=b.dataset.rate;videoCost()};
 document.addEventListener('input',()=>{calculate();videoCost()});sync();calculate();videoCost();

@@ -6,6 +6,7 @@
 .env*
 *.dump
 *.sql
+!/examples/video-reconcile.sql
 *.sqlite*
 *.zip
 *.log

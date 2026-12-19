@@ -19,6 +19,10 @@ curl -fsS "$NEW_API_BASE_URL/v1/models" -H "Authorization: Bearer $NEW_API_TOKEN
 | [video.json](video.json) | `/v1/videos`，4 秒竖屏 |
 | [reference.json](reference.json) | `/v1/videos`，参考图 |
 | [extend.json](extend.json) | `/v1/videos`，用旧任务续写 |
+| [video-https-edit.json](video-https-edit.json) | `/v1/videos`，用 HTTPS 视频编辑 |
+| [video-https-extend.json](video-https-extend.json) | `/muse/v1/videos`，用 HTTPS 视频续写 |
+
+外链两份 JSON 都能发往以上任一创建路径。一次请求只选一个路径，保留站内任务号。外链整单合计按 30 秒输入预扣，再加申请的输出时长，详见[请求与权限](../docs/usage.md#https-视频编辑和续写)。[video-reconcile.sql](video-reconcile.sql) 供站点运维在 PostgreSQL 只读查询被标记的异常任务，勿作为客户端请求或迁移脚本。
 
 在仓库根目录执行视频示例。先取得 `id`，再查询，完成后下载。勿重复提交。
 

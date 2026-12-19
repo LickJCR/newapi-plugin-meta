@@ -1,0 +1,153 @@
+Meta 2.1.0 | 2026-12-19 UTC+8 | SHA-256 abfa87ad57f045c09aeea5d8831ef0cd9c2710022fcf86cc4d4ccdd91471912c
+Selected test output, isolated hosts and simulated Meta only. Monetary figures in quota units.
+
+--- rc.47 original runtime and Docker ---
+plugin meta-muse-video@2.1.0 is valid
+before: 11 plugins. POST /v1/videos muse-video-2.0 => 0
+Verified manifest: video
+after: 12 plugins. POST /v1/videos muse-video-2.0 => 1 meta-muse-video
+rollback: 11 plugins. POST /v1/videos muse-video-2.0 => 0
+plugin fixture passed: 125/125 cases
+plugin fixture passed: 39/39 cases
+plugin fixture passed: 58/58 cases
+PASS 12 video scenarios, including final seconds, refund, edit, continuation and combined billing
+PASS all reservations in task, user, token and channel balances
+PASS text ratio 0.8 precharge 128000 net 128000 client log [128000]
+PASS lower ratio 0.8 precharge 448000 net 208000 client log [-240000, 448000]
+PASS higher ratio 0.8 precharge 256000 net 336000 client log [80000, 256000]
+PASS zero ratio 0.8 precharge 256000 net 128000 client log [-128000, 256000]
+PASS only ratio 0.8 precharge 128000 net 160000 client log [32000, 128000]
+PASS invalid ratio 0.8 precharge 256000 net 256000 client log [256000]
+PASS keep ratio 0.8 precharge 320000 net 320000 client log [320000]
+PASS failure ratio 0.8 precharge 128000 net 0 client log [-128000, 128000]
+PASS text ratio 1.0 precharge 160000 net 160000 client log [160000]
+PASS lower ratio 1.0 precharge 560000 net 260000 client log [-300000, 560000]
+PASS higher ratio 1.0 precharge 320000 net 420000 client log [100000, 320000]
+PASS zero ratio 1.0 precharge 320000 net 160000 client log [-160000, 320000]
+PASS only ratio 1.0 precharge 160000 net 200000 client log [40000, 160000]
+PASS invalid ratio 1.0 precharge 320000 net 320000 client log [320000]
+PASS keep ratio 1.0 precharge 400000 net 400000 client log [400000]
+PASS failure ratio 1.0 precharge 160000 net 0 client log [-160000, 160000]
+PASS text ratio 1.2 precharge 192000 net 192000 client log [192000]
+PASS lower ratio 1.2 precharge 672000 net 312000 client log [-360000, 672000]
+PASS higher ratio 1.2 precharge 384000 net 504000 client log [120000, 384000]
+PASS zero ratio 1.2 precharge 384000 net 192000 client log [-192000, 384000]
+PASS only ratio 1.2 precharge 192000 net 240000 client log [48000, 192000]
+PASS invalid ratio 1.2 precharge 384000 net 384000 client log [384000]
+PASS keep ratio 1.2 precharge 480000 net 480000 client log [480000]
+PASS failure ratio 1.2 precharge 192000 net 0 client log [-192000, 192000]
+PASS 24 jobs including frozen group rates, task quotas, user and token balances, channel totals and customer logs. Net quota 5760000
+PASS invalid input, no credit and submit rejection without charge
+PASS HTTPS reservations and native creation response 10
+PASS HTTPS edit precharge 1360000 net 320000 charges [-1040000, 1360000]
+PASS HTTPS signed precharge 1360000 net 320000 charges [-1040000, 1360000]
+PASS HTTPS multi precharge 1360000 net 640000 charges [-720000, 1360000]
+PASS HTTPS high precharge 1360000 net 1400000 charges [40000, 1360000]
+PASS HTTPS fraction precharge 1360000 net 370000 charges [-990000, 1360000]
+PASS HTTPS boundary precharge 1360000 net 1360000 charges [1360000]
+PASS HTTPS late precharge 1360000 net 320000 charges [-1040000, 1360000]
+PASS HTTPS invalid precharge 1360000 net 1360000 charges [1360000]
+PASS HTTPS missing precharge 1360000 net 1360000 charges [1360000]
+PASS HTTPS policy precharge 1360000 net 0 charges [-1360000, 1360000]
+PASS repeated lookups, protected download, foreign-user denial, exact ledger 7450000
+
+--- rc.53 original runtime and Docker ---
+plugin meta-muse-video@2.1.0 is valid
+before: 17 plugins. POST /v1/videos muse-video-2.0 => 0
+Verified manifest: provider
+after: 18 plugins. POST /v1/videos muse-video-2.0 => 1 meta-muse-video
+rollback: 17 plugins. POST /v1/videos muse-video-2.0 => 0
+plugin fixture passed: 125/125 cases
+plugin fixture passed: 39/39 cases
+plugin fixture passed: 58/58 cases
+plugin fixture passed: 151/151 cases
+PASS native channel test and admin fetch: no POST, no task, no exposure, no charges
+PASS private project handles blocked, upstream rejection at zero charge
+PASS separate user model limits and same-channel billing
+PASS same channel same site token video completed 4 seconds charged 160000, download exact
+PASS 12 listed, selected and saved, both voice names priced for negative tests, 11 rejections, no simulator call, no task, no debit. Restored ten.
+PASS 14 video scenarios, including final seconds, refund, edit, continuation and combined billing
+PASS all reservations in task, user, token and channel balances
+PASS text ratio 0.8 precharge 128000 net 128000 client log [128000]
+PASS lower ratio 0.8 precharge 448000 net 208000 client log [-240000, 448000]
+PASS higher ratio 0.8 precharge 256000 net 336000 client log [80000, 256000]
+PASS zero ratio 0.8 precharge 256000 net 128000 client log [-128000, 256000]
+PASS only ratio 0.8 precharge 128000 net 160000 client log [32000, 128000]
+PASS invalid ratio 0.8 precharge 256000 net 256000 client log [256000]
+PASS keep ratio 0.8 precharge 320000 net 320000 client log [320000]
+PASS failure ratio 0.8 precharge 128000 net 0 client log [-128000, 128000]
+PASS text ratio 1.0 precharge 160000 net 160000 client log [160000]
+PASS lower ratio 1.0 precharge 560000 net 260000 client log [-300000, 560000]
+PASS higher ratio 1.0 precharge 320000 net 420000 client log [100000, 320000]
+PASS zero ratio 1.0 precharge 320000 net 160000 client log [-160000, 320000]
+PASS only ratio 1.0 precharge 160000 net 200000 client log [40000, 160000]
+PASS invalid ratio 1.0 precharge 320000 net 320000 client log [320000]
+PASS keep ratio 1.0 precharge 400000 net 400000 client log [400000]
+PASS failure ratio 1.0 precharge 160000 net 0 client log [-160000, 160000]
+PASS text ratio 1.2 precharge 192000 net 192000 client log [192000]
+PASS lower ratio 1.2 precharge 672000 net 312000 client log [-360000, 672000]
+PASS higher ratio 1.2 precharge 384000 net 504000 client log [120000, 384000]
+PASS zero ratio 1.2 precharge 384000 net 192000 client log [-192000, 384000]
+PASS only ratio 1.2 precharge 192000 net 240000 client log [48000, 192000]
+PASS invalid ratio 1.2 precharge 384000 net 384000 client log [384000]
+PASS keep ratio 1.2 precharge 480000 net 480000 client log [480000]
+PASS failure ratio 1.2 precharge 192000 net 0 client log [-192000, 192000]
+PASS 24 jobs including frozen group rates, task quotas, user and token balances, channel totals and customer logs. Net quota 5760000
+PASS invalid input, no credit and submit rejection without charge
+PASS HTTPS reservations and native creation response 10
+PASS HTTPS edit precharge 1360000 net 320000 charges [-1040000, 1360000]
+PASS HTTPS signed precharge 1360000 net 320000 charges [-1040000, 1360000]
+PASS HTTPS multi precharge 1360000 net 640000 charges [-720000, 1360000]
+PASS HTTPS high precharge 1360000 net 1400000 charges [40000, 1360000]
+PASS HTTPS fraction precharge 1360000 net 370000 charges [-990000, 1360000]
+PASS HTTPS boundary precharge 1360000 net 1360000 charges [1360000]
+PASS HTTPS late precharge 1360000 net 320000 charges [-1040000, 1360000]
+PASS HTTPS invalid precharge 1360000 net 1360000 charges [1360000]
+PASS HTTPS missing precharge 1360000 net 1360000 charges [1360000]
+PASS HTTPS policy precharge 1360000 net 0 charges [-1360000, 1360000]
+PASS repeated lookups, protected download, foreign-user denial, exact ledger 7450000
+
+--- rc.53 upgrade / downgrade ---
+PASS activation 2.0.5 1 channels, keys, abilities, pricing and saved Meta fetch
+PASS activation 2.1.0 1 channels, keys, abilities, pricing and saved Meta fetch
+PASS activation 2.0.5 1 channels, keys, abilities, pricing and saved Meta fetch
+PASS activation 2.1.0 1 channels, keys, abilities, pricing and saved Meta fetch
+PASS simulator check any without video True
+PASS simulator check muse-spark-1.3 without video True
+PASS simulator check muse-video-2.0 without video False
+PASS deployment rehearsal, zero tasks, zero paid calls
+PASS saved channel and original unsaved channel preview return 12 names, bad key and other origins rejected
+PASS historical task reads and download, another user denied
+PASS continuation of historical task under 2.1.0, 4 + (4 + 4) seconds
+
+--- rc.53 pricing ---
+PASS all ten price expressions accepted in original host. SAM one image only
+PASS muse-spark-1.3 cached 10000 / input 100000 200 expected 78250 observed 78250
+PASS muse-spark-1.2 cached 10000 / input 100000 200 expected 78250 observed 78250
+PASS muse-spark-1.1 cached 10000 / input 100000 200 expected 78250 observed 78250
+PASS muse-ember-1.1 cached 10000 / input 100000 200 expected 4910 observed 4910
+PASS muse-ember-1.0 cached 10000 / input 100000 200 expected 7020 observed 7020
+PASS muse-wonder-1.0 cached 10000 / input 100000 200 expected 281000 observed 281000
+PASS muse-ember-1.0 cached 10000 / input 200000 200 expected 12020 observed 12020
+PASS muse-ember-1.0 cached 10000 / input 200001 200 expected 36060 observed 36060
+PASS muse-spark-1.3 one web_search_call 200 expected 1713 observed 1713
+PASS muse-image-2.0 requested 1 returned qa-one 200 expected 5000 observed 5000
+PASS muse-image-2.0 requested 2 returned qa-two 200 expected 10000 observed 10000
+PASS muse-image-2.0 requested 2 returned qa-one 200 expected 5000 observed 5000
+PASS muse-image-1.0 requested 1 returned qa-one 200 expected 5000 observed 5000
+PASS muse-image-1.0 requested 2 returned qa-two 200 expected 10000 observed 10000
+PASS muse-image-1.0 requested 2 returned qa-one 200 expected 5000 observed 5000
+PASS muse-image-1.0 completed image items 1 200 expected 5000 observed 5000
+PASS muse-image-1.0 completed image items 2 200 expected 10000 observed 10000
+PASS muse-image-1.0 completed image items 0 200 expected 0 observed 0
+PASS sam-3.1 single image segmentation 200 expected 1250 observed 1250
+PASS muse-spark-1.3 qa-pages stream=False 200 expected 1713 observed 1713
+PASS muse-spark-1.3 qa-multi stream=False 200 expected 2963 observed 2963
+PASS muse-spark-1.3 qa-open stream=False 200 expected 463 observed 463
+PASS muse-spark-1.3 qa-pages stream=True 200 expected 1713 observed 1713
+PASS muse-spark-1.3 qa-multi stream=True 200 expected 2963 observed 2963
+PASS muse-spark-1.3 qa-open stream=True 200 expected 463 observed 463
+PASS Image 2 completed SSE and usage generations
+PASS Image 2 completed SSE and usage edits
+PASS Images qa-http-400 400 zero charge
+PASS Images qa-empty 422 zero charge

@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 M='muse-video-2.0'
 K='meta-muse-video'
-V='2.0.5'
+V='2.1.0'
 if not __debug__:raise RuntimeError('Tests require assertions')
 os.umask(0o077)
 def docker(*args):

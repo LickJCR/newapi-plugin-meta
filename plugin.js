@@ -3,6 +3,8 @@ const MODEL = "muse-video-2.0";
 const BASE = "https://api.meta.ai";
 const RATIO = ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"];
 const SIZE = ["1280x720", "720x1280", "960x720", "720x960", "720x720", "1680x720"];
+const HTTPS_RESERVE = 30;
+const USAGE_RECHECKS = 2;
 const LIMIT = {image: 50000000, video: 52428800, audio: 134217728};
 const TYPES = {
   image: ["image/png","image/jpeg","image/gif","image/webp","image/x-icon","image/vnd.microsoft.icon"],
@@ -43,8 +45,8 @@ const providerMeta = providerHost ? {
     catalog_target:{type:"string",default:MODEL,title:{en:"Free catalog check target",zh:"免费目录检查目标"},
       enum:["any"].concat(TARGETS),enumTitles:[{en:"Any visible model",zh:"任意可见模型（渠道连通性）"}].concat(TARGETS.map(n=>({en:n,zh:n}))),
       description:{en:"For the muse-catalog-check test only. Never generates content.",zh:"仅对测试模型 muse-catalog-check 生效，仅查权限，不执行生成。"}},
-    trusted_durations:{type:"boolean",default:false,title:{en:"Trust declared external clip durations",zh:"仅限可信客户端申报外部视频时长"},
-      description:{en:"For HTTPS, multipart or uploaded videos. Keep off on public channels.",zh:"用于外链、表单和文件 ID 视频。公开渠道请关闭。"}}
+    trusted_durations:{type:"boolean",default:false,title:{en:"Trust declared upload durations",zh:"仅限可信客户端申报外部视频时长"},
+      description:{en:"Only for multipart uploads and video file IDs. HTTPS always uses the 30s input reservation. Keep off on public channels.",zh:"仅用于表单和文件 ID 视频。HTTPS 外链固定预扣合计 30 秒输入。公开渠道请关闭。"}}
   }},
   relay:[{incoming_path:"/v1/models",upstream_path:"/v1/models",converter:"plugin"},
     {incoming_path:TEST_PATH,upstream_path:"/v1/models",models:[CATALOG_CHECK],converter:"plugin"}].concat(
@@ -52,7 +54,7 @@ const providerMeta = providerHost ? {
       [RESPONSES,GENERATE,EDIT].includes(path) ? {converter:"plugin"} : {converter:"none",pass_through_body_enabled:true}))),
 } : {};
 export const meta = {
-  apiVersion: 1, key: "meta-muse-video", version: "2.0.5",
+  apiVersion: 1, key: "meta-muse-video", version: "2.1.0",
   name: "Meta", author: {name: "Muse integration"},
   description: providerHost ? {en:"Official Meta API. Select priced models. Voice models are catalog only.",zh:"Meta 官方。仅选择已定价的兼容模型，两个语音型号仅展示。"} :
     {en:"Video only on this New API version. Save the video model manually.",zh:"当前宿主支持视频任务。仅添加 muse-video-2.0，保存后通过 /muse/v1/check 检查上游。"},
@@ -61,6 +63,10 @@ export const meta = {
   ...providerMeta,
   fetchMode: "per_task", protocols: ["openai_video"],
   routes: [
+    {method:"POST",path:"/muse/v1/videos",type:"submit",decode:"createVideo",render:"showVideo",models:[MODEL],
+      ...(providerHost ? {upstreamError:"structured"} : {})},
+    ...(providerHost ? [{method:"GET",path:"/muse/v1/videos/:task_id/content",type:"query",render:"redirectVideo"}] : []),
+    {method:"GET",path:"/muse/v1/videos/:task_id",type:"query",render:"showVideo"},
     {method:"POST",path:"/muse/v1/files",type:"submit",decode:"upload",render:"fileCreated"},
     {method:"POST",path:"/muse/v1/check",type:"submit",decode:"probe",render:"checked",models:[MODEL]}],
   usageSchema: {
@@ -94,7 +100,7 @@ function duration(n) {
 }
 const SAFE_FAILURES=["bad_request","content_policy_violation","processing_unavailable",
   "processing_timeout","processing_failed","result_transfer_failed","task_cancelled",
-  "video_generation_failed","user_blocked","invalid_request","unsupported_parameter","invalid_value","server_error"];
+  "video_generation_failed","user_blocked","invalid_request","unsupported_parameter","invalid_value","server_error","unsupported_value"];
 function has(o,k) {return o!==null && o!==undefined && Object.prototype.hasOwnProperty.call(o,k);}
 function boundKey(ctx,root,tid) {
   return utils.hmacSHA256("muse:channel:"+root+":"+tid,ctx.apiKey);
@@ -401,7 +407,8 @@ function urlCheck(s, type) {
   check(typeof s === "string","Use HTTPS or a base64 data URL");
   if (s.startsWith("https://")) {
     const match = /^https:\/\/([a-zA-Z0-9.-]+)(?::443)?\/[^\s\\#]+$/.exec(s);
-    check(s.length <= 16384 && match && /^([a-z0-9][a-z0-9-]*\.)+[a-z]{2,63}$/i.test(match[1]) &&
+    check(s.length <= 16384 && !/[\x00-\x1f\x7f]/.test(s) && match && match[1].length<=253 &&
+      match[1].split(".").every(label=>label.length<=63 && !label.endsWith("-")) && /^([a-z0-9][a-z0-9-]*\.)+[a-z]{2,63}$/i.test(match[1]) &&
       !/\.(local|internal|localhost|home|lan)$/i.test(match[1]), "Use a public HTTPS media URL");
     return 0;
   }
@@ -587,7 +594,7 @@ function prepare(req,ctx) {
     check(typeof req.safety_identifier==="string" && /^[a-zA-Z0-9_-]{1,64}$/.test(req.safety_identifier),"Use an opaque safety_identifier");
     body.safety_identifier=req.safety_identifier;
   }
-  let total=0, opaque=0, audioBytes=0;
+  let total=0, opaque=0, httpsVideos=0, audioBytes=0;
   const ids=[], used=[];
   function reference(r,type,continuation) {
     const key=type+"_url", expected=continuation?SIZE[RATIO.indexOf(ratio)]:"";
@@ -611,7 +618,7 @@ function prepare(req,ctx) {
         if(type==="audio") audioBytes+=bytes;
         if(type==="video") {
           if(bytes) total+=inspectClip(v,bytes,expected);
-          else opaque++;
+          else httpsVideos++;
         }
       }
       out[key]=v;
@@ -650,16 +657,21 @@ function prepare(req,ctx) {
   while ((m=tags.exec(req.prompt))!==null) check(Number(m[2])>=1 && Number(m[2])<=counts[m[1]],"Prompt references missing media");
   check(audioBytes<=LIMIT.audio,"Audio exceeds 128 MiB");
   if(ctx) check(used.length===(ctx.files||[]).length,"Unreferenced multipart file");
-  if (opaque) {
-    check(!ctx || (ctx.config && ctx.config.trusted_durations===true),"Use MP4 data URLs or completed gateway video IDs on this channel");
+  if (httpsVideos) {
+    check(opaque===0,"Do not combine external video with unmeasured uploads");
+    check(total+4*httpsVideos<=30.0000001,"Input clips exceed 30 seconds");
+    // Old declarations must never reduce the total or reach Meta.
+    total=HTTPS_RESERVE;
+  } else if (opaque) {
+    check(!ctx || (ctx.config && ctx.config.trusted_durations===true),"Use HTTPS, MP4 data URLs or completed gateway video IDs on this channel");
     const declared=typeof req.input_video_seconds==="string" && /^\d{1,2}(\.\d{1,6})?$/.test(req.input_video_seconds)?Number(req.input_video_seconds):req.input_video_seconds;
-    check(typeof declared==="number" && declared>=opaque*4 && declared<=30,"Declare seconds of external videos as input_video_seconds");
+    check(typeof declared==="number" && declared>=opaque*4 && declared<=30,"Declare seconds of uploaded videos as input_video_seconds");
     total+=declared;
     if (!ctx) body.input_video_seconds=declared;
   } else check(req.input_video_seconds===undefined,"Input duration is measured automatically");
   check(total<=30.0000001,"Input clips exceed 30 seconds");
   const action=body.previous_video?"video_extension":body.reference_videos?"video_edit":body.reference_images?"image_to_video":body.reference_audios?"audio_to_video":"text_to_video";
-  return {body:body,ids:ids,input:total,action:action};
+  return {body:body,ids:ids,input:total,external:httpsVideos>0,action:action};
 }
 
 // Only allow known measurements from a completed Meta response. Never accept
@@ -694,7 +706,24 @@ function cleanFields(data) {
 }
 function failure(d) {
   const c=d && d.error && d.error.code;
-  return ["content_policy_violation","user_blocked","invalid_request","server_error","unsupported_parameter","invalid_value"].includes(c)?c:"video_generation_failed";
+  return SAFE_FAILURES.includes(c)?c:"video_generation_failed";
+}
+
+// Use a public gateway task ID only. Neither the upstream URL nor a signed
+// artifact grant is suitable for inclusion in ordinary video responses.
+function contentPath(task) {return "/v1/videos/"+id(task.task_id)+"/content";}
+function videoError(e,code) {
+  const message=code==="content_policy_violation"?"Video blocked by content policy":
+    code==="invalid_request"?"Invalid video request. Check source links, size, frame rate and duration.":
+    code==="user_blocked"?"Video request blocked for this user":"Video generation failed";
+  const out={code,message,retryable:!!(e && e.retryable===true)};
+  if(code==="content_policy_violation" && e && Array.isArray(e.block_reasons)) {
+    const label=v=>typeof v==="string" && /^[a-z0-9_]{1,80}$/.test(v);
+    const clean=e.block_reasons.filter(r=>r && label(r.rule) && label(r.content_type)).slice(0,32)
+      .map(r=>({rule:r.rule,content_type:r.content_type}));
+    if(clean.length) out.block_reasons=clean;
+  }
+  return out;
 }
 
 export const protocols = {openai_video:{
@@ -704,16 +733,21 @@ export const protocols = {openai_video:{
     return {kind:"submit",model:MODEL,action:plan.action,requestBody:plan.body,originTaskIds:plan.ids};
   },
   render(ctx,task) {
-    if(task.status==="FAILURE" && SAFE_FAILURES.includes(task.fail_reason)) {
-      const f={code:task.fail_reason,message:"Video generation failed"};
-      return task.data && task.data.seconds ? Object.assign(cleanFields(task.data),{error:f}) : {error:f};
-    }
-    const out=cleanFields(task.data);
+    const out=Object.assign({type:"video"},cleanFields(task.data));
+    const d=task.data||{};
+    // Never restore a prompt from another task or persist customer prompts just for display.
+    if(task.task_id && d.id===task.task_id && d.model===MODEL && typeof d.prompt==="string" && d.prompt.length<=64000)
+      out.prompt=d.prompt;
     if(task.status==="SUCCESS") {
       const usage=measuredUsage(task.data);
       if(Object.keys(usage).length) out.usage=usage;
+      if(task.task_id && !nonVideo(task.data)) out.data={url:contentPath(task)};
     }
-    if(task.status==="FAILURE") out.error={code:failure(task.data),message:"Video generation failed"};
+    if(task.status==="FAILURE") {
+      const e=task.data && task.data.error;
+      const code=SAFE_FAILURES.includes(task.fail_reason) ? task.fail_reason : failure(task.data);
+      out.error=videoError(e,code);
+    }
     return out;
   }
 }};
@@ -725,6 +759,44 @@ function uploadFile(files) {
 }
 
 export const native = {
+  createVideo(ctx) {
+    check(ctx.body && ctx.body.kind==="json" && ctx.body.value && ctx.body.value.model===MODEL,"Expected video JSON");
+    return protocols.openai_video.decodeRequest({model:MODEL,body:ctx.body});
+  },
+  showVideo(ctx,task) {
+    check(!nonVideo(task.data),"artifact_not_found");
+    const out=protocols.openai_video.render(ctx,task);
+    out.id=id(task.task_id);
+    out.object="video";
+    out.model=MODEL;
+    out.status=task.status==="FAILURE"?"failed":task.status==="SUCCESS"?"completed":task.status==="IN_PROGRESS"?"in_progress":"queued";
+    out.created_at=task.created_at;
+    if(task.status==="SUCCESS" && task.finished_at) out.completed_at=task.finished_at;
+    const submitted=ctx.method==="POST" && ctx.body && ctx.body.value;
+    if(submitted && typeof submitted.prompt==="string" && submitted.prompt.length<=64000)
+      out.prompt=submitted.prompt;
+    const artifact=ctx.artifacts && ctx.artifacts.video;
+    if(task.status==="SUCCESS" && artifact && typeof artifact.url==="string") {
+      // No bearer grant, CDN link or upstream id may be exposed.
+      const path=artifact.url.split("?")[0];
+      const suffix="/v1/tasks/"+out.id+"/artifacts/video/content";
+      const base=path.slice(0,-suffix.length);
+      if(path.endsWith(suffix) && /^https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[a-zA-Z0-9_-]+)*$/i.test(base))
+        out.data={url:base+contentPath(task)};
+    }
+    return out;
+  },
+  redirectVideo(ctx,task) {
+    check(task.status==="SUCCESS" && !nonVideo(task.data),"artifact_not_found");
+    return {__status:307,__headers:{Location:contentPath(task)}};
+  },
+  error(ctx,e) {
+    if(!/\/muse\/v1\/videos(?:\/|$)/.test(ctx.path||""))
+      return {code:e.code,message:e.message,status_code:e.httpStatus};
+    const code=e.upstream && e.upstream.code;
+    if(SAFE_FAILURES.includes(code)) return {error:videoError(e,code)};
+    return {error:{code:e.code||"invalid_request",message:e.message||"Video request failed",retryable:e.retryable===true}};
+  },
   probe(ctx) {
     check(ctx.body && ctx.body.kind==="json","JSON body required");
     requireFields(ctx.body.value,["model"]);
@@ -798,7 +870,11 @@ export function parseSubmitResponse(ctx,resp) {
   const data=cleanFields(d);
   data.seconds=data.seconds||String(plan.body.duration);
   data.size=data.size||SIZE[RATIO.indexOf(plan.body.ratio)];
-  return {taskId:resource,taskData:data,state:{protocol:"meta",root:base(ctx),keyTag:boundKey(ctx,base(ctx),resource),model:name,inputSeconds:plan.input,outputSeconds:plan.body.duration}};
+  const state={protocol:"meta",root:base(ctx),keyTag:boundKey(ctx,base(ctx),resource),model:name,outputSeconds:plan.body.duration};
+  // Keep a ceiling separate from measured input. Pre-2.1 tasks have only inputSeconds.
+  if(plan.external) state.httpsReserveSeconds=HTTPS_RESERVE;
+  else state.inputSeconds=plan.input;
+  return {taskId:resource,taskData:data,state};
 }
 export function buildQueryRequest(ctx) {
   return {method:"GET",url:base(ctx)+"/videos/"+id(ctx.taskId),headers:auth(ctx)};
@@ -810,7 +886,17 @@ export function parseTaskResult(ctx,data) {
   switch(data.status) {
     case "queued":return {status:"QUEUED"};
     case "in_progress":return {status:"IN_PROGRESS"};
-    case "completed":return {status:"SUCCESS"};
+    case "completed":{
+      if (ctx.state && ctx.state.httpsReserveSeconds===HTTPS_RESERVE) {
+        const u=measuredUsage(data);
+        const n=ctx.state.usageRechecks||0;
+        if(u.input_video_seconds===undefined || u.output_video_seconds===undefined) {
+          if(n<USAGE_RECHECKS) return {status:"IN_PROGRESS",state:Object.assign({},ctx.state,{usageRechecks:n+1})};
+          return {status:"SUCCESS",state:Object.assign({},ctx.state,{usageReview:"incomplete"})};
+        }
+      }
+      return {status:"SUCCESS"};
+    }
     case "failed":return {status:"FAILURE",reason:failure(data)};
     default:return {status:"UNKNOWN",reason:"Unexpected video status"};
   }
@@ -818,6 +904,10 @@ export function parseTaskResult(ctx,data) {
 export function extractUsageOnComplete(ctx,result,data) {
   if(!result || result.status!=="SUCCESS" || ctx.action===UPLOAD || ctx.action===PROBE) return {};
   const usage=measuredUsage(data);
+  if(ctx.state && ctx.state.httpsReserveSeconds===HTTPS_RESERVE) {
+    if(usage.input_video_seconds===undefined || usage.output_video_seconds===undefined) return {};
+    return {seconds:usage.output_video_seconds,input_video_seconds:usage.input_video_seconds};
+  }
   // Output and input fall back independently. A reported zero input is valid.
   const output=usage.output_video_seconds!==undefined ? usage.output_video_seconds :
     measurement(data && data.seconds,4,30,true);
