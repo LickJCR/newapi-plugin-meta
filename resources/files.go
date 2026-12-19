@@ -19,17 +19,14 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/jackc/pgx/v5"
+	"database/sql"
 )
 
 var filePath = regexp.MustCompile("^/v1/files/(file-[0-9]{20,42})(/content)?$")
 var fileID = regexp.MustCompile("^file-[0-9]{20,42}$")
 
 const columns = "f.id, f.filename, f.bytes, f.created_at, f.expires_at, f.mime"
-const access = ` (f.expires_at IS NULL OR f.expires_at>extract(epoch FROM now())) AND
-  (($2::text='' AND f.owner_id=$1) OR ($2<>'' AND EXISTS
-  (SELECT FROM meta_resources.shares s JOIN meta_resources.members m ON m.project=s.project
-   WHERE s.project=$2 AND s.resource=f.id AND s.owner_id=f.owner_id AND m.user_id=$1))) `
+const access = "(f.expires_at IS NULL OR f.expires_at>unixepoch()) AND " + visible
 
 type file struct {
 	ID      string `json:"id"`
@@ -43,7 +40,7 @@ type file struct {
 	Mime    string `json:"-"`
 }
 
-func scanFile(row pgx.Row, content *[]byte) (file, error) {
+func scanFile(row interface{ Scan(...any) error }, content *[]byte) (file, error) {
 	f := file{Object: "file", Purpose: "user_data", Status: "processed"}
 	targets := []any{&f.ID, &f.Name, &f.Bytes, &f.Created, &f.Expires, &f.Mime}
 	if content != nil {
@@ -170,19 +167,15 @@ func (a *app) upload(w http.ResponseWriter, r *http.Request, c caller) {
 	}
 	id := fmt.Sprintf("file-%039d", new(big.Int).SetBytes(b[:]))
 	ctx := r.Context()
-	tx, e := a.db.Begin(ctx)
+	tx, e := a.db.BeginTx(ctx, nil)
 	if e != nil {
 		fail(w, 503)
 		return
 	}
-	defer tx.Rollback(ctx)
-	// Serialize capacity check and insert across all replicas. Never count request bytes supplied by clients.
-	if _, e = tx.Exec(ctx, "select pg_advisory_xact_lock(2873590701)"); e != nil {
-		fail(w, 503)
-		return
-	}
+	defer tx.Rollback()
+	// BEGIN IMMEDIATE serializes the quota check with the insert.
 	var allowed bool
-	e = tx.QueryRow(ctx, `select coalesce(sum(bytes),0)+$1 <= $2 and coalesce(sum(bytes) filter(where owner_id=$3),0)+$1 <= $4 from meta_resources.files`, int64(len(data)), a.maxTotal, c.uid, a.maxOwner).Scan(&allowed)
+	e = tx.QueryRowContext(ctx, `select coalesce(sum(bytes),0)+?1 <= ?2 and coalesce(sum(bytes) filter(where owner_id=?3),0)+?1 <= ?4 from files`, int64(len(data)), a.maxTotal, c.uid, a.maxOwner).Scan(&allowed)
 	if e != nil {
 		fail(w, 503)
 		return
@@ -191,10 +184,10 @@ func (a *app) upload(w http.ResponseWriter, r *http.Request, c caller) {
 		fail(w, 413)
 		return
 	}
-	row := tx.QueryRow(ctx, `insert into meta_resources.files as f(id,owner_id,filename,mime,created_at,expires_at,content)
- values($1,$2,$3,$4,$5,$6,$7) returning `+columns, id, c.uid, name, media, now, exp, data)
+	row := tx.QueryRowContext(ctx, `insert into files(id,owner_id,token_id,filename,mime,created_at,expires_at,content)
+ values(?,?,?,?,?,?,?,?) returning id,filename,bytes,created_at,expires_at,mime`, id, c.uid, c.tid, name, media, now, exp, data)
 	f, e := scanFile(row, nil)
-	if e != nil || tx.Commit(ctx) != nil {
+	if e != nil || tx.Commit() != nil {
 		fail(w, 503)
 		return
 	}
@@ -202,16 +195,18 @@ func (a *app) upload(w http.ResponseWriter, r *http.Request, c caller) {
 }
 func (a *app) fetch(r *http.Request, c caller, id string, content *[]byte) (file, error) {
 	if !fileID.MatchString(id) || content != nil && c.project != "" && !c.reuse {
-		return file{}, pgx.ErrNoRows
+		return file{}, sql.ErrNoRows
 	}
 	fields := columns
+	cond := access
 	if content != nil {
 		fields += ",f.content"
+		cond += " AND (?2='' OR EXISTS(select 1 from members where user_id=?1 and project=?2 and can_reuse=1))"
 	}
-	return scanFile(a.db.QueryRow(r.Context(), "select "+fields+" from meta_resources.files f where "+access+" and f.id=$3", c.uid, c.project, id), content)
+	return scanFile(a.db.QueryRowContext(r.Context(), "select "+fields+" from files f where "+cond+" and f.id=?4", c.uid, c.project, c.tid, id), content)
 }
 func missing(w http.ResponseWriter, e error) {
-	if errors.Is(e, pgx.ErrNoRows) {
+	if errors.Is(e, sql.ErrNoRows) {
 		fail(w, 404)
 	} else {
 		fail(w, 503)
@@ -225,12 +220,12 @@ func (a *app) item(w http.ResponseWriter, r *http.Request, c caller) {
 	}
 	id := m[1]
 	if r.Method == "DELETE" && m[2] == "" && c.project == "" {
-		ct, e := a.db.Exec(r.Context(), "delete from meta_resources.files where id=$1 and owner_id=$2", id, c.uid)
+		ct, e := a.db.ExecContext(r.Context(), "delete from files as f where "+access+" and f.id=?4", c.uid, c.project, c.tid, id)
 		if e != nil {
 			fail(w, 503)
 			return
 		}
-		if ct.RowsAffected() != 1 {
+		if n, err := ct.RowsAffected(); err != nil || n != 1 {
 			fail(w, 404)
 			return
 		}
@@ -270,8 +265,12 @@ func (a *app) item(w http.ResponseWriter, r *http.Request, c caller) {
 // MP4s are measured by the stock plugin path, not by user-supplied duration.
 func (a *app) expand(r *http.Request, c caller, b dict) int {
 	var total int64
-	for _, kind := range []string{"image", "video", "audio", "previous"} {
+	for _, kind := range []string{"image", "video", "audio", "previous", "input"} {
 		field := "reference_" + kind + "s"
+		if kind == "input" {
+			field = "input_reference"
+			kind = "image"
+		}
 		if kind == "previous" {
 			field = "previous_video"
 			kind = "video"
@@ -281,12 +280,15 @@ func (a *app) expand(r *http.Request, c caller, b dict) int {
 			continue
 		}
 		refs, ok := v.([]any)
-		if field == "previous_video" {
+		if field == "previous_video" || (field == "input_reference" && !ok) {
 			refs = []any{v}
 		} else if !ok || len(refs) > 20 {
 			return 400
 		}
 		for _, ref := range refs {
+			if _, str := ref.(string); str && kind == "image" {
+				continue
+			}
 			m, ok := ref.(dict)
 			if !ok {
 				return 400
@@ -299,9 +301,12 @@ func (a *app) expand(r *http.Request, c caller, b dict) int {
 			if !ok || len(m) != 1 {
 				return 400
 			}
+			if taskID.MatchString(id) {
+				continue
+			} // legacy plugin upload, checked by references
 			var data []byte
 			f, e := a.fetch(r, c, id, &data)
-			if errors.Is(e, pgx.ErrNoRows) {
+			if errors.Is(e, sql.ErrNoRows) {
 				return 404
 			}
 			if e != nil {
@@ -319,71 +324,4 @@ func (a *app) expand(r *http.Request, c caller, b dict) int {
 		}
 	}
 	return 0
-}
-func (a *app) submit(w http.ResponseWriter, r *http.Request) {
-	if !a.acquire(w) {
-		return
-	}
-	defer func() { <-a.slots }()
-	b, e := bounded(r.Body, maxRequest)
-	if e != nil {
-		fail(w, 413)
-		return
-	}
-	if r.Header.Get("Content-Encoding") != "" && r.Header.Get("Content-Encoding") != "identity" {
-		fail(w, 400)
-		return
-	}
-	var input dict
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF || input["model"] != model {
-		fail(w, 400)
-		return
-	}
-	if containsID(input, 0) {
-		c, s := a.identify(r)
-		if s != 0 {
-			fail(w, s)
-			return
-		}
-		if s = a.expand(r, c, input); s != 0 {
-			fail(w, s)
-			return
-		}
-		if containsID(input, 0) {
-			fail(w, 400)
-			return
-		}
-		b, e = json.Marshal(input)
-		if e != nil || len(b) > maxRequest {
-			fail(w, 413)
-			return
-		}
-	}
-	r.Body = io.NopCloser(bytes.NewReader(b))
-	r.ContentLength = int64(len(b))
-	r.Header.Del("Content-Length")
-	r.TransferEncoding = nil
-	a.proxy(w, r, "")
-}
-func containsID(v any, depth int) bool {
-	if depth > 40 {
-		return true
-	}
-	switch t := v.(type) {
-	case dict:
-		for k, x := range t {
-			if k == "file_id" || containsID(x, depth+1) {
-				return true
-			}
-		}
-	case []any:
-		for _, x := range t {
-			if containsID(x, depth+1) {
-				return true
-			}
-		}
-	}
-	return false
 }

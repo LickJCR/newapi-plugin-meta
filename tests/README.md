@@ -76,13 +76,14 @@ node tests/caddy-compatibility.mjs
 
 [公网验收](../docs/history/29-Caddy九模型实测.md)另使用 Mac 官方示例完成。`python3 -B tests/verify_receipts.py` 会一并复算[专用域名的九条明细](evidence/live-caddy-210.csv)，不会向上游提交请求。
 
-## 按域名返回下载地址
+## 资源容器和按用户隔离
 
-2.2.0 复用通用插件。运行 `cd resources && go test ./... && go vet ./...`，再用 [HTTPS 脚本](resources_smoke.py)核验已有站点。额外的隔离测试和部署记录见[第 31 章](../docs/history/31-通用插件与资源服务.md)。
+仅限一次性隔离栈。请先阅读[第 32 章](../docs/history/32-独立SQLite与逐用户隔离.md)和[安装与迁移](../docs/resources.md)。这里的账号、主机、站点和令牌全部为测试夹具。
 
-## 资源容器与隔离验证
-
-- 在项目根目录执行 `docker build -t local/newapi-meta-resources:2.2.0 resources`。Go 目录还可执行 `go test -race ./...`。部署前用 `docker compose -f deploy/resources/compose.yaml config -q` 和 `caddy adapt --config deploy/resources/Caddyfile.example --adapter caddyfile --validate` 检查模板。
-- [resources_smoke.py](resources_smoke.py) 仅限自己运营的可信 HTTPS 站点，脚本会向指定的两个域名发送测试令牌。通过环境注入 `NEW_API_TOKEN`，执行 `python3 tests/resources_smoke.py gateway.example.com meta.example.com`。上传本项目自带样片、下载和删除自有临时文件，读取旧任务，不建生成任务。
-- [resource_isolation.py](resource_isolation.py) 只对一次性本机隔离站使用。它会在测试库中临时创建项目授权并修改刚上传文件的过期时间。准备原版 rc.53、已定价的 Meta 测试渠道、PostgreSQL 16 和本项目的模拟端点。按[部署文档](../docs/resources.md)应用 schema，Caddy 以同一个回环 HTTP 端口服务示例中的两个域名。设 `QA_CADDY_PORT`、`QA_POSTGRES`，数据库容器名须以 `meta-resources-qa-` 开头，数据库与用户均为 `muse`。把 1 号用户两枚测试令牌放入 `QA_OWNER`、`QA_ROTATED`，2 号用户令牌放入 `QA_OTHER`，均可读视频模型。1 号用户至少有两条已完成任务。在测试期间不要有其他任务。执行 `python3 tests/resource_isolation.py`。
-- 仅当测试网关容器 `meta-resources-qa-api` 将 `api.meta.ai` 显式绑定到 `meta-resources-qa-upstream` 的 `tests/simulator.py`、使用专用测试证书和假密钥时，再设置 `QA_VIDEO=simulator`。确认测试两域名指向同一个隔离网关。沿用每秒 0.08 美元、倍率 1、每美元 500000 额度。脚本会验证 `previous_video` 和 `reference_videos` 的 320000 预扣，及 260000 和 420000 终态。不要让这个模式连接可计费站点。
+1. 在 `resources` 执行 `go mod verify`、`go test -race ./...` 和 `go vet ./...`。Go 用例覆盖随机身份回执、丢失数据库、跨 Key 读取和引用、历史日志缺失与冲突、重跑同步、成员权限、无关模型透传及导入回滚。
+2. 在根目录执行 `docker build -t local/newapi-meta-resources:2.3.0 resources` 和 `docker compose -f deploy/resources/compose.yaml config -q`。用 `caddy adapt --config deploy/resources/Caddyfile.example --adapter caddyfile --validate` 校验入口。宿主网络模式另校验 `host-bridge.Caddyfile` 与覆盖文件。独立的测试 Docker 私网只连接资源服务、New API、测试入口，禁止解析生产上游。另让原版 rc.53 通过测试专用网络连接 PostgreSQL 和项目的 TLS 模拟上游。不要让资源服务获得 PostgreSQL 凭据。
+3. 建立两位测试用户，第一位创建两把可调用视频的令牌，第二位创建一把。为原版配置已定价的模拟 Meta 视频渠道、两个测试域名和请求处理实例。先用第一位用户两把令牌分别在原版提交一条合成的四秒文生视频，待成功后通过站长同步历史。
+4. 旧版测试表用[2.2 版本](https://github.com/LickJCR/newapi-plugin-meta/blob/v2.2.0/resources/schema.sql)的临时私有表结构。导入演练数据为第一位用户的文件 `file-123456789012345678901234`、两位成员都可复用文件的项目 `demo`、一条对该文件的分享。按[迁移手册](../docs/resource-migration.md)导出并导入。站内资源模式初始为账号级。
+5. 在隔离测试 Caddy 将主站 `gateway.example.com` 和兼容站 `meta.example.com` 绑定到同一回环 HTTP 端口，仅走本机测试。给 [resource_isolation.py](resource_isolation.py) 注入 `QA_SIMULATOR=isolated`、`QA_CADDY_PORT`、两把同账号令牌 `QA_OWNER` 和 `QA_ROTATED`、另一账号的 `QA_OTHER`、数字 ID `QA_UID` 和 `QA_OTHER_UID`、临时站长会话 `QA_DASHBOARD`。令牌含站内 Key 前缀，站长会话不含 Bearer。执行 `python3 -B tests/resource_isolation.py`。脚本会进行模拟编辑及续写、切换策略并清理本轮上传文件，不接触 SQL。
+6. [resource_admin.cjs](resource_admin.cjs) 使用独立 Chromium 测试同域管理页。准备 Playwright，令 TLS 测试站在回环端口接收 `qa.test`，将 `https://qa.test` 加入临时原版的可信来源。仅在测试进程提供 `QA_SIMULATOR=isolated`、`QA_TLS_PORT`、`QA_UID`、`QA_LOGIN` 和 `QA_PASSWORD`。执行 `node tests/resource_admin.cjs`，检查登录、查询、切换、刷新、保存、恢复与同步。勿与上一步并发操作同一账号。
+7. [resources_smoke.py](resources_smoke.py) 用于另行授权的 HTTPS 站点验收，会向两个指定域名发送同一站内令牌并临时上传及删除自有素材。2.3.0 本轮未对生产运行该脚本。

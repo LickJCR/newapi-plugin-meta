@@ -1,6 +1,6 @@
 # 从 Meta 视频 API 迁移到原版 New API
 
-目标是沿用原程序的 JSON、轮询和下载逻辑，只改 Base URL 和 Key。先在 New API 安装并激活 [Meta 2.2.0](installation.md)，配好视频模型和[计费](billing.md#视频)。下例的域名均为占位符。**上游渠道仍填 `https://api.meta.ai`，客户只使用站内令牌。**
+目标是沿用原程序的 JSON、轮询和下载逻辑，只改 Base URL 和 Key。先在 New API 安装并激活 [Meta 2.3.0](installation.md)，配好视频模型和[计费](billing.md#视频)。下例的域名均为占位符。**上游渠道仍填 `https://api.meta.ai`，客户只使用站内令牌。**
 
 [三种接法和 Docker 逐步部署](caddy-docker.md) · [新域名九个官方示例的真实结果](history/29-Caddy九模型实测.md) · [分发商数据隔离评估](resource-isolation-plan.md)
 
@@ -77,7 +77,7 @@
 - 支持 `muse-video-2.0` 和插件支持的请求参数。使用整数 4 到 30 秒、720p。`duration: "auto"`、默认发送 multipart 的 SDK、文件上传和 `file_id` 不在本迁移示例范围内。
 - 不依赖 Meta 项目历史、官方原始 ID、固定 ID 前缀或无需认证的 CDN 链接。`GET /v1/videos` 不提供共享项目列表。
 - 允许创建、查询响应存在可选字段差异。同步的鉴权、限额、余额和限流错误仍可能由 New API 先行返回。不要假定所有 HTTP 错误体都与 Meta 相同。
-- 完成后优先自行拼接当前可信网关的标准下载路径。[2.2.0 资源模式](download-origins.md)按查询入口返回 `data.url` 绝对地址。通用版可能给出相对路径或宿主公开站点的地址。不要把令牌交给未知地址。
+- 完成后优先自行拼接当前可信网关的标准下载路径。[2.3.0 资源模式](download-origins.md)按查询入口返回 `data.url` 绝对地址。通用版可能给出相对路径或宿主公开站点的地址。不要把令牌交给未知地址。
 
 ## 配置独立的 Caddy 入口
 

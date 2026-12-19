@@ -32,3 +32,9 @@ deploy/proxy/tunnel/
 !/resources/schema.sql
 /resources/meta-resources
 /deploy/resources/secrets/
+!/scripts/export-legacy.sql
+/deploy/resources/data/
+*.ndjson
+*.db
+*.db-wal
+*.db-shm

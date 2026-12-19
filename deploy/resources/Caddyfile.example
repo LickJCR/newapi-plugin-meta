@@ -1,5 +1,4 @@
-# Replace both example sites. Keep the primary site's existing settings.
-# The primary route is for authenticated single-job reads only.
+# No upstream fallback for protected resources. Keep New API's port private.
 (meta_resource_route) {
 	reverse_proxy {$META_RESOURCES:meta-resources:8080} {
 		header_up X-Edge-IP {remote_host}
@@ -8,21 +7,18 @@
 }
 
 gateway.example.com {
-	@metaSingle {
-		method GET
-		path_regexp metaSingle ^/(muse/)?v1/videos/task_[a-zA-Z0-9_-]+$
+	@metaProtected {
+		path_regexp metaProtected (?i)^/(meta-admin/users|(meta-muse-video/)?muse/v1/(videos(/.*)?|files)|v1/(tasks/[^/]*meta-muse-video[^/]*|(videos|tasks|video/generations|responses)/[^/]*task_[^/]+(/.*)?))/?$
 	}
-	handle @metaSingle {
-		# GET only. A connection failure may fall back to stock links.
-		reverse_proxy {$META_RESOURCES:meta-resources:8080} {$NEW_API_UPSTREAM:newapi:3000} {
-			lb_policy first
-			lb_try_duration 1s
-			fail_duration 5s
-			header_up X-Edge-IP {remote_host}
-			header_up X-Real-IP {remote_host}
-			header_up CF-Connecting-IP {remote_host}
-			header_up -True-Client-IP
-		}
+	@videoSubmit {
+		method POST
+		path /v1/videos /v1/video/generations
+	}
+	handle @metaProtected {
+		import meta_resource_route
+	}
+	handle @videoSubmit {
+		import meta_resource_route
 	}
 	handle {
 		reverse_proxy {$NEW_API_UPSTREAM:newapi:3000}
@@ -39,10 +35,7 @@ meta.example.com {
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
 	}
-	@files {
-		method GET HEAD POST DELETE
-		path_regexp files ^/v1/files(/file-[0-9]{20,42}(/content)?)?$
-	}
+	@files path_regexp files ^/v1/files(/file-[0-9]{20,42}(/content)?)?$
 	@history {
 		method GET
 		path /v1/videos
@@ -52,11 +45,9 @@ meta.example.com {
 		path /v1/videos
 		header_regexp metaJSON Content-Type "(?i)^application/json([[:space:]]*;.*)?$"
 	}
-	@metaRead {
-		method GET
-		path_regexp metaRead ^/v1/videos/task_[a-zA-Z0-9_-]+$
-	}
-	@metaAPI path_regexp metaAPI ^/v1/(videos/task_[a-zA-Z0-9_-]+/content|models|chat/completions|messages|responses|images/(generations|edits))$
+	@metaRead path_regexp metaRead ^/v1/videos/task_[a-zA-Z0-9_-]+$
+	@content path_regexp content ^/v1/videos/task_[a-zA-Z0-9_-]+/content$
+	@metaAPI path_regexp metaAPI ^/v1/(models|chat/completions|messages|responses|images/(generations|edits))$
 	handle @files {
 		import meta_resource_route
 	}
@@ -69,6 +60,9 @@ meta.example.com {
 	}
 	handle @metaRead {
 		rewrite * /muse{path}
+		import meta_resource_route
+	}
+	handle @content {
 		import meta_resource_route
 	}
 	handle @metaAPI {

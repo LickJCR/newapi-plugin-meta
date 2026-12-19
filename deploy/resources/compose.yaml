@@ -1,7 +1,7 @@
 services:
   meta-resources:
     build: ../../resources
-    image: local/newapi-meta-resources:2.2.0
+    image: local/newapi-meta-resources:2.3.0
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -10,12 +10,12 @@ services:
     mem_limit: 1g
     environment:
       NEW_API_URL: http://newapi:3000
-      DATABASE_URL_FILE: /run/secrets/database
+      META_DB_PATH: /data/meta.db
       MAX_FILE_BYTES: "16777216"
       MAX_ACCOUNT_BYTES: "268435456"
       MAX_STORAGE_BYTES: "4294967296"
     volumes:
-      - ./secrets/database:/run/secrets/database:ro
+      - ./data:/data
     networks: [gateway]
 networks:
   gateway:

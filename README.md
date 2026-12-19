@@ -1,10 +1,10 @@
 # New API Plugin for Meta
 
-**New API Meta 接入插件 · v2.2.0**　[下载 plugin.js 原文件](https://raw.githubusercontent.com/LickJCR/newapi-plugin-meta/v2.2.0/plugin.js) · [安装](docs/installation.md) · [升级与回退](docs/upgrade.md) · [验收记录](docs/verification.md)
+**New API Meta 接入插件 · v2.3.0**　[查看并下载 plugin.js](plugin.js) · [安装](docs/installation.md) · [升级与回退](docs/upgrade.md) · [验收记录](docs/verification.md)
 
 在原版 New API 后台上传一个 JS 文件，用一条 Meta 官方渠道接入文本、图像和 Muse Video 2。保留站内令牌、分组、额度、计费与日志。所有站点使用同一份插件，无须改 New API 源码、定制镜像或用 Python 生成 JS。
 
-**有两个域名或需要文件管理时**，站长一次性接好官方 Caddy、[一个开源资源容器](docs/resources.md)和原有 PostgreSQL。在 rc.53 的「渠道 → 编辑 Meta 官方渠道 → 插件配置」填写主站下载域名和 Meta 兼容下载域名。已有站点无需重复安装容器。普通调用方只用兼容地址和站内令牌。[文件引用、历史和权限示例](docs/files-and-history.md)
+**需要文件、历史或按 Key 隔离时**，rc.53 启用原版请求处理实例，配置官方 Caddy 和[一个内嵌 SQLite 的资源容器](docs/resources.md)。运行时无须访问 New API 数据库。站长在主站 `/meta-admin/users` 可逐用户设置账号级或密钥级。已有 2.2.0 资源服务先读[迁移与回退](docs/resource-migration.md)。普通调用方继续使用站内 Key。[文件与历史示例](docs/files-and-history.md)
 
 | 你要做什么 | 从这里开始 |
 |---|---|
@@ -30,12 +30,12 @@
 
 ## 安装与配置
 
-以下步骤适用于 rc.53。已有渠道从 2.0.5 或 2.1.0 升级时，先等在途任务结束，保留原插件键、渠道和旧版本，上传并激活 2.2.0 后核对原配置。[回退方法](docs/upgrade.md)
+以下步骤适用于 rc.53。已有渠道从 2.0.5 或 2.1.0 升级时，先等在途任务结束，保留原插件键、渠道和旧版本，上传并激活 2.3.0 后核对原配置。[回退方法](docs/upgrade.md)
 
 全站只上传下面的同一个文件。只使用原有视频和文字图片转发时，无需增加容器。按渠道返回绝对下载地址和文件、历史功能需要[资源增强部署](docs/resources.md)。
 
-1. **下载单文件。** 保存 [固定版本的 JS 原文件](https://raw.githubusercontent.com/LickJCR/newapi-plugin-meta/v2.2.0/plugin.js)。若浏览器显示源码，使用「另存为」。后台只上传 `plugin.js`，无需复制文件到容器。
-2. **安装并激活。** 用超级管理员进入「任务插件」`/task-plugins`，开启插件总开关，在「已安装 → 上传插件」选择文件。确认显示 **Meta**、版本 **2.2.0**、标识 `meta-muse-video`，已启用且当前版本已激活。
+1. **下载单文件。** 保存 [本版本的 JS 文件](plugin.js)。若浏览器显示源码，使用「另存为」。后台只上传 `plugin.js`，无需复制文件到容器。
+2. **安装并激活。** 用超级管理员进入「任务插件」`/task-plugins`，开启插件总开关，在「已安装 → 上传插件」选择文件。确认显示 **Meta**、版本 **2.3.0**、标识 `meta-muse-video`，已启用且当前版本已激活。
 3. **单独创建渠道。** 进入「渠道」`/channels` →「新增」，按下表填写。只开视频时可以只选视频型号。按需添加其他模型，保存后重新打开核对。
 4. **配置计费。** 在「系统设置 → 计费与支付 → 模型定价」配置对应模型、插件覆盖项、工具价格和测试模型。先核对价格再给客户分配访问权限。
 5. **验证与发令牌。** 检查模型目录、渠道和分组，给客户创建受限站内令牌。客户只拿站点地址和站内令牌，Meta 官方 Key 留在渠道里。
@@ -116,7 +116,7 @@ curl -fsS "$NEW_API_BASE_URL/v1/models" \
 
 **对接一次，九个型号共用。** 客户端若已有 Meta 官方示例，把 `https://api.meta.ai/v1` 换成专用域名的 `https://meta-api.example.com/v1`，把 `MODEL_API_KEY` 换成站内令牌。服务端的官方 Key 留在 New API。标准视频下载仍需授权。官方示例自行拼接 `/videos/{id}/content`，可一直用专用域名。直接读取 `data.url` 的程序可启用[资源增强模式](docs/resources.md)，按本次查询入口返回 HTTPS 绝对地址。
 
-**下载域名跟随入口**　在[资源服务模式](docs/download-origins.md)下，原版渠道配置中填 `primary_domain` 和 `compat_domain`。只填域名。客户从哪个入口查询，就拿到哪个已配置入口的 HTTPS 下载地址。仅安装 JS 时，标准查询仍可能返回相对地址。
+**下载域名跟随入口**　在[资源服务模式](docs/download-origins.md)下，原版渠道配置中填 `primary_domain` 和 `compat_domain`。只填域名，保存后在站长页同步渠道与历史。客户从哪个入口查询，就拿到哪个已配置入口的 HTTPS 下载地址。仅安装 JS 时，标准查询仍可能返回相对地址。
 
 **仅需基础路径改写的站长**　已有 Docker 版 Caddy 时无需再开一个容器。可以在仓库根目录运行 `python3 scripts/render_caddy.py meta-api.example.com newapi:3000` 生成独立站点块。示例使用同一 Docker 网络内的服务名。替换成真实专用域名和内部目标，按[DNS、备份、校验、热加载和回退步骤](docs/caddy-docker.md)操作。不要把新规则直接套在通用域名上。
 
@@ -140,7 +140,7 @@ python3 scripts/muse.py create --meta \
 
 | 现象 | 优先检查 |
 |---|---|
-| 上传提示未知字段 `channelConfig` | 确认下载的 JS 是 2.2.0，检查宿主版本，按 [rc.47 视频模式](docs/compatibility.md)安装 |
+| 上传提示未知字段 `channelConfig` | 确认下载的 JS 是 2.3.0，检查宿主版本，按 [rc.47 视频模式](docs/compatibility.md)安装 |
 | 官方目录偶尔为空或少了视频 | 保存并重开渠道，确认团队、Key、模型权限和出口。不要用空结果覆盖已有勾选 |
 | 后台可见，客户的 `/v1/models` 没有 | 检查模型是否已加入并保存、渠道启用、分组、令牌白名单及价格 |
 | 点测试报 `model_price_error` | 视频使用任务表达式。用独立零价的目录检查，保留视频原定价 |
@@ -154,7 +154,7 @@ python3 scripts/muse.py create --meta \
 
 ## 验证与维护
 
-v2.2.0 的通用文件在原版 rc.47 和 rc.53 分别通过 222 和 373 项插件用例。隔离环境覆盖两用户、两枚同账户令牌、项目撤权、文件引用编辑和续写，以及结算差额。正式站复查 9 个模型的目录、14 条旧任务、真实下载和临时文件生命周期。未新增官方付费生成。[完整记录](docs/history/31-通用插件与资源服务.md)
+2.3.0 在原版 rc.47 和 rc.53 分别通过 222 和 373 项离线插件用例。资源服务在 rc.53 隔离环境验证了双账号、三把 Key、管理页、旧数据导入及模拟视频编辑和续写。未在生产部署此版本。[本次验收](docs/history/32-独立SQLite与逐用户隔离.md) · [2.2.0 的生产复查](docs/history/31-通用插件与资源服务.md)
 
 v2.1.0 在 rc.47 通过 222 项运行时检查，在 rc.53 通过 373 项。rc.53 正式站有九模型 86 笔真实请求记录，含两笔外链视频退款。正向补扣、缺用量和审核失败使用模拟上游。后续另经 Docker Caddy 完成[九模型 9 笔公网实测](docs/history/29-Caddy九模型实测.md)，两张图片和 10 秒视频解码通过，站内净扣 447,604 额度。两轮账单分开记录。
 

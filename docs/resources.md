@@ -1,131 +1,103 @@
-# Meta Resources 安装与运维
+# Meta Resources 2.3.0 安装与使用
 
-[客户端文件与历史接口](files-and-history.md) · [渠道域名](download-origins.md) · [项目授权](#项目授权) · [上线证据](history/31-通用插件与资源服务.md)
+**运行时只需一个独立的资源容器。** 内嵌 SQLite 放在挂载目录。New API 保留自己的用户、令牌、渠道、任务、价格和日志，资源容器不需要它的数据库地址、账号、表、视图或函数。资源服务按 [MIT](../resources/LICENSE) 提供。
 
-## 先选部署方式
-
-| 目标 | 站长需要安装什么 |
+| 可接受的安装步骤 | 能提供的功能 |
 |---|---|
-| 原版标准接口和 `/muse/v1` 视频增强 | 上传通用插件即可 |
-| 兼容域名保留 `/v1/videos`，拿到增强创建结果 | 通用插件 + [官方 Caddy 容器](https://hub.docker.com/_/caddy)，使用[基础模板](../deploy/compatibility/caddy/Caddyfile.example) |
-| 双域名绝对下载地址、个人文件、文件引用、历史和授权共享 | 同一个插件 + 同一个 Caddy + 一个 [Meta Resources 容器](../resources)，使用[资源模板](../deploy/resources/Caddyfile.example) |
+| 只上传 [plugin.js](../plugin.js) | 原版 rc.53 转发、异步视频、站内鉴权计费和已有任务。rc.47 仅用视频模式 |
+| 再配官方 Caddy | 客户从专用域名用标准路径获取增强回包。用[基础模板](../deploy/compatibility/caddy/Caddyfile.example) |
+| rc.53 再启用请求处理实例，使用资源容器和[完整模板](../deploy/resources/Caddyfile.example) | 本站文件、视频引用、历史、两个下载域名、逐用户隔离、显式项目授权 |
 
-资源服务目录以 [MIT](../resources/LICENSE) 开源，提供 Dockerfile 和 Compose，站长从固定版本自行构建。没有要求登录第三方镜像仓库或安装 Python。一个站点只需一套资源服务，多条 Meta 官方渠道共用。原版 New API 继续管理登录、站内令牌、模型、路由、任务、官方凭据、计费与下载。整个方案不需要重编译 New API。
+当前资源功能按原版 [rc.53](https://github.com/QuantumNous/new-api/tree/v1.0.0-rc.53) 验收。rc.47 未验证身份钩子，不应开启这套隔离。2.2.0 用户请先看[迁移步骤](resource-migration.md)，勿直接把新容器指向空目录并开放流量。
 
-**适用环境**　以下按 Linux Docker、Compose v2 或更新版、原版 rc.53、已有 PostgreSQL 16 主库编写。日志库和 Redis 保持原状。资源表建在业务库的独立 `meta_resources` schema，文件内容以 `bytea` 存储。本版没有适配 MySQL 或 SQLite。没有主库管理员权限时可以先用前两档。不要将普通 HTTP 数据库连接跨公网传输。
+## 1. 设置原版后台
 
-## 第一步　记录现状
+1. 保留插件内部标识 `meta-muse-video`。按[安装说明](installation.md)上传、激活 2.3.0。保留原渠道和价格，确认测试令牌有权使用 `muse-video-2.0`。上游填 Meta 官方地址和官方 Key。下载域名在[渠道配置](download-origins.md)填写。
+2. 在管理后台打开「请求处理」`/request-processing`。新增一个实例，选择 **Meta**，例如命名为「Meta 资源身份」。启用实例。范围选择全部渠道，模型选择指定模型，只勾选 `muse-video-2.0`。保留其他实例，保存后重新打开核对。请勿用示例覆盖整份实例列表。
+3. 这一步使原版在任务提交前调用插件的 `ingress`。身份由原版 TokenAuth 验证。资源服务先检查 `GET /v1/models`，再以随机校验值向内部 `POST /muse/v1/check` 请求身份。此专用请求以带校验值、用户 ID、令牌 ID 的 `400 request_rejected` 结束，不生成任务，不请求 Meta。没有校验值的普通目录检查行为不变。服务只接受同一次请求的精确回执。禁用实例、回执异常或无法鉴权时拒绝访问。内部请求会占用原版限流配额，访问日志可能出现 400。
+4. 确认站长可在主域名登录，反代 HTTPS 的站点应已将其完整源加入原版 `SESSION_COOKIE_TRUSTED_URL`。原版会验证会话刷新请求的来源。保留现有可信域名和 Cookie 安全策略。
 
-1. 在 1Panel「容器」找到 PostgreSQL 容器名、数据库服务名、New API 服务名、内网端口、共享的 Docker 网络名。查看 Caddy 编排的网络模式和 Caddyfile 映射位置。在服务器终端也可以运行以下只读命令。
-2. 确认没有在途任务。记录站点、当前激活版本、原模型、分组、价格、渠道、主库备份与恢复路径。备份 Caddyfile。按[基础教程](caddy-docker.md)准备两个 HTTPS 站点和证书。不要在原站重复粘贴一个同名站点块。
-3. 从项目根目录操作。示例名均要替换。检查 `resources/schema.sql` 后再执行。初始化需要数据库所有者有创建角色权限，容器内 PostgreSQL 本地连接应已有合规鉴权。脚本不读取管理员密码。
+## 2. 安装资源容器
 
-```sh
-docker ps --format '{{.Names}} {{.Image}}'
-docker network ls
-git clone --branch v2.2.0 --depth 1 https://github.com/LickJCR/newapi-plugin-meta.git
-cd newapi-plugin-meta
-sha256sum -c SHA256SUMS
-export PG_CONTAINER=my-postgres
-export PG_ADMIN=my_db_owner
-export PG_DATABASE=my_newapi_db
-export PG_HOST=postgres
-docker inspect "$PG_CONTAINER" --format '{{range $name, $net := .NetworkSettings.Networks}}{{$name}}{{println}}{{end}}'
-```
+使用 Linux Docker、Compose v2 和 [Caddy 官方镜像](https://hub.docker.com/_/caddy)。在服务器检出同一版本的全部文件，在项目根目录执行 `sha256sum -c SHA256SUMS`。先核实 [compose.yaml](../deploy/resources/compose.yaml) 的网络、上游地址和卷。一个站点独占一个数据目录，单实例运行，文件系统需支持 SQLite 锁和 WAL。不要让多个 New API 站点复用一个 SQLite，尤其不要把不同站点的相同数字 ID 视为同一个用户。
 
-`PG_CONTAINER` 是容器名，`PG_HOST` 是同一私有网络内资源容器能解析的数据库 DNS 名，`PG_ADMIN` 和 `PG_DATABASE` 取自现有主库。不要把整个数据库连接串贴到工单。
+- **普通 Docker 网络**。建议单设一条只连接 Caddy、New API 与资源服务的私网，替换 Compose 底部的 `newapi-network`。设置 `NEW_API_URL=http://newapi:3000` 指向原版内网服务。Caddy 的默认目标是 `newapi:3000` 和 `meta-resources:8080`。按现有部署调整服务名和可信代理范围。容器不需要接入数据库网络。
+- **宿主网络 Caddy**。保留原版回环监听。按下方的套接字方案接入。只有 Caddy 能把外部请求转给资源服务。主站、其他域名、其他反向代理和负载均衡节点都要遵守同样的路由。禁止直连 New API 公开端口绕过权限。
 
-## 第二步　初始化与构建
-
-在服务器以 root 执行。先确认数据库中没有无关的 `meta_resources` schema 和同名角色。脚本只给专用角色授予资源表所需权限、一个按令牌指纹查询用户的受限函数和一份视频只读视图。不会给它 `public.channels`、`users`、`tokens` 或 `tasks` 的读取权限。原表结构不变。
+首次安装以 root 在项目根目录执行。初始化脚本创建 `deploy/resources/data`，属主 `65532:65532`，权限 0700。构建镜像并在 `/data/meta.db` 初始化私有 SQLite。已存在的数据库不会被重建。
 
 ```sh
 sh scripts/init-resources.sh
 cd deploy/resources
-```
-
-脚本在 `deploy/resources/secrets/database` 生成专用登录信息，属主为容器 UID 65532。安全备份这个文件。不要提交 Git 或用 `cat` 展示。已有角色却丢了文件时脚本会停止，先找回原有文件。多套站点共用一个 PostgreSQL 集群时需独立规划角色、数据库和权限，本脚本面向一套独立主库。
-
-在 1Panel 文件编辑器打开 `deploy/resources/compose.yaml`，替换最下方的 `newapi-network`。下面两种网络模式选其一。生产避免把整个源码目录挂进容器。
-
-### A　Caddy、资源容器和 New API 在同一 Docker 私有网络
-
-检查 `NEW_API_URL` 是否为原版 New API 内网地址，例如 `http://newapi:3000`。不得指向公网兼容入口，否则会循环。资源容器没有公网端口。使 Caddy 和资源容器的来源都在 New API 的可信代理范围内，避免信任任意客户端提供的转发头。若原站只信任宿主网关地址，请采用下一种方式或先规划精确的私有代理地址。
-
-```sh
-docker compose config -q
-docker compose up -d --build
-docker compose ps
+docker compose run --rm --no-deps -T meta-resources verify
+docker compose up -d --no-build
 docker compose exec -T meta-resources /meta-resources health
 ```
 
-### B　Caddy 用 host 网络，New API 仅发布到 127.0.0.1
+升级或重建容器时保留整个 `data` 目录，只执行 `docker compose up -d --build`。挂载错误、数据库丢失或版本不符会停止启动。health 只确认本地服务状态，实际验收仍要使用站内令牌。
 
-这种方式保留原版 New API 的可信代理配置。Caddy 容器的 `/config` 需要已经映射到持久目录。创建一个只给 Caddy 和资源容器使用的子目录。以下示例以 root 身份运行的官方 Caddy 和默认 Docker UID 映射为准。
+### 宿主网络 Caddy 的附加步骤
+
+在初始化前处理。示例假设官方 Caddy 以 root 运行，`/config` 已映射到宿主持久目录。先在该目录下创建套接字专用子目录。
 
 ```sh
 export CADDY_LINK=/absolute/path/to/caddy/config/meta-link
 install -d -o root -g 65532 -m 0750 "$CADDY_LINK"
-printf 'COMPOSE_FILE=compose.yaml:host-network.yaml\nCADDY_LINK=%s\n' "$CADDY_LINK" > .env
-docker compose config -q
-docker compose up -d --build
-curl -fsS http://127.0.0.1:18082/healthz
 ```
 
-已有 `.env` 时手动合并两行。`host-network.yaml` 只把资源入口发布到 `127.0.0.1:18082`。把 [Unix 套接字配置](../deploy/resources/host-bridge.Caddyfile) 追加到 Caddyfile 顶层，替换其中的 `127.0.0.1:18080` 为本机 New API 实际地址。只挂这个专用子目录，保持父目录不可供非授权用户遍历。不要将它替换成公网监听。内部请求按原路径回到 New API，原版收到的客户端地址由 Caddy 写入。健康检查仅证明资源数据库可访问，还需要下方的带令牌验收。
+在 `deploy/resources/.env` **合并** 以下设置，保留已有的项目名和其余配置，替换绝对路径。
 
-## 第三步　调整 Caddy
+```ini
+COMPOSE_FILE=compose.yaml:host-network.yaml
+CADDY_LINK=/absolute/path/to/caddy/config/meta-link
+```
 
-[资源模板](../deploy/resources/Caddyfile.example) 是两个站点的示例，替代旧的兼容站点块。全局选项、证书、CDN、原站访问控制、其他渠道和原反代配置按原站保留。原站仅合并 `@metaSingle` 和相应的 `handle`，将原有反代放入兜底 `handle`。顶层 `(meta_resource_route)` 段只放一次。对已有的 CDN 先核实实际客户端地址，示例按 Caddy 直连终端编写。
+把 [host-bridge.Caddyfile](../deploy/resources/host-bridge.Caddyfile) 追加到 Caddyfile 顶层，替换其中的 `127.0.0.1:18080` 为原版实际地址。模板只将资源服务发布到 `127.0.0.1:18082`。Caddy 中设置 `META_RESOURCES=127.0.0.1:18082`、`NEW_API_UPSTREAM=127.0.0.1:18080` 或直接替换模板中的目标地址。管理接口按路径放行，仍要求 New API 原生鉴权。套接字的父目录只容许受信进程进入。使用 `curl -fsS http://127.0.0.1:18082/healthz` 检查。
 
-| 模板中的整段文字 | 模式 A | 模式 B |
-|---|---|---|
-| `gateway.example.com` 与 `meta.example.com` | 分别替换为主站和兼容站 | 同左 |
-| `{$META_RESOURCES:meta-resources:8080}` | 默认指向 Compose 服务 | 替换为 `127.0.0.1:18082` |
-| `{$NEW_API_UPSTREAM:newapi:3000}` | 默认指向原版内网服务 | 全部替换为原版回环地址，例如 `127.0.0.1:18080` |
+## 3. 配置两个入口
 
-模式 B 另加上一步的套接字块。模板为原站单任务读取增加主备逻辑，使用 `lb_policy first`、`lb_try_duration 1s` 和 `fail_duration 5s`，首选资源服务，连接不可用时退回同机 New API。只限 GET。不要给视频创建开启自动重试。用官方 Caddy 镜像校验完整候选文件，再按[备份和热加载步骤](caddy-docker.md)加载。不要重建 New API 或重新导入主库。
+将[资源模板](../deploy/resources/Caddyfile.example)的两个示例域名改成自己的主站与兼容站，合并现有 TLS、IP 处理、限流和无关路由。先校验配置，按现有方式重载。使用标准管理接口的官方 Caddy 可参考[操作步骤](caddy-docker.md)。管理接口关闭时沿用原站重载办法。
+
+- 主站保留原版创建回包，兼容站将 `/v1/videos` 的创建和查询改写为 `/muse/v1/videos`。两个入口的读取、内容下载、编辑和续写都受权限控制。原版通用任务、插件前缀路径和制品下载也需经过检查。请保留模板中整组匹配器。
+- **禁止资源故障时回退到原版直读**。受保护路径在资源服务故障时会报错。主站通用视频任务入口也经过它，其他视频服务商的请求共用这段代理。非 Meta 任务由原版身份和任务接口确认后转发。该入口对通用任务的匿名下载授权更严格，依赖免登录制品链接的站点应先验证。文本、图片和普通后台页面仍直接走原版。
+- 主站用户登录控制台，进入 `https://主站域名/meta-admin/users`。点击「同步渠道与历史」。这个页面由资源容器提供，在同域下复用原版站长会话，无需粘贴管理令牌。保存下载域名或调整渠道后再同步。只在站长操作时读取渠道、任务和消费日志。多个渠道的域名不相同时，未确认渠道的任务沿用原链接，待同步后精确匹配。
+- 同步不会改动原版任务或账单。新提交成功后资源服务立即记录站内任务号和创建人。任务详情与下载继续使用调用方的站内 Key 向原版核验。若提交成功但索引写入异常，保留任务号并检查 `X-Meta-Index: sync-required`，修好存储后执行同步。不要自动重发付费创建请求。
+
+## 4. 每个用户单独设置
+
+用站长账号进入主站的 `/meta-admin/users`，输入 New API **用户 ID**，点击「查询用户」，核对用户名，再选择模式并保存。重新查询确认。此页独立于原版用户列表。不会更改账号备注、数据库或原版前端。
+
+| 模式 | 一个账号的 Key A 和 Key B |
+|---|---|
+| 账号级 `account`，默认 | 两把有效 Key 可用本人全部文件及视频历史，包括只确认账号的旧记录 |
+| 密钥级 `token` | 只允许创建资源的原令牌 ID。其他 Key 无法通过列表、直接 ID、游标、内容、删除、引用、编辑或续写取得资源。无令牌证据的历史隐藏 |
+
+权限按本站用户 ID 和原版令牌 ID 判断，均要求有效密钥和视频权限。切换只变更规则与审计记录。密钥级暂停该用户参与的项目共享，包括其他人读取其已分享文件。恢复账号级后原项目授权重新生效。删 Key 后新建同名 Key 具有不同 ID。已下载的文件无法收回，进行中的请求以当次鉴权为准。原版账号控制台与管理员管理 API 仍按原版权限工作。站内同一把 Key 后面的不同使用者无法区分。
+
+也可在 `deploy/resources` 使用宿主机管理权限操作。命令行直接按数字 ID 操作，先对照原版用户列表，站长页面会额外核实用户名。
 
 ```sh
-docker exec -i my-caddy caddy validate --config - --adapter caddyfile < /absolute/path/to/Caddyfile.candidate
+docker compose exec -T meta-resources /meta-resources policy 101
+docker compose exec -T meta-resources /meta-resources policy 101 token
+docker compose exec -T meta-resources /meta-resources policy 202 account
+docker compose exec -T meta-resources /meta-resources verify
 ```
-
-## 第四步　上传和验收
-
-上传项目根目录的 `plugin.js`，激活 2.2.0，在原渠道填写[两个域名](download-origins.md)。只使用站内令牌验收。未授权读文件和历史应返回 401。主站其他非视频路径应保留原行为。核对两个站的模型目录、同一历史任务的下载地址、文件上传、内容、删除和删除后的 404。至少用两个独立用户检查不可互读，另外用受限 IP 的测试令牌验证代理链路。
-
-有 Python 和 requests 的维护机可选跑 `python3 tests/resources_smoke.py gateway.example.com meta.example.com`。先通过安全渠道设置环境变量 `NEW_API_TOKEN`。该工具会读取本人历史、下载一条已有视频并上传后删除测试文件，不发起生成。插件安装和服务运行均不依赖它。
 
 ## 项目授权
 
-默认个人空间。项目清单由数据库管理员维护。没有后台共享按钮。创建共享必须有资源所有者同意。示例中的 101、202 代表两个不同的 New API 用户。以下授权只在已审核的具体资源上生效，绝不会按整个上游项目自动开放。
+仅账号级支持。两个账号都要先成为成员，再由管理员逐个授权。`read` 只读描述与摘要，`reuse` 额外允许下载及引用文件。使用以下示例前替换用户和资源 ID。移除资源所有者的成员资格会撤销其项目分享。
 
-```sql
-BEGIN;
-INSERT INTO meta_resources.members(project,user_id,can_reuse)
-VALUES ('team_a',101,true), ('team_a',202,false);
-INSERT INTO meta_resources.shares(project,owner_id,resource)
-SELECT 'team_a',owner_id,id FROM meta_resources.files WHERE owner_id=101 AND id='file-REPLACE';
-INSERT INTO meta_resources.shares(project,owner_id,resource)
-SELECT 'team_a',owner_id,id FROM meta_resources.video WHERE owner_id=101 AND id='task_REPLACE';
-COMMIT;
+```sh
+docker compose exec -T meta-resources /meta-resources member team_a 101 reuse
+docker compose exec -T meta-resources /meta-resources member team_a 202 read
+docker compose exec -T meta-resources /meta-resources share team_a 101 file-123456789012345678901234 add
+docker compose exec -T meta-resources /meta-resources share team_a 101 task_example add
+docker compose exec -T meta-resources /meta-resources share team_a 101 task_example remove
+docker compose exec -T meta-resources /meta-resources member team_a 202 remove
 ```
 
-确认每个授权的 INSERT 影响一行。成员用 `X-Meta-Project: team_a` 查看。普通成员只读元数据。以下两条为不同管理操作，按需单独执行。授权内容访问意味着允许对方下载并自行保留副本。
+## 容量与备份
 
-```sql
-UPDATE meta_resources.members SET can_reuse=true WHERE project='team_a' AND user_id=202;
-```
+默认每个文件 16 MiB、每账号 256 MiB、全站文件 4 GiB。容量按账号累计，多把 Key 共用。文件按原过期时间失效，后台每十分钟清理一次。SQLite 数据页、WAL、备份和请求内存另计。SQL 只在本机独立 SQLite 中执行。配置目录权限、主机加密和备份权限，避免公开文件和迁移导出。停写、停止容器后备份整个挂载目录，恢复时对照同一 New API 实例和用户、令牌 ID，并运行 `verify`。不要只复制运行中的 `meta.db`。
 
-```sql
-DELETE FROM meta_resources.members WHERE project='team_a' AND user_id=202;
-```
-
-移除成员会撤销其本人的项目访问和由该成员作为所有者授予项目的分享。已下载的副本、已交付的输入和运行中的生成无法收回。视频共享只提供任务摘要，不授予下载、续写、删除或查看原提示词的权限。
-
-## 备份、扩容和回退
-
-- 用主库完整备份覆盖 `meta_resources`，同时单独保护角色凭证。备份现在可能包含客户原始媒体。设定访问权限、保留周期、加密和删除政策。恢复时保留原用户 ID 对应关系，避免把资源恢复到无关站点。站内删除不会立即擦除历史备份。
-- 默认单文件 16 MiB、每个站内账户 256 MiB、全站 4 GiB。调整 Compose 中的字节数后仅重建资源容器。单文件上限 50 MiB，单次引用合计最多 48 MiB，最终还受 New API 请求体、Caddy、插件和模型限制。监控磁盘、WAL、备份体积、数据库连接和容器内存。清理到期文件的任务在启动时和每 10 分钟执行一次。过期即不可读。
-- 401 或 403 先核实令牌余额、模型权限、用户状态和代理来源。404 先核实域名、权限、项目、文件到期和站点路由。503 核对 `docker compose ps`、数据库权限、内部套接字及网络。健康检查成功仍可能有 New API 链路错误。不要在代理日志中记录授权头、表单或请求体。
-- 回退时先还原 Caddyfile，校验并热加载，再按[回退说明](upgrade.md)恢复旧插件。`docker compose stop meta-resources` 只停止额外组件，保留 schema、文件、授权和凭据。不要因回退插件覆盖整个生产数据库。
+[客户端协议](files-and-history.md) · [迁移与回退](resource-migration.md) · [测试记录与限制](history/32-独立SQLite与逐用户隔离.md)

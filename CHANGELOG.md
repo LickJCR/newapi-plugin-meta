@@ -2,6 +2,8 @@
 
 2026-12-20，时间均按 UTC+8 记录。[详细开发记录](docs/history/README.md) 包含中间失败、环境操作和证据来源。
 
+**2.3.0 候选**　[资源容器独立 SQLite](docs/resources.md)，按用户设置账号级或密钥级。通过 rc.53 请求处理钩子取得身份，管理接口核对历史。新增[旧文件和项目迁移](docs/resource-migration.md)、独立管理页及[隔离验收记录](docs/history/32-独立SQLite与逐用户隔离.md)。保留原版源码与插件标识。本次没有升级生产。
+
 **2.2.0**　[统一上传文件与渠道域名](docs/download-origins.md)。新增一个可选的 [Meta Resources 容器](docs/resources.md)，支持个人文件、视频引用、分页历史和项目授权。[升级与验收](docs/history/31-通用插件与资源服务.md)。
 
 **2.1.1**　新增可选[站点版生成器](https://github.com/LickJCR/newapi-plugin-meta/tree/v2.1.1)，按当前查询入口选择可信下载域名。默认通用版保留 2.1.0 地址规则，原始 2.1.0 标签不变。新增[真实双入口下载验收](docs/history/30-下载地址按入口返回.md)。

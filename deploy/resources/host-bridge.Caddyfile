@@ -2,8 +2,8 @@
 http:// {
 	bind unix//config/meta-link/newapi.sock|0666
 	@edge {
-		method GET POST
-		path_regexp edge ^/(v1/models|(muse/)?v1/videos(/task_[a-zA-Z0-9_-]+)?)$
+		method GET HEAD POST
+		path_regexp edge ^/(v1/models|muse/v1/(check|files)|(muse/)?v1/videos(/task_[a-zA-Z0-9_-]+(/content)?)?|v1/(tasks/meta-muse-video|video/generations|(tasks|video/generations|responses)/task_[a-zA-Z0-9_-]+(/artifacts(/[a-zA-Z0-9_-]+/content)?)?)|api/(user/(self|[0-9]+)|task|log/|channel/))$
 	}
 	handle @edge {
 		reverse_proxy 127.0.0.1:18080 {

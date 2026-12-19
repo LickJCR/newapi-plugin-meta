@@ -5,7 +5,8 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,12 +23,10 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const model = "muse-video-2.0"
-const version = "2.2.0"
+const version = "2.3.0"
 const maxReply = 3 << 20
 const maxRequest = 96 << 20
 
@@ -39,16 +38,16 @@ var domain = regexp.MustCompile("(?i)^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.
 
 type dict = map[string]any
 type app struct {
-	db                          *pgxpool.Pool
+	db                          *sql.DB
 	base                        *url.URL
 	transport                   *http.Transport
 	slots                       chan struct{}
 	maxFile, maxOwner, maxTotal int64
 }
 type caller struct {
-	uid     int64
-	project string
-	reuse   bool
+	uid, tid int64
+	project  string
+	reuse    bool
 }
 
 func jsonReply(w http.ResponseWriter, status int, item any) {
@@ -75,7 +74,7 @@ func bounded(r io.Reader, n int64) ([]byte, error) {
 func downstream(in, out *http.Request) {
 	out.Host = in.Host
 	out.Header.Set("Authorization", in.Header.Get("Authorization"))
-	for _, k := range []string{"Forwarded", "True-Client-IP", "X-Forwarded-Host", "X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP", "X-Meta-Project", "X-Meta-Entry", "X-Edge-IP", "X-Forwarded-Proto"} {
+	for _, k := range []string{"Forwarded", "True-Client-IP", "X-Forwarded-Host", "X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP", "X-Meta-Project", "X-Meta-Entry", "X-User-ID", "New-Api-User", "X-Token-ID", "Cookie", "X-Goog-Api-Key", "X-Api-Key", "Sec-WebSocket-Protocol", "Mj-Api-Secret", "X-Edge-IP", "X-Forwarded-Proto"} {
 		out.Header.Del(k)
 	}
 	if ip := net.ParseIP(in.Header.Get("X-Edge-IP")); ip != nil {
@@ -87,16 +86,20 @@ func downstream(in, out *http.Request) {
 	out.Header.Set("X-Forwarded-Host", in.Host)
 	out.Header.Set("Accept-Encoding", "identity")
 }
-func (a *app) get(r *http.Request, path string) ([]byte, int) {
+func (a *app) get(r *http.Request, path string) ([]byte, int) { return a.internal(r, "GET", path, nil) }
+func (a *app) internal(r *http.Request, method, path string, body []byte) ([]byte, int) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	u := *a.base
-	u.Path = path
-	req, err := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
+	u.Path, u.RawQuery, _ = strings.Cut(path, "?")
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(body))
 	if err != nil {
 		return nil, 503
 	}
 	downstream(r, req)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	res, err := a.transport.RoundTrip(req)
 	if err != nil {
 		return nil, 503
@@ -108,6 +111,9 @@ func (a *app) get(r *http.Request, path string) ([]byte, int) {
 	}
 	return b, res.StatusCode
 }
+
+var identityMessage = regexp.MustCompile(`^MR1\.([0-9a-f]{24})\.([1-9][0-9]{0,17})\.([1-9][0-9]{0,17})\.END \(code: meta_identity\)$`)
+
 func (a *app) identify(r *http.Request) (caller, int) {
 	var c caller
 	m := token.FindStringSubmatch(r.Header.Get("Authorization"))
@@ -142,16 +148,33 @@ func (a *app) identify(r *http.Request) (caller, int) {
 	if !ok {
 		return c, 403
 	}
-	hash := sha256.Sum256([]byte(m[1]))
-	if err := a.db.QueryRow(r.Context(), "select coalesce(meta_resources.principal($1),0)", hash[:]).Scan(&c.uid); err != nil {
+	var nonce [12]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
 		return c, 503
 	}
-	if c.uid <= 0 {
-		return c, 401
+	challenge := fmt.Sprintf("%x", nonce)
+	body, _ := json.Marshal(dict{"model": model, "challenge": challenge})
+	b, status = a.internal(r, "POST", "/muse/v1/check", body)
+	if status == 401 || status == 403 || status == 429 {
+		return c, status
 	}
+	var res struct{ Code, Message string }
+	if status != 400 || json.Unmarshal(b, &res) != nil || res.Code != "request_rejected" {
+		return c, 503
+	}
+	ids := identityMessage.FindStringSubmatch(res.Message)
+	if len(ids) != 4 || ids[1] != challenge {
+		return c, 503
+	}
+	c.uid, _ = strconv.ParseInt(ids[2], 10, 64)
+	c.tid, _ = strconv.ParseInt(ids[3], 10, 64)
 	if c.project != "" {
-		if err := a.db.QueryRow(r.Context(), "select can_reuse from meta_resources.members where project=$1 and user_id=$2", c.project, c.uid).Scan(&c.reuse); err != nil {
+		e := a.db.QueryRowContext(r.Context(), "select can_reuse from members where project=?1 and user_id=?2 and not exists(select 1 from policies where user_id=?2 and mode='token')", c.project, c.uid).Scan(&c.reuse)
+		if e == sql.ErrNoRows {
 			return c, 404
+		}
+		if e != nil {
+			return c, 503
 		}
 	}
 	return c, 0
@@ -189,7 +212,7 @@ func patchLink(b []byte, host, id, primary, compat string) []byte {
 	}
 	return out
 }
-func (a *app) proxy(w http.ResponseWriter, r *http.Request, id string) {
+func (a *app) proxy(w http.ResponseWriter, r *http.Request, id string, creator *caller) {
 	rp := httputil.ReverseProxy{Transport: a.transport, FlushInterval: -1,
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.SetURL(a.base)
@@ -198,27 +221,31 @@ func (a *app) proxy(w http.ResponseWriter, r *http.Request, id string) {
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, e error) { fail(w, 503) },
 		ErrorLog:     log.New(io.Discard, "", 0),
 	}
-	if id != "" {
+	if creator != nil || id != "" {
 		rp.ModifyResponse = func(resp *http.Response) error {
-			if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") ||
+			if resp.StatusCode/100 != 2 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") ||
 				resp.ContentLength > maxReply || resp.Header.Get("Content-Encoding") != "" {
 				return nil
 			}
-			var first, other string
-			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 6*time.Second)
 			defer cancel()
-			if a.db.QueryRow(ctx, "select coalesce(primary_domain,''),coalesce(compat_domain,'') from meta_resources.video where id=$1", id).Scan(&first, &other) != nil {
-				return nil
-			}
-			if publicLink(r.Host, first, other, id) == "" {
-				return nil
-			}
 			b, err := bounded(resp.Body, maxReply)
 			resp.Body.Close()
 			if err != nil {
 				return err
 			}
-			b = patchLink(b, r.Host, id, first, other)
+			if creator != nil {
+				// Preserve a successful task id even if SQLite ran out of space after submission.
+				// An operator can backfill from the task and consumption APIs. Never replay a POST.
+				if e := a.capture(ctx, b, *creator); e != nil {
+					log.Print("task index write failed, run sync")
+					resp.Header.Set("X-Meta-Index", "sync-required")
+				}
+			} else {
+				a.refresh(ctx, id, b)
+				first, other := a.domains(ctx, id)
+				b = patchLink(b, r.Host, id, first, other)
+			}
 			resp.Body = io.NopCloser(bytes.NewReader(b))
 			resp.ContentLength = int64(len(b))
 			resp.Header.Set("Content-Length", strconv.Itoa(len(b)))
@@ -235,7 +262,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
 		var x int
-		if a.db.QueryRow(ctx, "select 1 where not exists(select 1 from meta_resources.video limit 0) and not exists(select 1 from meta_resources.files limit 0)").Scan(&x) != nil {
+		if a.db.QueryRowContext(ctx, "select 1 from (select * from policies,files,video,members,shares,sites limit 0) union all select 1").Scan(&x) != nil {
 			fail(w, 503)
 			return
 		}
@@ -246,13 +273,12 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400)
 		return
 	}
-	if m := taskPath.FindStringSubmatch(path); m != nil && r.Method == "GET" {
-		a.proxy(w, r, m[1])
+	w.Header().Set("Cache-Control", "private, no-store")
+	if path == "/meta-admin/users" {
+		a.admin(w, r)
 		return
 	}
-	w.Header().Set("Cache-Control", "private, no-store")
-	if path == "/muse/v1/videos" && r.Method == "POST" {
-		a.submit(w, r)
+	if a.videoRoute(w, r) {
 		return
 	}
 	isList := path == "/v1/videos" && r.Method == "GET"
@@ -297,21 +323,42 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	raw, err := os.ReadFile(os.Getenv("DATABASE_URL_FILE"))
-	if err != nil {
-		log.Fatal("database secret unavailable")
+	path := os.Getenv("META_DB_PATH")
+	if path == "" {
+		path = "/data/meta.db"
 	}
-	cfg, err := pgxpool.ParseConfig(strings.TrimSpace(string(raw)))
-	if err != nil || cfg.ConnConfig.User != "meta_resources_app" {
-		log.Fatal("requires restricted database role")
-	}
-	cfg.MaxConns = 10
-	cfg.ConnConfig.ConnectTimeout = 5 * time.Second
-	db, err := pgxpool.NewWithConfig(ctx, cfg)
+	args := os.Args[1:]
+	init := len(args) == 1 && args[0] == "init"
+	db, err := openDB(path, init)
 	if err != nil {
-		log.Fatal("database unavailable")
+		log.Fatal("SQLite unavailable, check the data mount and initialization: ", err)
 	}
 	defer db.Close()
+	if init {
+		fmt.Println("SQLite initialized")
+		return
+	}
+	if len(args) > 0 && args[0] != "sync" {
+		switch args[0] {
+		case "import":
+			err = importLegacy(db, os.Stdin)
+		case "verify":
+			var x string
+			err = db.QueryRow("pragma integrity_check").Scan(&x)
+			if err == nil && x != "ok" {
+				err = errors.New("SQLite integrity check failed")
+			}
+			if err == nil {
+				err = totals(db)
+			}
+		default:
+			err = operator(db, args)
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	base, err := url.Parse(os.Getenv("NEW_API_URL"))
 	if err != nil || base.Host == "" || base.User != nil || base.Path != "" || base.RawQuery != "" || base.Fragment != "" || base.Scheme != "http" {
 		log.Fatal("set an internal HTTP New API origin")
@@ -323,6 +370,12 @@ func main() {
 		}
 	}
 	a := &app{db, base, tr, make(chan struct{}, 2), setting("MAX_FILE_BYTES", 16<<20), setting("MAX_ACCOUNT_BYTES", 256<<20), setting("MAX_STORAGE_BYTES", 4<<30)}
+	if len(args) > 0 {
+		if err = a.sync(ctx, os.Stdin); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if a.maxFile > 50<<20 || a.maxOwner < a.maxFile || a.maxTotal < a.maxOwner {
 		log.Fatal("invalid storage limits")
 	}
@@ -331,7 +384,7 @@ func main() {
 		t := time.NewTicker(10 * time.Minute)
 		defer t.Stop()
 		for {
-			if _, e := db.Exec(ctx, "delete from meta_resources.files where expires_at<=extract(epoch from now())"); e != nil && ctx.Err() == nil {
+			if _, e := db.ExecContext(ctx, "delete from files where expires_at<=unixepoch()"); e != nil && ctx.Err() == nil {
 				log.Println("expiry sweep failed")
 			}
 			select {

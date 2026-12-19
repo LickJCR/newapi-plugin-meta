@@ -2,9 +2,9 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
-	"github.com/jackc/pgx/v5"
 	"net/http"
 	"strconv"
 	"strings"
@@ -37,19 +37,17 @@ func page(r *http.Request, videos bool) (int, string, string, bool) {
 	id, ok := strings.CutPrefix(string(raw), order+":")
 	return n, order, id, e == nil && ok && taskID.MatchString(id)
 }
-func (a *app) rows(w http.ResponseWriter, r *http.Request, c caller, videos bool) (pgx.Rows, int, string) {
+func (a *app) rows(w http.ResponseWriter, r *http.Request, c caller, videos bool) (*sql.Rows, int, string) {
 	n, order, id, valid := page(r, videos)
 	if !valid {
 		fail(w, 400)
 		return nil, 0, ""
 	}
-	source := "meta_resources.files f where " + access
+	source := "files f where " + access
 	fields := columns
 	if videos {
-		source = `meta_resources.video f where (($2::text='' AND f.owner_id=$1)
-       OR ($2<>'' AND EXISTS (SELECT FROM meta_resources.shares s JOIN meta_resources.members m ON m.project=s.project
-         WHERE s.project=$2 AND s.resource=f.id AND s.owner_id=f.owner_id AND m.user_id=$1)))`
-		fields = "f.id,f.status,f.created_at,coalesce(f.primary_domain,''),coalesce(f.compat_domain,'')"
+		source = "video f where f.kind='video' AND " + visible
+		fields = "f.id,f.status,f.created_at"
 	}
 	sign := "<"
 	if order == "asc" {
@@ -57,9 +55,9 @@ func (a *app) rows(w http.ResponseWriter, r *http.Request, c caller, videos bool
 	}
 	var pos int64
 	if id != "" {
-		e := a.db.QueryRow(r.Context(), "select f.seq from "+source+" and f.id=$3", c.uid, c.project, id).Scan(&pos)
+		e := a.db.QueryRowContext(r.Context(), "select f.seq from "+source+" and f.id=?4", c.uid, c.project, c.tid, id).Scan(&pos)
 		if e != nil {
-			if e == pgx.ErrNoRows {
+			if e == sql.ErrNoRows {
 				fail(w, 400)
 			} else {
 				fail(w, 503)
@@ -68,7 +66,7 @@ func (a *app) rows(w http.ResponseWriter, r *http.Request, c caller, videos bool
 		}
 	}
 	// Source, operator and order are fixed constants. Seek only inside the authorized set.
-	rows, e := a.db.Query(r.Context(), "select "+fields+" from "+source+" and ($3::bigint=0 or f.seq"+sign+"$3) order by f.seq "+order+" limit $4", c.uid, c.project, pos, n+1)
+	rows, e := a.db.QueryContext(r.Context(), "select "+fields+" from "+source+" and (?4=0 or f.seq"+sign+"?4) order by f.seq "+order+" limit ?5", c.uid, c.project, c.tid, pos, n+1)
 	if e != nil {
 		fail(w, 503)
 		return nil, 0, ""
@@ -108,9 +106,8 @@ func (a *app) listFiles(w http.ResponseWriter, r *http.Request, c caller) {
 }
 
 type job struct {
-	id, status      string
-	created         int64
-	primary, compat string
+	id, status string
+	created    int64
 }
 
 func (a *app) history(w http.ResponseWriter, r *http.Request, c caller) {
@@ -127,7 +124,7 @@ func (a *app) history(w http.ResponseWriter, r *http.Request, c caller) {
 			break
 		}
 		var j job
-		if rows.Scan(&j.id, &j.status, &j.created, &j.primary, &j.compat) != nil || !taskID.MatchString(j.id) {
+		if rows.Scan(&j.id, &j.status, &j.created) != nil || !taskID.MatchString(j.id) {
 			fail(w, 503)
 			return
 		}
@@ -166,7 +163,9 @@ func (a *app) history(w http.ResponseWriter, r *http.Request, c caller) {
 			}
 			return
 		}
-		data = append(data, patchLink(b, r.Host, j.id, j.primary, j.compat))
+		a.refresh(r.Context(), j.id, b)
+		p, q := a.domains(r.Context(), j.id)
+		data = append(data, patchLink(b, r.Host, j.id, p, q))
 	}
 	result["data"] = data
 	if len(jobs) > 0 {

@@ -64,7 +64,7 @@ func TestReject(t *testing.T) {
 			t.Fatal(p, w.Code)
 		}
 	}
-	if detect([]byte("<html>fake video</html>")) != "" || !containsID(dict{"previous_video": dict{"file_id": "test"}}, 0) {
+	if detect([]byte("<html>fake video</html>")) != "" {
 		t.Fatal("file checks")
 	}
 }

@@ -1,4 +1,10 @@
-# v2.2.0 通用插件与资源服务验收
+# v2.3.0 资源服务隔离验收
+
+[实现与证据](history/32-独立SQLite与逐用户隔离.md) · [安装](resources.md) · [迁移](resource-migration.md)
+
+插件 SHA-256 为 `06bbec04246868cfbc66c9c51cba91eff4c4ec15c950dd1271a228178fc17e3b`。原版 rc.47 和 rc.53 的插件离线检查通过。资源服务实测原版 rc.53、Docker、Caddy、SQLite、模拟 Meta 和浏览器。生产未升级，本次没有调用真实 Meta。
+
+## v2.2.0 通用插件与资源服务验收
 
 [完整记录](history/31-通用插件与资源服务.md) · [通用文件](../plugin.js) · [资源模式](resources.md)
 
