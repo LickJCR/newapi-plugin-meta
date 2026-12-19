@@ -1,6 +1,15 @@
-# v2.1.0 验收单
+# v2.1.1 下载链接验收
 
-**New API Plugin for Meta**　｜　2026-12-19 UTC+8　｜　[单文件](../plugin.js)　｜　[完整记录](history/27-HTTPS外链视频与结算验收.md)　｜　[复测步骤](../tests/README.md)
+[通用单文件](../plugin.js) · [站点版生成与验证](download-origins.md) · [完整记录](history/30-下载地址按入口返回.md)
+
+通用版 SHA-256 为 `af3ae209016a4761ccea456a85c946dcb45720b4c77910dd5cf986b0ae1002de`。站点版使用各自生成时打印的摘要。
+
+- 原版 rc.47 和 rc.53 的通用版分别通过 222、373 项，站点版分别通过 231、382 项。41 个 Python 用例及本地 Caddy 回归通过。
+- 原版 rc.53 生产站完成 14 条历史任务核对、3 个入口各两次查询和 2 次真实授权下载。相同文件，未授权均拒绝，零新增消费。未重复执行下方旧版的真实生成矩阵。
+
+## v2.1.0 历史验收单
+
+**New API Plugin for Meta**　｜　2026-12-19 UTC+8　｜　[2.1.0 历史单文件](https://github.com/LickJCR/newapi-plugin-meta/blob/v2.1.0/plugin.js)　｜　[完整记录](history/27-HTTPS外链视频与结算验收.md)　｜　[复测步骤](../tests/README.md)
 
 ```text
 meta-muse-video@2.1.0

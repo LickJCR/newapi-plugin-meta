@@ -4,6 +4,8 @@
 
 若你只拿到了站内令牌，请直接看[客户怎么填](#客户怎么填)。站长先看下表，再从[第一步](#第一步-确认原站和容器)开始。
 
+**直接使用 `data.url` 的站点**请再看[按域名生成单文件插件](download-origins.md)。2.1.0 和 Caddy 已支持下表的标准路径。要让返回的完整下载网址也区分域名，使用 2.1.1 站点版。已有直连 Caddy 模板无需重复安装。
+
 ## 三种接法
 
 以下均以客户代码会自行拼接 `/videos` 为例。域名都是示例。对照用的 Meta 官方上游是 `https://api.meta.ai/v1`，仅平台管理员在渠道里使用官方 Key。
@@ -21,7 +23,7 @@
 1. 向站长领取属于自己账户的站内令牌。已有令牌具备权限即可继续用。把示例中的 `MODEL_API_KEY` 或应用的 API Key 设置为这枚令牌。按站内提供的完整值填写，不重复添加 `sk-` 或 `Bearer`。
 2. 找到原程序中的 `https://api.meta.ai/v1`，替换为 `https://meta-api.example.com/v1`。如果原来只填 `https://api.meta.ai`，则换成 `https://meta-api.example.com`。最终网址只能含一个 `/v1`。专用域名不再加 `/muse`。
 3. 原有的 `model`、JSON、轮询间隔和下载路径可以沿用[本次九个示例](history/29-Caddy九模型实测.md)。需要 SDK 时选用示例对应的客户端。官方视频示例使用 JSON，部分 SDK 的视频方法会自动改成 multipart，不能直接套用。
-4. 保存本站任务号 `task_…`。下载建议沿用[官方视频示例](https://dev.meta.ai/docs/muse-video)，向同一 Base URL 拼接 `/videos/{id}/content` 并带原授权。`data.url` 也可能给出原站的绝对地址。只向自己确认过的站点发令牌，不能无条件跟随任意跨域地址。
+4. 保存本站任务号 `task_…`。下载建议沿用[官方视频示例](https://dev.meta.ai/docs/muse-video)，向同一 Base URL 拼接 `/videos/{id}/content` 并带原授权。站点版的 `data.url` 指向本次查询入口，通用版可能给出原站的绝对地址。只向自己确认过的站点发令牌，不能无条件跟随任意跨域地址。
 
 例如使用 OpenAI 兼容的 Python 客户端，只做目录检查时可运行下方示例。令牌通过环境变量提供。**使用已有官方程序时不用另外引入这个库**。
 

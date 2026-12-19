@@ -31,7 +31,7 @@ rc.47 在干净测试副本运行 `sh tests/run-isolated.sh rc47`。使用独立
 
 另取一份空白副本，用 `git show v2.0.5:plugin.js > previous.js` 准备旧版本兼容样本。若另有原 1.4.0 交付物，可放置 `legacy-seed.js`，用于从旧版本建立历史停用渠道。两者都校验摘要。当前仓库不携带旧执行分支。前一个测试项目清理完毕后执行 `sh tests/run-isolated.sh upgrade`。
 
-`upgrade.py` 在隔离宿主准备旧版渠道，测试来回激活。`endpoints.py` 测新建预览与已保存目录。`legacy.py` 在旧版生成合成任务，切换正式版后验证同用户下载、跨用户拒绝与续写。本版在 rc.53 验证了 2.0.5 与 2.1.0 间的来回激活，详见[本版记录](evidence/usage-210.txt)。主场景、兼容、升级、计费使用独立空白副本，各自释放容器、网络和卷。离线和主场景无需旧插件。
+`upgrade.py` 在隔离宿主准备旧版渠道，测试来回激活。`endpoints.py` 测新建预览与已保存目录。`legacy.py` 在旧版生成合成任务，切换正式版后验证同用户下载、跨用户拒绝与续写。此前在 rc.53 验证了 2.0.5 与 2.1.0 间的来回激活，详见[历史记录](evidence/usage-210.txt)。主场景、兼容、升级、计费使用独立空白副本，各自释放容器、网络和卷。离线和主场景无需旧插件。
 
 ## 4. 按官方价验证模拟账本
 
@@ -75,3 +75,7 @@ node tests/caddy-compatibility.mjs
 现行模板还会检查受限路径、非 JSON 视频创建、伪造来源头处理、授权下载和宿主生成的绝对 `data.url`。配置生成器可运行 `python3 -B tests/test_render_caddy.py` 离线测试。脚本只渲染站点文本，不连接服务器。
 
 [公网验收](../docs/history/29-Caddy九模型实测.md)另使用 Mac 官方示例完成。`python3 -B tests/verify_receipts.py` 会一并复算[专用域名的九条明细](evidence/live-caddy-210.csv)，不会向上游提交请求。
+
+## 按域名返回下载地址
+
+`scripts/check.sh` 对通用版和两个示例域名生成的站点版分别运行原版检查。站点版额外验证 9 种域名和请求头组合。`python3 -B tests/test_configure_downloads.py` 验证生成文件和输入边界。上述 Caddy 回环脚本还会调用本地 Python 3 生成站点版，验证客户端伪造转发头时仍使用预期域名。参阅[2.1.1 记录](../docs/history/30-下载地址按入口返回.md)。

@@ -25,4 +25,4 @@ print('PASS historical task reads and download, another user denied',flush=True)
 new=task(dict(previous_video={'video_id':old}))
 assert download(new).content==src
 assert sql('SELECT sum(quota) FROM tasks')=='480000'
-print('PASS continuation of historical task under 2.1.0, 4 + (4 + 4) seconds')
+print('PASS continuation of historical task under 2.1.1, 4 + (4 + 4) seconds')

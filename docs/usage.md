@@ -63,7 +63,7 @@ python3 scripts/muse.py create --meta --previous "$CLIP_URL" --prompt 'Continue 
 python3 scripts/muse.py get --id "$TASK_ID" --out result.mp4
 ```
 
-**回包和权限**　[Meta 官方字段](https://dev.meta.ai/docs/api-reference/videos/schemas)中 `seconds` 是字符串，`duration` 是请求的整数秒数。标准 `POST /v1/videos` 的首包由宿主生成，缺少 `type`、`seconds` 及 `size`，可改用自定义创建路径。两种查询均保留本站身份和状态。仅在当前任务有对应数据时返回提示词、尺寸及用量。`data.url` 指向需站内授权的内容路径，可能是根相对地址。自定义查询可按管理员配置的站点根地址生成绝对地址。只允许把令牌发到自己的可信网关，最稳妥的下载方式始终是自行拼接 `/v1/videos/{id}/content`。插件不会返回官方 CDN 密钥或宿主的免认证下载签名。
+**回包和权限**　[Meta 官方字段](https://dev.meta.ai/docs/api-reference/videos/schemas)中 `seconds` 是字符串，`duration` 是请求的整数秒数。标准 `POST /v1/videos` 的首包由宿主生成，缺少 `type`、`seconds` 及 `size`，可改用自定义创建路径。两种查询均保留本站身份和状态。仅在当前任务有对应数据时返回提示词、尺寸及用量。`data.url` 指向需站内授权的内容路径。[站点版](download-origins.md)按查询入口返回绝对地址。通用版可能给出根相对地址或宿主公开站点地址。只允许把令牌发到自己的可信网关，最稳妥的下载方式始终是自行拼接 `/v1/videos/{id}/content`。插件不会返回官方 CDN 密钥或宿主的免认证下载签名。
 
 审核失败时保留 `error.retryable` 和上游可用的 `error.block_reasons`，筛选每条的 `rule`、`content_type`。缺少重试标志时保守返回 false。`true` 只表示另建任务可能成功，不会自动重发创建请求。创建断线先核查站内记录。插件只在用量不完整时额外查询原任务，不控制宿主的全站重试配置。同步鉴权、额度不足、限流等错误可能由宿主先行返回。
 

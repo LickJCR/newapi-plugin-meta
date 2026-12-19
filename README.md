@@ -1,6 +1,6 @@
 # New API Plugin for Meta
 
-**New API Meta 接入插件 · v2.1.0**　[下载 plugin.js 原文件](https://raw.githubusercontent.com/LickJCR/newapi-plugin-meta/v2.1.0/plugin.js) · [安装](docs/installation.md) · [升级与回退](docs/upgrade.md) · [验收记录](docs/verification.md)
+**New API Meta 接入插件 · v2.1.1**　[下载 plugin.js 原文件](https://raw.githubusercontent.com/LickJCR/newapi-plugin-meta/v2.1.1/plugin.js) · [安装](docs/installation.md) · [升级与回退](docs/upgrade.md) · [验收记录](docs/verification.md)
 
 在原版 New API 后台上传一个 JS 文件，即可用一条 Meta 官方渠道接入文本、图像和 Muse Video 2。继续使用站内令牌、分组、额度、计费和日志。无需修改 New API 源码或镜像。可选的代理配置与插件安装相互独立。
 
@@ -10,6 +10,7 @@
 | 同一条渠道提供文本、图片和视频 | [九个已实测模型](#模型范围) · [模型公式与工具价格](docs/billing.md) |
 | 从 Meta 官方接口迁移，尽量只换地址和 Key | [选择客户端地址](#选择客户端地址) · [按程序拼接方式填写](docs/official-api-compatibility.md) |
 | 保留 `/v1/videos` 路径，并在创建时拿到 `type` 和 `seconds` | [Docker 与 1Panel 分步教程](docs/caddy-docker.md) · [站点模板](deploy/compatibility/caddy/Caddyfile.example) · [配置生成器](scripts/render_caddy.py) |
+| 让 `data.url` 在两个域名分别指向当前入口 | [生成并安装 2.1.1 站点版](docs/download-origins.md) · [旧任务双入口实测](docs/history/30-下载地址按入口返回.md) |
 | 已有 Meta 代码，想看哪些可以直接使用 | [Mac 实测的官方示例和结果](docs/history/29-Caddy九模型实测.md) · [九笔脱敏账单](tests/evidence/live-caddy-210.csv) |
 | 给个人或分发商发令牌，评估项目隔离 | [文件、历史和多把 Key 的方案](docs/resource-isolation-plan.md)，仅为评估 |
 | 升级旧插件或处理连接、模型、计费问题 | [升级清单](docs/upgrade.md) · [常见问题](#常见问题) · [网络出口](#网络出口) |
@@ -27,10 +28,12 @@
 
 ## 安装与配置
 
-以下步骤适用于 rc.53。已有渠道从 2.0.5 升级时，先等在途任务结束，保留原插件键、渠道和旧版本，上传并激活 2.1.0 后核对原配置。[回退方法](docs/upgrade.md)
+以下步骤适用于 rc.53。已有渠道从 2.0.5 或 2.1.0 升级时，先等在途任务结束，保留原插件键、渠道和旧版本，上传并激活 2.1.1 后核对原配置。[回退方法](docs/upgrade.md)
 
-1. **下载单文件。** 保存 [固定版本的 JS 原文件](https://raw.githubusercontent.com/LickJCR/newapi-plugin-meta/v2.1.0/plugin.js)。若浏览器显示源码，使用「另存为」。后台只上传 `plugin.js`，无需复制文件到容器。
-2. **安装并激活。** 用超级管理员进入「任务插件」`/task-plugins`，开启插件总开关，在「已安装 → 上传插件」选择文件。确认显示 **Meta**、版本 **2.1.0**、标识 `meta-muse-video`，已启用且当前版本已激活。
+如果只安装通用版，按下方步骤操作。如果需要按域名返回视频链接，先用[站点配置工具](docs/download-origins.md)生成 `out/plugin.js`，在第 2 步直接上传该文件，版本显示为 `2.1.1+site.…`。两种方式都只安装一个插件。
+
+1. **下载单文件。** 保存 [固定版本的 JS 原文件](https://raw.githubusercontent.com/LickJCR/newapi-plugin-meta/v2.1.1/plugin.js)。若浏览器显示源码，使用「另存为」。后台只上传 `plugin.js`，无需复制文件到容器。
+2. **安装并激活。** 用超级管理员进入「任务插件」`/task-plugins`，开启插件总开关，在「已安装 → 上传插件」选择文件。确认显示 **Meta**、版本 **2.1.1**、标识 `meta-muse-video`，已启用且当前版本已激活。
 3. **单独创建渠道。** 进入「渠道」`/channels` →「新增」，按下表填写。只开视频时可以只选视频型号。按需添加其他模型，保存后重新打开核对。
 4. **配置计费。** 在「系统设置 → 计费与支付 → 模型定价」配置对应模型、插件覆盖项、工具价格和测试模型。先核对价格再给客户分配访问权限。
 5. **验证与发令牌。** 检查模型目录、渠道和分组，给客户创建受限站内令牌。客户只拿站点地址和站内令牌，Meta 官方 Key 留在渠道里。
@@ -109,7 +112,13 @@ curl -fsS "$NEW_API_BASE_URL/v1/models" \
 
 如果客户端自行追加 `/v1/videos`，去掉表中地址末尾的 `/v1`。某些 SDK 使用绝对路径会丢弃 `/muse` 前缀。官方视频接口使用 JSON，默认上传 multipart 的 SDK 需要单独核对。[地址选择、返回字段与限制](docs/official-api-compatibility.md)
 
-**对接一次，九个型号共用。** 客户端若已有 Meta 官方示例，把 `https://api.meta.ai/v1` 换成专用域名的 `https://meta-api.example.com/v1`，把 `MODEL_API_KEY` 换成站内令牌。服务端的官方 Key 留在 New API。标准视频下载仍需授权。`data.url` 可能使用普通站的公开域名，官方示例自行拼接 `/videos/{id}/content` 就能一直用专用域名。
+**对接一次，九个型号共用。** 客户端若已有 Meta 官方示例，把 `https://api.meta.ai/v1` 换成专用域名的 `https://meta-api.example.com/v1`，把 `MODEL_API_KEY` 换成站内令牌。服务端的官方 Key 留在 New API。标准视频下载仍需授权。官方示例自行拼接 `/videos/{id}/content`，可一直用专用域名。直接读取 `data.url` 的程序建议安装站点版，按本次查询入口返回 HTTPS 绝对地址。
+
+**下载域名跟随入口**　2.1.0 与 Caddy 已经支持标准路径。2.1.1 站点版还能让同一条旧任务在通用站返回通用站地址，在兼容站返回兼容站地址。把下面两个域名依次替换成通用站和兼容站，在项目根目录执行，再上传生成的 `out/plugin.js`。不要把其他平台的站点版装到自己的站点。
+
+```sh
+python3 -B scripts/configure_downloads.py gateway.example.com meta-api.example.com
+```
 
 **给站长**　已有 Docker 版 Caddy 时无需再开一个容器。可以在仓库根目录运行 `python3 scripts/render_caddy.py meta-api.example.com newapi:3000` 生成独立站点块。示例使用同一 Docker 网络内的服务名。替换成真实专用域名和内部目标，按[DNS、备份、校验、热加载和回退步骤](docs/caddy-docker.md)操作。不要把新规则直接套在通用域名上。
 
@@ -133,7 +142,7 @@ python3 scripts/muse.py create --meta \
 
 | 现象 | 优先检查 |
 |---|---|
-| 上传提示未知字段 `channelConfig` | 确认下载的 JS 是 2.1.0，检查宿主版本，按 [rc.47 视频模式](docs/compatibility.md)安装 |
+| 上传提示未知字段 `channelConfig` | 确认下载的 JS 是 2.1.1，检查宿主版本，按 [rc.47 视频模式](docs/compatibility.md)安装 |
 | 官方目录偶尔为空或少了视频 | 保存并重开渠道，确认团队、Key、模型权限和出口。不要用空结果覆盖已有勾选 |
 | 后台可见，客户的 `/v1/models` 没有 | 检查模型是否已加入并保存、渠道启用、分组、令牌白名单及价格 |
 | 点测试报 `model_price_error` | 视频使用任务表达式。用独立零价的目录检查，保留视频原定价 |
@@ -146,6 +155,8 @@ python3 scripts/muse.py create --meta \
 只有在对照测试确认需要时才调整出口。已有可用 IPv6 的 Docker 主机见[安装、检查、更新和卸载](docs/ipv6.md)。仅有 IPv4 时可在 Meta 渠道填[独立 SOCKS5H 地址](docs/proxy.md)。这些设置影响网关访问 Meta 的路径。上面的 Caddy 规则只处理客户访问网关时的路径。
 
 ## 验证与维护
+
+v2.1.1 通用版在原版 rc.47 和 rc.53 分别通过 222、373 项运行时检查。站点版分别通过 231、382 项。正式站用同一条历史视频完成三种查询和两个域名下载的[真实复查](docs/history/30-下载地址按入口返回.md)，没有新增消费。
 
 v2.1.0 在 rc.47 通过 222 项运行时检查，在 rc.53 通过 373 项。rc.53 正式站有九模型 86 笔真实请求记录，含两笔外链视频退款。正向补扣、缺用量和审核失败使用模拟上游。后续另经 Docker Caddy 完成[九模型 9 笔公网实测](docs/history/29-Caddy九模型实测.md)，两张图片和 10 秒视频解码通过，站内净扣 447,604 额度。两轮账单分开记录。
 

@@ -1,13 +1,14 @@
 // Use real Caddy and the checked-in plugin. Both endpoints are loopback-only.
 // The task service is synthetic. No New API installation, credentials or paid calls.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const read = path => readFile(new URL('../' + path, import.meta.url));
@@ -27,6 +28,7 @@ globalThis.utils = {
   hmacSHA256: (data, key) => createHmac('sha256', key).update(data).digest('hex')
 };
 const plugin = await import('data:text/javascript;base64,' + code.toString('base64'));
+let sitePlugin;
 const prefix = '/muse/v1/videos';
 for (const path of [prefix, prefix + '/:task_id', prefix + '/:task_id/content']) {
   assert.ok(plugin.meta.routes.some(route => route.path === path), path);
@@ -83,7 +85,8 @@ const app = http.createServer(async (req, res) => {
             url: 'https://gateway.example.com/v1/tasks/' + id + '/artifacts/video/content?grant=dummy'
           }};
         }
-        return send(200, plugin.native.showVideo(ctx, task));
+        ctx.requestHeaders = {'X-Forwarded-Host': req.headers['x-forwarded-host']};
+        return send(200, (sitePlugin || plugin).native.showVideo(ctx, task));
       }
     }
     send(200, {passthrough: true});
@@ -145,6 +148,16 @@ async function workflow(base, name, viaProxy) {
 }
 
 const temp = await mkdtemp(join(tmpdir(), 'meta-caddy-'));
+function readViaCaddy(site, host, spoof) {
+  return new Promise((resolve, reject) => {
+    const url = site + '/v1/videos/task_demo_2?artifact=1';
+    http.get(url, {headers: {...headers, Host: host, 'X-Forwarded-Host': spoof}}, res => {
+      let data = '';
+      res.on('data', chunk => { data += chunk; });
+      res.on('end', () => resolve([res.statusCode, data]));
+    }).on('error', reject);
+  });
+}
 let caddy;
 try {
   const upstream = await listen(app);
@@ -154,7 +167,7 @@ try {
   await writeFile(join(temp, 'Caddyfile'), '{\n\tadmin off\n\tdefault_bind 127.0.0.1\n\tauto_https off\n}\n' + template);
   caddy = spawn(process.env.CADDY_BIN || 'caddy', ['run', '--config', 'Caddyfile'], {
     cwd: temp, stdio: ['ignore', 'ignore', 'pipe'],
-    env: {PATH: process.env.PATH, HOME: temp, META_SITE: site, NEW_API_UPSTREAM: upstream}
+    env: {PATH: process.env.PATH, HOME: temp, META_SITE: 'http://:' + new URL(site).port, NEW_API_UPSTREAM: upstream}
   });
   let logs = '';
   caddy.stderr.on('data', data => { logs += data; });
@@ -206,6 +219,22 @@ try {
   assert.equal(seen.length, before);
   assert.equal(jobs.size, 4);
   console.log('PASS body, query string, unchanged paths, no duplicate jobs, auth and site scope');
+  const output = join(temp, 'plugin.js');
+  const primary = 'gateway.example.com', compat = 'meta-api.example.com';
+  execFileSync('python3', ['-B', fileURLToPath(new URL('../scripts/configure_downloads.py', import.meta.url)),
+    primary, compat, '-o', output]);
+  const bound = await readFile(output);
+  sitePlugin = await import('data:text/javascript;base64,' + bound.toString('base64'));
+  for (const [host, spoof, expected] of [
+    [compat, primary, compat], [primary, compat, primary], [compat, 'outside.invalid', compat],
+    [compat + ':443', 'outside.invalid', compat], [primary, 'outside.invalid', primary]
+  ]) {
+    const [status, data] = await readViaCaddy(site, host, spoof);
+    assert.equal(status, 200);
+    assert.equal(JSON.parse(data).data.url, 'https://' + expected + '/v1/videos/task_demo_2/content');
+  }
+  assert.equal(jobs.size, 4);
+  console.log('PASS Caddy host selection for the same task, client forwarded host ignored');
 } finally {
   if (caddy?.pid && caddy.exitCode === null && caddy.signalCode === null) {
     const exited = once(caddy, 'exit');

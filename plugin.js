@@ -1,6 +1,9 @@
 // Meta Model API. New API v1 task + provider hooks. One upload, no external dependencies.
 const MODEL = "muse-video-2.0";
 const BASE = "https://api.meta.ai";
+// Optional deployment setting, generated offline by scripts/configure_downloads.py.
+// A request can select a known origin, but can never supply one.
+const DOWNLOAD_SITES = null;
 const RATIO = ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"];
 const SIZE = ["1280x720", "720x1280", "960x720", "720x960", "720x720", "1680x720"];
 const HTTPS_RESERVE = 30;
@@ -54,7 +57,7 @@ const providerMeta = providerHost ? {
       [RESPONSES,GENERATE,EDIT].includes(path) ? {converter:"plugin"} : {converter:"none",pass_through_body_enabled:true}))),
 } : {};
 export const meta = {
-  apiVersion: 1, key: "meta-muse-video", version: "2.1.0",
+  apiVersion: 1, key: "meta-muse-video", version: "2.1.1",
   name: "Meta", author: {name: "Muse integration"},
   description: providerHost ? {en:"Official Meta API. Select priced models. Voice models are catalog only.",zh:"Meta 官方。仅选择已定价的兼容模型，两个语音型号仅展示。"} :
     {en:"Video only on this New API version. Save the video model manually.",zh:"当前宿主支持视频任务。仅添加 muse-video-2.0，保存后通过 /muse/v1/check 检查上游。"},
@@ -712,6 +715,15 @@ function failure(d) {
 // Use a public gateway task ID only. Neither the upstream URL nor a signed
 // artifact grant is suitable for inclusion in ordinary video responses.
 function contentPath(task) {return "/v1/videos/"+id(task.task_id)+"/content";}
+function configuredContentURL(ctx,task) {
+  // Stock openai_video.render only receives the protocol and operation.
+  // The Caddy compatibility site routes queries through native.showVideo,
+  // where the reverse proxy supplies a canonical X-Forwarded-Host.
+  const forwarded=ctx && ctx.requestHeaders && ctx.requestHeaders["X-Forwarded-Host"];
+  const host=typeof forwarded==="string" ? forwarded.toLowerCase().replace(/:443$/,"") : "";
+  const site=host===DOWNLOAD_SITES.compat ? DOWNLOAD_SITES.compat : DOWNLOAD_SITES.primary;
+  return "https://"+site+contentPath(task);
+}
 function videoError(e,code) {
   const message=code==="content_policy_violation"?"Video blocked by content policy":
     code==="invalid_request"?"Invalid video request. Check source links, size, frame rate and duration.":
@@ -741,7 +753,8 @@ export const protocols = {openai_video:{
     if(task.status==="SUCCESS") {
       const usage=measuredUsage(task.data);
       if(Object.keys(usage).length) out.usage=usage;
-      if(task.task_id && !nonVideo(task.data)) out.data={url:contentPath(task)};
+      if(task.task_id && !nonVideo(task.data))
+        out.data={url:DOWNLOAD_SITES ? configuredContentURL(null,task) : contentPath(task)};
     }
     if(task.status==="FAILURE") {
       const e=task.data && task.data.error;
@@ -776,7 +789,9 @@ export const native = {
     if(submitted && typeof submitted.prompt==="string" && submitted.prompt.length<=64000)
       out.prompt=submitted.prompt;
     const artifact=ctx.artifacts && ctx.artifacts.video;
-    if(task.status==="SUCCESS" && artifact && typeof artifact.url==="string") {
+    if(task.status==="SUCCESS" && DOWNLOAD_SITES) {
+      out.data={url:configuredContentURL(ctx,task)};
+    } else if(task.status==="SUCCESS" && artifact && typeof artifact.url==="string") {
       // No bearer grant, CDN link or upstream id may be exposed.
       const path=artifact.url.split("?")[0];
       const suffix="/v1/tasks/"+out.id+"/artifacts/video/content";
