@@ -1,8 +1,10 @@
-# v2.3.0 资源服务隔离验收
+# v2.3.0 资源服务验收
 
-[实现与证据](history/32-独立SQLite与逐用户隔离.md) · [安装](resources.md) · [迁移](resource-migration.md)
+[隔离环境](history/32-独立SQLite与逐用户隔离.md) · [生产与对账](history/33-独立资源服务生产升级与实测.md) · [安装](resources.md) · [迁移](resource-migration.md)
 
-插件 SHA-256 为 `06bbec04246868cfbc66c9c51cba91eff4c4ec15c950dd1271a228178fc17e3b`。原版 rc.47 和 rc.53 的插件离线检查通过。资源服务实测原版 rc.53、Docker、Caddy、SQLite、模拟 Meta 和浏览器。生产未升级，本次没有调用真实 Meta。
+插件 SHA-256 为 `06bbec04246868cfbc66c9c51cba91eff4c4ec15c950dd1271a228178fc17e3b`。原版 rc.47 和 rc.53 的插件离线检查通过。资源服务在 rc.53 隔离环境中验证了 Docker、Caddy、SQLite、模拟上游、浏览器操作和旧文件迁移。
+
+生产从 2.2.0 升至 2.3.0，核对全部 14 条历史任务。旧站未存有个人文件、项目成员或分享。Mac 通过两个 HTTPS 入口实测账号共享、按 Key 隔离、恢复共享、独立账号拒绝和两次真实视频生成。两条任务共扣 480,000 额度，按本站配置折合 0.96 美元。迁移后的 SQLite 备份经独立容器验证，共 16 条任务，均可核对创建令牌。
 
 ## v2.2.0 通用插件与资源服务验收
 

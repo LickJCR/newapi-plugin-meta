@@ -125,12 +125,8 @@ const visible = `((?2='' AND ` + owned + `) OR (?2<>'' AND NOT EXISTS(SELECT 1 F
 
 func (a *app) domains(ctx context.Context, id string) (string, string) {
 	var p, q string
-	// Before a channel has been reconciled, only use a pair common to all
-	// configured Meta channels. Otherwise leave the original relative link.
-	e := a.db.QueryRowContext(ctx, `select main,compat from sites
- where channel_id=(select channel_id from video where id=?1)
- or ((select channel_id from video where id=?1)=0 and
- (select count(*) from (select distinct main,compat from sites))=1) limit 1`, id).Scan(&p, &q)
+	e := a.db.QueryRowContext(ctx, `select s.main,s.compat from sites s
+ join video v on v.channel_id=s.channel_id where v.id=?`, id).Scan(&p, &q)
 	if e != nil {
 		return "", ""
 	}

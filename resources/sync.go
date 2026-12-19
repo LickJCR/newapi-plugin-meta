@@ -68,6 +68,8 @@ type logRow struct {
 type siteRow struct {
 	ID                int64
 	Type              int
+	Status            int
+	BaseURL           string `json:"base_url"`
 	Setting, Settings string
 }
 
@@ -153,11 +155,17 @@ func (a *app) sync(ctx context.Context, reader io.Reader) error {
 		return e
 	}
 	sites := map[int64][2]string{}
+	livePairs := map[[2]string]bool{}
 	e = pages(a, r, "channel/?type=61", func(c siteRow) error {
 		var s struct {
 			Plugin string `json:"task_plugin_key"`
 		}
 		if c.Type != 61 || json.Unmarshal([]byte(c.Setting), &s) != nil || s.Plugin != pluginKey {
+			return nil
+		}
+		// Retired third-party channels can still have the original plugin key.
+		// Never let them supply a download origin for official Meta tasks.
+		if c.ID <= 0 || (c.BaseURL != "" && strings.TrimSuffix(c.BaseURL, "/") != "https://api.meta.ai") {
 			return nil
 		}
 		var x struct {
@@ -175,6 +183,9 @@ func (a *app) sync(ctx context.Context, reader io.Reader) error {
 			}
 		}
 		sites[c.ID] = [2]string{x.Config.Primary, x.Config.Compat}
+		if c.Status == 1 {
+			livePairs[sites[c.ID]] = true
+		}
 		return nil
 	})
 	if e != nil {
@@ -233,6 +244,15 @@ func (a *app) sync(ctx context.Context, reader io.Reader) error {
 	defer tx.Rollback()
 	if _, e = tx.Exec("delete from sites"); e != nil {
 		return e
+	}
+	// Channel zero means a new submission whose actual channel is not yet
+	// known. A fallback is safe only for one unambiguous set of live origins.
+	if len(livePairs) == 1 {
+		for pair := range livePairs {
+			if _, e = tx.Exec("insert into sites values(0,?,?)", pair[0], pair[1]); e != nil {
+				return e
+			}
+		}
 	}
 	for channel, pair := range sites {
 		if _, e = tx.Exec("insert into sites values(?,?,?)", channel, pair[0], pair[1]); e != nil {

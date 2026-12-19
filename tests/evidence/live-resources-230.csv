@@ -1,0 +1,3 @@
+case,model,path,stream,input_tokens,cached_tokens,output_tokens,search_actions,search_queries,images,input_seconds,output_seconds,charged_quota
+account_text,muse-video-2.0,videos,0,0,0,0,0,0,0,0,4,160000
+token_file_edit,muse-video-2.0,videos,0,0,0,0,0,0,0,4,4,320000

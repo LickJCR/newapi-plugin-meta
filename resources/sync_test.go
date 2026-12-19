@@ -113,3 +113,60 @@ func TestOtherProvider(t *testing.T) {
 		t.Fatal("other provider indexed")
 	}
 }
+
+func TestDomainSelectionAcrossRetiredChannels(t *testing.T) {
+	db := testStore(t)
+	ctx := context.Background()
+	makeSite := func(id int64, status int, base, host string) siteRow {
+		return siteRow{ID: id, Type: 61, Status: status, BaseURL: base, Setting: `{"task_plugin_key":"meta-muse-video"}`, Settings: fmt.Sprintf(`{"plugin_config":{"primary_domain":%q}}`, host)}
+	}
+	official := "https://api.meta.ai"
+	sites := []siteRow{
+		makeSite(1, 1, official, "gateway.example.com"),
+		makeSite(2, 2, "https://other.invalid", ""),
+		makeSite(3, 2, official, "old.example.com"),
+		makeSite(4, 1, official+"/", "gateway.example.com"),
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var data any
+		switch r.URL.Path {
+		case "/api/user/self":
+			data = managementUser{ID: 1, Status: 1, Role: 100}
+		case "/api/channel/":
+			data = dict{"items": sites, "page": 1, "total": len(sites)}
+		case "/api/task":
+			data = dict{"items": []any{}, "page": 1, "total": 0}
+		default:
+			t.Error("unexpected path")
+		}
+		json.NewEncoder(w).Encode(dict{"success": true, "data": data})
+	}))
+	defer server.Close()
+	base, _ := url.Parse(server.URL)
+	a := app{db: db, base: base, transport: &http.Transport{}}
+	for _, channel := range []int{0, 1, 2, 3} {
+		_, e := db.Exec("insert into video(id,owner_id,token_id,created_at,status,channel_id) values(?,1,1,1,'SUCCESS',?)", fmt.Sprintf("task_%d", channel), channel)
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	for _, test := range []struct {
+		status     int
+		host, want string
+	}{
+		{1, "gateway.example.com", "gateway.example.com"},
+		{1, "second.example.com", ""},
+		{2, "second.example.com", "gateway.example.com"},
+	} {
+		sites[3] = makeSite(4, test.status, official, test.host)
+		if e := a.sync(ctx, strings.NewReader("local-test")); e != nil {
+			t.Fatal(e)
+		}
+		for i, want := range []string{test.want, "gateway.example.com", "", "old.example.com"} {
+			got, _ := a.domains(ctx, fmt.Sprintf("task_%d", i))
+			if got != want {
+				t.Fatalf("channel %d got %q, want %q", i, got, want)
+			}
+		}
+	}
+}

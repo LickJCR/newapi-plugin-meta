@@ -41,13 +41,23 @@ def charge(row):
     return int((amount*units).to_integral_value(rounding=ROUND_HALF_UP))
 
 
-for version in ('205', '210', 'caddy-210'):
+for version in ('205', '210', 'caddy-210', 'resources-230'):
     with (root/f'evidence/live-{version}.csv').open(encoding='utf-8') as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == len({(r['model'], r['case']) for r in rows})
-    assert {r['model'] for r in rows} == set(rates) | images | {video}
     for row in rows:
         assert charge(row) == int(row['charged_quota']), (row['model'], row['case'])
+    if version == 'resources-230':
+        assert len(rows) == 2
+        assert all(r['model'] == video and r['path'] == 'videos' and
+                   r['stream'] == r['search_actions'] == '0' for r in rows)
+        assert {r['case']: (r['input_seconds'], r['output_seconds']) for r in rows} == {
+            'account_text': ('0', '4'), 'token_file_edit': ('4', '4')}
+        total = sum(charge(row) for row in rows)
+        assert total == 480000
+        print('PASS', version, len(rows), 'sanitized successful receipts,', total, 'quota, USD', total/units)
+        continue
+    assert {r['model'] for r in rows} == set(rates) | images | {video}
     if version == 'caddy-210':
         assert len(rows) == 9
         for row in rows:
