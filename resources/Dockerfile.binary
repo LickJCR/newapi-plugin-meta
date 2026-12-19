@@ -1,0 +1,6 @@
+FROM scratch
+COPY --chmod=0555 meta-resources /meta-resources
+USER 65532:65532
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 CMD ["/meta-resources", "health"]
+ENTRYPOINT ["/meta-resources"]

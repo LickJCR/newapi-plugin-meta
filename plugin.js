@@ -1,9 +1,6 @@
 // Meta Model API. New API v1 task + provider hooks. One upload, no external dependencies.
 const MODEL = "muse-video-2.0";
 const BASE = "https://api.meta.ai";
-// Optional deployment setting, generated offline by scripts/configure_downloads.py.
-// A request can select a known origin, but can never supply one.
-const DOWNLOAD_SITES = null;
 const RATIO = ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"];
 const SIZE = ["1280x720", "720x1280", "960x720", "720x960", "720x720", "1680x720"];
 const HTTPS_RESERVE = 30;
@@ -45,6 +42,10 @@ const providerHost = typeof utils !== "undefined" &&
 const providerMeta = providerHost ? {
   keyHint: {en:"One official Meta key. Fetch the live catalog, then choose priced models. Leave both voice models unselected.",zh:"仅填官方原始 Key。获取上游目录后按需勾选已定价的模型。请勿勾选两个语音模型。"},
   channelConfig: {type:"object",properties:{
+    primary_domain:{type:"string",title:{en:"Primary download domain",zh:"主站下载域名"},
+      description:{en:"With Meta Resources and Caddy. Hostname only, e.g. api.example.com. Leave blank for stock links.",zh:"配合资源服务和 Caddy。只填域名，如 api.example.com。留空保留原链接。"}},
+    compat_domain:{type:"string",title:{en:"Compatibility download domain",zh:"Meta 兼容下载域名"},
+      description:{en:"With Meta Resources and Caddy. Hostname only, e.g. meta.example.com. No URL or path.",zh:"配合资源服务和 Caddy。只填域名，如 meta.example.com，不填协议和路径。"}},
     catalog_target:{type:"string",default:MODEL,title:{en:"Free catalog check target",zh:"免费目录检查目标"},
       enum:["any"].concat(TARGETS),enumTitles:[{en:"Any visible model",zh:"任意可见模型（渠道连通性）"}].concat(TARGETS.map(n=>({en:n,zh:n}))),
       description:{en:"For the muse-catalog-check test only. Never generates content.",zh:"仅对测试模型 muse-catalog-check 生效，仅查权限，不执行生成。"}},
@@ -57,7 +58,7 @@ const providerMeta = providerHost ? {
       [RESPONSES,GENERATE,EDIT].includes(path) ? {converter:"plugin"} : {converter:"none",pass_through_body_enabled:true}))),
 } : {};
 export const meta = {
-  apiVersion: 1, key: "meta-muse-video", version: "2.1.1",
+  apiVersion: 1, key: "meta-muse-video", version: "2.2.0",
   name: "Meta", author: {name: "Muse integration"},
   description: providerHost ? {en:"Official Meta API. Select priced models. Voice models are catalog only.",zh:"Meta 官方。仅选择已定价的兼容模型，两个语音型号仅展示。"} :
     {en:"Video only on this New API version. Save the video model manually.",zh:"当前宿主支持视频任务。仅添加 muse-video-2.0，保存后通过 /muse/v1/check 检查上游。"},
@@ -234,6 +235,15 @@ export function convertRequest(ctx,req) {
     const search=tools.find(t=>t && (t.type==="web_search" || t.type==="web_search_preview"));
     if(!TEXT_MODELS.includes(req.model) || !search) return {body:req.body,nativeResponse:true};
     return {body:req.body,state:{search:true,preview:search.type==="web_search_preview"}};
+  }
+  // The check has a channel context. Query presenters do not. Mirror the
+  // resource gateway's hostname policy here without blocking paid jobs.
+  for(const field of ["primary_domain","compat_domain"]) {
+    const host=ctx.config && ctx.config[field];
+    if(host===undefined || host==="") continue;
+    check(typeof host==="string" && host.length<=253 &&
+      /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(host),
+      "Invalid "+field+": enter a DNS name only");
   }
   // The dedicated catalog test never submits a generation.
   check(ctx.path===TEST_PATH && req.model===CATALOG_CHECK && req.body &&
@@ -715,15 +725,6 @@ function failure(d) {
 // Use a public gateway task ID only. Neither the upstream URL nor a signed
 // artifact grant is suitable for inclusion in ordinary video responses.
 function contentPath(task) {return "/v1/videos/"+id(task.task_id)+"/content";}
-function configuredContentURL(ctx,task) {
-  // Stock openai_video.render only receives the protocol and operation.
-  // The Caddy compatibility site routes queries through native.showVideo,
-  // where the reverse proxy supplies a canonical X-Forwarded-Host.
-  const forwarded=ctx && ctx.requestHeaders && ctx.requestHeaders["X-Forwarded-Host"];
-  const host=typeof forwarded==="string" ? forwarded.toLowerCase().replace(/:443$/,"") : "";
-  const site=host===DOWNLOAD_SITES.compat ? DOWNLOAD_SITES.compat : DOWNLOAD_SITES.primary;
-  return "https://"+site+contentPath(task);
-}
 function videoError(e,code) {
   const message=code==="content_policy_violation"?"Video blocked by content policy":
     code==="invalid_request"?"Invalid video request. Check source links, size, frame rate and duration.":
@@ -754,7 +755,7 @@ export const protocols = {openai_video:{
       const usage=measuredUsage(task.data);
       if(Object.keys(usage).length) out.usage=usage;
       if(task.task_id && !nonVideo(task.data))
-        out.data={url:DOWNLOAD_SITES ? configuredContentURL(null,task) : contentPath(task)};
+        out.data={url:contentPath(task)};
     }
     if(task.status==="FAILURE") {
       const e=task.data && task.data.error;
@@ -789,9 +790,7 @@ export const native = {
     if(submitted && typeof submitted.prompt==="string" && submitted.prompt.length<=64000)
       out.prompt=submitted.prompt;
     const artifact=ctx.artifacts && ctx.artifacts.video;
-    if(task.status==="SUCCESS" && DOWNLOAD_SITES) {
-      out.data={url:configuredContentURL(ctx,task)};
-    } else if(task.status==="SUCCESS" && artifact && typeof artifact.url==="string") {
+    if(task.status==="SUCCESS" && artifact && typeof artifact.url==="string") {
       // No bearer grant, CDN link or upstream id may be exposed.
       const path=artifact.url.split("?")[0];
       const suffix="/v1/tasks/"+out.id+"/artifacts/video/content";

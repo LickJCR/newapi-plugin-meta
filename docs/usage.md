@@ -63,7 +63,7 @@ python3 scripts/muse.py create --meta --previous "$CLIP_URL" --prompt 'Continue 
 python3 scripts/muse.py get --id "$TASK_ID" --out result.mp4
 ```
 
-**回包和权限**　[Meta 官方字段](https://dev.meta.ai/docs/api-reference/videos/schemas)中 `seconds` 是字符串，`duration` 是请求的整数秒数。标准 `POST /v1/videos` 的首包由宿主生成，缺少 `type`、`seconds` 及 `size`，可改用自定义创建路径。两种查询均保留本站身份和状态。仅在当前任务有对应数据时返回提示词、尺寸及用量。`data.url` 指向需站内授权的内容路径。[站点版](download-origins.md)按查询入口返回绝对地址。通用版可能给出根相对地址或宿主公开站点地址。只允许把令牌发到自己的可信网关，最稳妥的下载方式始终是自行拼接 `/v1/videos/{id}/content`。插件不会返回官方 CDN 密钥或宿主的免认证下载签名。
+**回包和权限**　[Meta 官方字段](https://dev.meta.ai/docs/api-reference/videos/schemas)中 `seconds` 是字符串，`duration` 是请求的整数秒数。标准 `POST /v1/videos` 的首包由宿主生成，缺少 `type`、`seconds` 及 `size`，可改用自定义创建路径。两种查询均保留本站身份和状态。仅在当前任务有对应数据时返回提示词、尺寸及用量。`data.url` 指向需站内授权的内容路径。[资源模式](download-origins.md)按查询入口返回绝对地址。通用版可能给出根相对地址或宿主公开站点地址。只允许把令牌发到自己的可信网关，最稳妥的下载方式始终是自行拼接 `/v1/videos/{id}/content`。插件不会返回官方 CDN 密钥或宿主的免认证下载签名。
 
 审核失败时保留 `error.retryable` 和上游可用的 `error.block_reasons`，筛选每条的 `rule`、`content_type`。缺少重试标志时保守返回 false。`true` 只表示另建任务可能成功，不会自动重发创建请求。创建断线先核查站内记录。插件只在用量不完整时额外查询原任务，不控制宿主的全站重试配置。同步鉴权、额度不足、限流等错误可能由宿主先行返回。
 
@@ -89,7 +89,7 @@ python3 scripts/muse.py get --id "$TASK_ID" --out result.mp4
 
 ## 不可直接替换的部分
 
-[Meta 原生 API](https://dev.meta.ai/docs/api-reference) 有项目级文件和历史列表。本版本没有向所有客户转发共享项目的 `GET /v1/videos`、`/v1/files` 增删查及 Responses 远端会话管理。原版已占用部分路径。调用方应保存本站任务 ID，客户只查询自己提交的任务。JSON 转发会拒绝直接使用共享上游的 `file_id`、`previous_response_id` 等私有句柄，改用内联素材和无状态输入。视频的本站文件 ID 经所属任务解析。
+[兼容域名的资源模式](files-and-history.md)提供本站文件上传、列表、详情、下载、删除、视频输入和账户任务历史。共享授权仅作用于指定资源。基础模式保留原来的插件文件任务。两类 ID 不互通。普通转发仍拒绝共享上游的私有句柄和远程会话。
 
 不要把可见的语音型号接到文本接口或 OpenAI Realtime。两个语音型号在这一版没有可调用路由。本版不保证任意 Meta SDK 调用只改地址和密钥就能工作。
 

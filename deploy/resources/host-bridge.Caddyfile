@@ -1,0 +1,22 @@
+# Optional. Host-network Caddy + loopback-only New API. No additional TCP listener.
+http:// {
+	bind unix//config/meta-link/newapi.sock|0666
+	@edge {
+		method GET POST
+		path_regexp edge ^/(v1/models|(muse/)?v1/videos(/task_[a-zA-Z0-9_-]+)?)$
+	}
+	handle @edge {
+		reverse_proxy 127.0.0.1:18080 {
+			header_up X-Forwarded-For {http.request.header.X-Edge-IP}
+			header_up X-Real-IP {http.request.header.X-Edge-IP}
+			header_up CF-Connecting-IP {http.request.header.X-Edge-IP}
+			header_up X-Forwarded-Proto https
+			header_up -X-Edge-IP
+			header_up -True-Client-IP
+			flush_interval -1
+		}
+	}
+	handle {
+		respond 404
+	}
+}

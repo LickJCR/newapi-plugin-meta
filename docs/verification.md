@@ -1,6 +1,12 @@
-# v2.1.1 下载链接验收
+# v2.2.0 通用插件与资源服务验收
 
-[通用单文件](../plugin.js) · [站点版生成与验证](download-origins.md) · [完整记录](history/30-下载地址按入口返回.md)
+[完整记录](history/31-通用插件与资源服务.md) · [通用文件](../plugin.js) · [资源模式](resources.md)
+
+插件 SHA-256 为 `0767eaf806c6a7efa7757794cec0c2a70657fd46d21b314b8ca3ff36cba3b93b`。rc.47 视频 222 项，rc.53 完整 373 项，Python 38 项。隔离环境验证了真实宿主和模拟上游的编辑、续写与差额结算。生产复查已有视频和文件，无新增收费生成。以下为各版历史证据。
+
+## v2.1.1 历史下载链接验收
+
+[历史单文件及站点版](https://github.com/LickJCR/newapi-plugin-meta/tree/v2.1.1) · [完整记录](history/30-下载地址按入口返回.md)
 
 通用版 SHA-256 为 `af3ae209016a4761ccea456a85c946dcb45720b4c77910dd5cf986b0ae1002de`。站点版使用各自生成时打印的摘要。
 

@@ -29,3 +29,6 @@ pair.json
 deploy/proxy/state.json
 deploy/proxy/tls/
 deploy/proxy/tunnel/
+!/resources/schema.sql
+/resources/meta-resources
+/deploy/resources/secrets/

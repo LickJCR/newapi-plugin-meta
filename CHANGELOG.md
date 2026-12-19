@@ -2,7 +2,9 @@
 
 2026-12-20，时间均按 UTC+8 记录。[详细开发记录](docs/history/README.md) 包含中间失败、环境操作和证据来源。
 
-**2.1.1**　新增可选[站点版生成器](docs/download-origins.md)，按当前查询入口选择可信下载域名。默认通用版保留 2.1.0 地址规则，原始 2.1.0 标签不变。新增[真实双入口下载验收](docs/history/30-下载地址按入口返回.md)。
+**2.2.0**　[统一上传文件与渠道域名](docs/download-origins.md)。新增一个可选的 [Meta Resources 容器](docs/resources.md)，支持个人文件、视频引用、分页历史和项目授权。[升级与验收](docs/history/31-通用插件与资源服务.md)。
+
+**2.1.1**　新增可选[站点版生成器](https://github.com/LickJCR/newapi-plugin-meta/tree/v2.1.1)，按当前查询入口选择可信下载域名。默认通用版保留 2.1.0 地址规则，原始 2.1.0 标签不变。新增[真实双入口下载验收](docs/history/30-下载地址按入口返回.md)。
 
 **兼容域名生产验收**　原版 rc.53 与插件 2.1.0 保持不变。完善[专用站点和 Docker 教程](docs/caddy-docker.md)、离线生成器、路由范围和测试。新增[九模型真实验收](docs/history/29-Caddy九模型实测.md)，归档[数据隔离评估](docs/resource-isolation-plan.md)。旧版模板用户应核对新模板的路径清单，特别是文件库、项目列表和非 JSON 创建的 404 行为。
 

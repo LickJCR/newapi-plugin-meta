@@ -1,0 +1,10 @@
+# Override for Caddy in host network mode. CADDY_LINK must point to a dedicated empty directory.
+services:
+  meta-resources:
+    environment:
+      NEW_API_URL: http://newapi
+      NEW_API_SOCKET: /run/link/newapi.sock
+    ports:
+      - "127.0.0.1:18082:8080"
+    volumes:
+      - ${CADDY_LINK:?Set CADDY_LINK to a dedicated socket directory}:/run/link:ro

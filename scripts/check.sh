@@ -11,7 +11,7 @@ esac
 export EXPECT_META_MODE
 test -z "$(git -C "$NEW_API_SOURCE" status --porcelain)"
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/check" "$tmp/usage.json" "$tmp/https.json" "$tmp/site.js" "$tmp/site.json"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/check" "$tmp/usage.json" "$tmp/https.json"; rmdir "$tmp"' EXIT
 (cd "$NEW_API_SOURCE" && go build -mod=readonly -o "$tmp/check" "$ROOT/tests/verify.go")
 python3 tests/catalog_cases.py
 unset EXPECT_META_VERSION
@@ -24,15 +24,5 @@ python3 tests/https_cases.py > "$tmp/https.json"
 "$tmp/check" test plugin.js --fixture "$tmp/https.json"
 if [ "$EXPECT_META_MODE" = provider ]; then
   "$tmp/check" test plugin.js --fixture tests/catalog-fixture.json
-fi
-python3 -B scripts/configure_downloads.py gateway.example.com meta-api.example.com -o "$tmp/site.js"
-python3 -B tests/https_cases.py gateway.example.com meta-api.example.com > "$tmp/site.json"
-EXPECT_META_VERSION='2.1.1+site.562f50ed7ae8' "$tmp/check" routes "$tmp/site.js"
-"$tmp/check" lint "$tmp/site.js"
-"$tmp/check" test "$tmp/site.js" --fixture tests/fixture.json
-"$tmp/check" test "$tmp/site.js" --fixture "$tmp/usage.json"
-"$tmp/check" test "$tmp/site.js" --fixture "$tmp/site.json"
-if [ "$EXPECT_META_MODE" = provider ]; then
-  "$tmp/check" test "$tmp/site.js" --fixture tests/catalog-fixture.json
 fi
 test -z "$(git -C "$NEW_API_SOURCE" status --porcelain)"

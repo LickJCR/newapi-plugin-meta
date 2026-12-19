@@ -2,7 +2,6 @@
 
 import copy
 import json
-import sys
 from pathlib import Path
 
 fixture = json.loads(Path(__file__).with_name("fixture.json").read_text())
@@ -362,30 +361,4 @@ case(
         data=dict(url="/v1/videos/task_ABC/content"),
     ),
 )
-if len(sys.argv) > 1:
-    # Exercise the same fixtures with a site-bound plugin, including old tasks.
-    primary, compat = sys.argv[1:]
-    path = "/v1/videos/task_ABC/content"
-    for row in new:
-        reply = row.get("expected")
-        if isinstance(reply, dict) and reply.get("data", {}).get("url"):
-            reply["data"] = {"url": "https://" + primary + path}
-    for name, host, target in [
-        ("default", None, primary),
-        ("primary", primary, primary),
-        ("compat", compat, compat),
-        ("compat https port", compat.upper() + ":443", compat),
-        ("lookalike", compat + ".invalid", primary),
-        ("multiple", compat + ", injected.invalid", primary),
-        ("userinfo", compat + "@injected.invalid", primary),
-        ("wrong port", compat + ":8443", primary),
-        ("path", compat + "/redirect", primary),
-    ]:
-        headers = {"Host": "injected.invalid", "X-Forwarded-Proto": "http"}
-        if host is not None:
-            headers["X-Forwarded-Host"] = host
-        ctx = dict(requestHeaders=headers, artifacts=dict(video=dict(
-            url="https://outside.invalid/v1/tasks/task_ABC/artifacts/video/content?grant=private")))
-        case("fixed download " + name, "native/showVideo", [ctx, done],
-             dict(expected, data={"url": "https://" + target + path}))
 print(json.dumps(dict(cases=new)))

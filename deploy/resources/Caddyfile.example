@@ -1,0 +1,85 @@
+# Replace both example sites. Keep the primary site's existing settings.
+# The primary route is for authenticated single-job reads only.
+(meta_resource_route) {
+	reverse_proxy {$META_RESOURCES:meta-resources:8080} {
+		header_up X-Edge-IP {remote_host}
+		flush_interval -1
+	}
+}
+
+gateway.example.com {
+	@metaSingle {
+		method GET
+		path_regexp metaSingle ^/(muse/)?v1/videos/task_[a-zA-Z0-9_-]+$
+	}
+	handle @metaSingle {
+		# GET only. A connection failure may fall back to stock links.
+		reverse_proxy {$META_RESOURCES:meta-resources:8080} {$NEW_API_UPSTREAM:newapi:3000} {
+			lb_policy first
+			lb_try_duration 1s
+			fail_duration 5s
+			header_up X-Edge-IP {remote_host}
+			header_up X-Real-IP {remote_host}
+			header_up CF-Connecting-IP {remote_host}
+			header_up -True-Client-IP
+		}
+	}
+	handle {
+		reverse_proxy {$NEW_API_UPSTREAM:newapi:3000}
+	}
+}
+
+meta.example.com {
+	encode zstd gzip
+	request_body {
+		max_size 96MB
+	}
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+	@files {
+		method GET HEAD POST DELETE
+		path_regexp files ^/v1/files(/file-[0-9]{20,42}(/content)?)?$
+	}
+	@history {
+		method GET
+		path /v1/videos
+	}
+	@metaCreate {
+		method POST
+		path /v1/videos
+		header_regexp metaJSON Content-Type "(?i)^application/json([[:space:]]*;.*)?$"
+	}
+	@metaRead {
+		method GET
+		path_regexp metaRead ^/v1/videos/task_[a-zA-Z0-9_-]+$
+	}
+	@metaAPI path_regexp metaAPI ^/v1/(videos/task_[a-zA-Z0-9_-]+/content|models|chat/completions|messages|responses|images/(generations|edits))$
+	handle @files {
+		import meta_resource_route
+	}
+	handle @history {
+		import meta_resource_route
+	}
+	handle @metaCreate {
+		rewrite * /muse/v1/videos
+		import meta_resource_route
+	}
+	handle @metaRead {
+		rewrite * /muse{path}
+		import meta_resource_route
+	}
+	handle @metaAPI {
+		reverse_proxy {$NEW_API_UPSTREAM:newapi:3000} {
+			header_up X-Real-IP {remote_host}
+			header_up CF-Connecting-IP {remote_host}
+			header_up -True-Client-IP
+			flush_interval -1
+		}
+	}
+	handle {
+		respond 404
+	}
+}
