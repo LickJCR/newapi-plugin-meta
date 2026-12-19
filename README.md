@@ -1,60 +1,68 @@
 # New API Plugin for Meta
 
-**New API Meta 接入插件 · v2.3.1**　[查看并下载 plugin.js](plugin.js) · [安装](docs/installation.md) · [升级与回退](docs/upgrade.md) · [验收记录](docs/verification.md)
+**New API Meta 接入插件 · v2.3.1**　[下载 plugin.js](https://raw.githubusercontent.com/LickJCR/newapi-plugin-meta/main/plugin.js) · [查看源码](plugin.js) · [完整版安装教程](docs/full-install.md) · [升级与回退](docs/upgrade.md) · [验收记录](docs/verification.md)
 
-在原版 New API 后台上传一个 JS 文件，用一条 Meta 官方渠道接入文本、图像和 Muse Video 2。保留站内令牌、分组、额度、计费与日志。所有站点使用同一份插件，无须改 New API 源码、定制镜像或用 Python 生成 JS。
+三种方案共用一个 `plugin.js`，都保留原版 New API 的账号、令牌、渠道、分组、计费和日志，无需改源码或定制镜像。部署由站长完成。**如果你只拿到了站内 Key，直接看[客户端怎么填](#选择客户端地址)**。
+
+## 三种方案怎么选
+
+| 你希望做到哪一步 | 选这个方案 | 站长需要配合做什么 |
+|---|---|---|
+| 能发文字、画图、生成和下载视频 | [基础版](#基础版) | 有后台管理权限，上传插件，配置官方渠道和价格 |
+| 现有代码走 `/v1/videos`，创建时就要读到 `type` 和 `seconds` | [兼容版](#兼容版) | 在基础版上增加一个 HTTPS 子域名，配置 Caddy 转发视频请求 |
+| 还要上传文件、翻看视频历史，或限制每把 Key 能看到的内容 | [完整版](#完整版) | 有服务器和 Docker 管理权限，接入两个域名，部署 Caddy 和 Meta Resources，备份资源数据 |
+
+**新站可以直接装完整版。** 已装基础版或兼容版，可[沿用原渠道升级](#从基础版升级到完整版)。站点能直连 Meta 时，三种方案都无需额外代理。只有上游线路有问题时才考虑 [IPv6 或 SOCKS5H](#网络出口)。
+
+[功能对比](#功能对比) · [准备工作](#站长快速开始) · [检查连接](#检查连接) · [模型清单](#模型范围) · [视频价格](#视频怎么收费) · [常见问题](#常见问题)
+
+### 功能对比
+
+以下按原版 New API `v1.0.0-rc.53` 和本项目提供的配置对比。表中“历史”指客户用 API 分页查自己的视频，三种方案都保留 New API 原有的后台任务记录。
+
+| 功能 | 基础版 | 兼容版 | 完整版 |
+|---|---|---|---|
+| 需要几个域名 | 1 个主站 | 主站 + 兼容域名 | 主站 + 兼容域名 |
+| 额外部署 | 无 | 可复用已有 Caddy | 一键方案运行官方 Caddy 和资源服务两个容器 |
+| 资源数据库 | 无 | 无 | 独立 SQLite 持久化，不在原库加表 |
+| [六个文本、两个图片、一个视频模型](#模型范围) | 按需开通 | 按需开通 | 按需开通 |
+| 文生视频、HTTPS 外链编辑和续写 | 支持 | 支持 | 支持 |
+| 视频预扣、按有效用量结算、失败退款 | 支持 | 支持 | 支持 |
+| 创建即返回 `type`、`seconds` | 主站改用 `/muse/v1/videos` | 兼容域名用 `/v1/videos` | 兼容域名用 `/v1/videos` |
+| 用站内 Key 按任务号查进度和下载 | 主站 | 两个域名均可 | 两个域名均可 |
+| 查询结果 `data.url` 自动跟随所用域名 | 不提供 | 不提供 | 配好双域名并同步后支持 |
+| 本站 `/v1/files` 上传、读取、删除和视频 `file_id` 引用 | 不提供 | 不提供 | 兼容域名支持 |
+| 本站 `GET /v1/videos` 分页历史 | 不提供 | 不提供 | 兼容域名支持 |
+| 按用户选择账号共享或逐 Key 隔离 | 沿用原版权限 | 沿用原版权限 | 站长可逐人设置 |
+| 项目成员查看摘要、按授权复用文件 | 不提供 | 不提供 | 账号级可授权 |
 
 ## 站长快速开始
 
-使用 Docker 版原版 New API rc.53，想同时提供**文件、视频历史、双域名和逐用户隔离**，请先阅读[完整版一键安装教程](docs/full-install.md)。准备两个域名、一个已初始化的原版站和官方 Key，在服务器终端运行以下命令。
+### 先确认宿主版本
 
-```bash
-sudo git clone https://github.com/LickJCR/newapi-plugin-meta.git /opt/newapi-plugin-meta
-cd /opt/newapi-plugin-meta
-sudo ./meta install
-```
+在浏览器打开主站地址加 `/api/status`，例如 `https://gateway.example.com/api/status`，看 `data.version`。本文以 [rc.53](docs/installation.md) 为例。**rc.47 只用同一份插件的视频模式**，手动添加 `muse-video-2.0`，用 `POST /muse/v1/check` 检查上游可见性。请按 [rc.47 专用步骤](docs/compatibility.md) 操作。其他版本先在测试站验证。
 
-没有反代时选 `direct`。已有 1Panel、Nginx 或 Caddy 时选 `proxy`，再按教程将两个网站接入生成的配置。日常运行 `sudo ./meta` 打开安装、检查、升级、备份、验证、恢复和卸载菜单。默认卸载保留数据。原版业务库另行备份。[隔离实测](docs/history/35-完整版安装与恢复演练.md)
+### 先认清两个域名和两把 Key
 
-## 插件与部署方式
-
-**需要文件、历史或按 Key 隔离时**，rc.53 配置官方 Caddy 和[一个内嵌 SQLite 的资源容器](docs/resources.md)。运行时无须访问 New API 数据库。站长在主站 `/meta-admin/users` 可逐用户设置账号级或密钥级。已有 2.2.0 资源服务先读[迁移与回退](docs/resource-migration.md)。普通调用方继续使用站内 Key。[文件与历史示例](docs/files-and-history.md)
-
-**从 2.3.0 升级资源版需要同时更新插件、资源镜像和 Caddy 规则。** 保留现有挂载和请求处理实例，按[升级步骤](docs/upgrade.md#从-230-升级资源版)操作。新 Key 在主站查看或复制时绑定。有明确历史记录的旧 Key 首次访问时自动补绑。收到 `428 key_binding_required` 时，在主站重新打开令牌页并查看该 Key 一次，无须换 Key。
-
-| 你要做什么 | 从这里开始 |
-|---|---|
-| 在新站安装，只开视频 | [安装与配置](#安装与配置) → [视频价格](#视频怎么收费) → [检查连接](#检查连接) |
-| 同一条渠道提供文本、图片和视频 | [九个已实测模型](#模型范围) · [模型公式与工具价格](docs/billing.md) |
-| 从 Meta 官方接口迁移，尽量只换地址和 Key | [选择客户端地址](#选择客户端地址) · [按程序拼接方式填写](docs/official-api-compatibility.md) |
-| 保留 `/v1/videos` 路径，并在创建时拿到 `type` 和 `seconds` | [Docker 与 1Panel 分步教程](docs/caddy-docker.md) · [站点模板](deploy/compatibility/caddy/Caddyfile.example) · [配置生成器](scripts/render_caddy.py) |
-| 让旧视频和新视频的 `data.url` 随访问域名返回 | [后台两个输入框与示例](docs/download-origins.md) · [双域名验收](docs/history/31-通用插件与资源服务.md) |
-| 已有 Meta 代码，想看哪些可以直接使用 | [Mac 实测的官方示例和结果](docs/history/29-Caddy九模型实测.md) · [九笔脱敏账单](tests/evidence/live-caddy-210.csv) |
-| 给个人和分发商提供私有文件、视频历史、授权共享 | [安装与授权](docs/resources.md) · [接口示例](docs/files-and-history.md) · [隔离设计](docs/resource-isolation-plan.md) |
-| 升级旧插件或处理连接、模型、计费问题 | [升级清单](docs/upgrade.md) · [常见问题](#常见问题) · [网络出口](#网络出口) |
-
-## 先确认宿主版本
-
-打开自己站点的 `/api/status` 查看 `data.version`。两个版本都上传同一份 [plugin.js](plugin.js)，插件按宿主能力选择模式。
-
-| 原版 New API | 可以提供 | 获取模型与检查 |
+| 谁操作 | 地址示例 | 使用哪把 Key |
 |---|---|---|
-| [v1.0.0-rc.53](docs/installation.md) | 同一渠道的文本、图片、视频，另有受限的 SAM | 后台读取官方 Key 的目录，支持独立零价检查 |
-| [v1.0.0-rc.47](docs/compatibility.md) | 视频任务，手动选 `muse-video-2.0` | 后台显示插件声明的型号。用 `POST /muse/v1/check` 查官方可见性 |
+| 站长在 New API 后台配置上游 | `https://api.meta.ai` | Meta 官方 Key，仅站长保管 |
+| 客户在主站调用模型 | `https://gateway.example.com/v1` | 在主站「令牌」中新建的站内 Key |
+| 客户在兼容版或完整版调用模型 | `https://meta.example.com/v1` | 同一把站内 Key，无须再注册 |
 
-其他版本请在测试站核验。rc.47 后台的原生「测试连接」不适用于该任务插件。[旧版安装、价格与检查命令](docs/compatibility.md)
+下文请把 `gateway.example.com` 换成你的 New API 主站，把 `meta.example.com` 换成你新增的兼容域名。只用基础版时，准备好主站即可。Caddy 是把客户请求转发给正确服务的入口，兼容域名是同一套 New API 的第二个访问地址。
 
-## 安装与配置
+## 基础版
 
-以下步骤适用于 rc.53。已有渠道从 2.0.5 或 2.1.0 升级时，先等在途任务结束，保留原插件键、渠道和旧版本，上传并激活 2.3.1 后核对原配置。[回退方法](docs/upgrade.md)
+**需要的权限**　站长能管理任务插件、渠道和价格，原站已启用任务插件和任务轮询。只使用网页后台即可完成安装。
 
-全站只上传下面的同一个文件。只使用原有视频和文字图片转发时，无需增加容器。按渠道返回绝对下载地址和文件、历史功能需要[资源增强部署](docs/resources.md)。
+### 安装与配置
 
-1. **下载单文件。** 保存 [本版本的 JS 文件](plugin.js)。若浏览器显示源码，使用「另存为」。后台只上传 `plugin.js`，无需复制文件到容器。
-2. **安装并激活。** 用超级管理员进入「任务插件」`/task-plugins`，开启插件总开关，在「已安装 → 上传插件」选择文件。确认显示 **Meta**、版本 **2.3.1**、标识 `meta-muse-video`，已启用且当前版本已激活。
-3. **单独创建渠道。** 进入「渠道」`/channels` →「新增」，按下表填写。只开视频时可以只选视频型号。按需添加其他模型，保存后重新打开核对。
-4. **配置计费。** 在「系统设置 → 计费与支付 → 模型定价」配置对应模型、插件覆盖项、工具价格和测试模型。先核对价格再给客户分配访问权限。
-5. **验证与发令牌。** 检查模型目录、渠道和分组，给客户创建受限站内令牌。客户只拿站点地址和站内令牌，Meta 官方 Key 留在渠道里。
+1. **保存插件。** 打开 [plugin.js 原文件](https://raw.githubusercontent.com/LickJCR/newapi-plugin-meta/main/plugin.js)，如果浏览器显示代码，选择「另存为」，文件名用 `plugin.js`。核对[文件摘要](SHA256SUMS)。无需把文件放进 Docker。
+2. **上传并启用。** 用超级管理员登录，进入「任务插件」`/task-plugins`，打开总开关，在「已安装 → 上传插件」选择文件。启用并激活 **Meta 2.3.1**，确认标识为 `meta-muse-video`，状态已注册。
+3. **接入官方渠道。** 进入「渠道」`/channels` →「新增」，按下表填写并保存。第一次建议只开 `muse-video-2.0`。已有 Meta 官方渠道时，直接编辑原渠道。
+4. **先定价，再分发。** 打开「系统设置 → 计费与支付 → 模型定价」，按[视频计费示例](#视频怎么收费)填模型表达式和插件覆盖项，另设零价检查。开放文字、图片或工具前，逐项核对[模型和工具价格](docs/billing.md)。
+5. **检查后交给客户。** 启用渠道，按[检查连接](#检查连接)验证目录。客户在主站「令牌」页新建有额度和模型权限的站内 Key。把主站地址和模型名交给客户，官方 Key 留在后台。
 
 | 后台字段 | 怎么填 |
 |---|---|
@@ -67,7 +75,177 @@ sudo ./meta install
 | 测试模型 | 填 `muse-catalog-check`，独立设置普通按次价格 0，不加入客户模型 |
 | 信任申报时长 | 公共渠道保持关闭。HTTPS 外链输入无需申报时长 |
 
-[逐字段配置与真实目录说明](docs/configuration.md) · [文件 SHA-256](SHA256SUMS) · [New API 官方安装说明](https://docs.newapi.ai/zh/docs/plugins/installation)
+**怎么用**　客户填 `https://gateway.example.com/v1`，可按任务号查询和下载。只做视频且程序能保留路径前缀时，填 `https://gateway.example.com/muse/v1` 就能拿到增强创建结果。需要在标准路径获得同样的创建字段，继续看兼容版。
+
+[后台安装详解](docs/installation.md) · [逐字段配置与真实目录](docs/configuration.md) · [New API 官方安装说明](https://docs.newapi.ai/zh/docs/plugins/installation)
+
+## 兼容版
+
+适合使用 Meta 示例代码、程序固定请求 `/v1/videos` 的客户。**站长先完成[基础版](#基础版)，再给 Caddy 增加一个网站。** 原主站保留给后台和其他渠道，无需重传插件、另建渠道或更换 Key。
+
+尚未安装 Caddy 的站长，先完成前两步，再展开下面的 Docker 安装示例。
+
+1. **准备域名。** 在 DNS 控制台增加子域名，例如名称 `meta` 的 A 记录指向 Caddy 公网 IPv4。保留主站记录。确认新域名可使用 HTTPS，沿用原站需要的访问控制。
+2. **找到内部地址。** 已有 Caddy 时查看主站 Caddyfile 中 `reverse_proxy` 后面的地址。示例 `newapi:3000` 表示同一个 Docker 网络内的服务名和端口。普通桥接容器内的 `127.0.0.1` 只指向它自己。
+3. **生成配置。** 在 GitHub 点「Code → Download ZIP」，解压后在有 `plugin.js` 的目录打开终端。把下面的域名和内部地址换成自己的，运行命令。也可以直接改[模板中的两个值](deploy/compatibility/caddy/Caddyfile.example)。
+
+```bash
+python3 scripts/render_caddy.py meta.example.com newapi:3000
+```
+
+4. **让新域名生效。** 脚本只打印站点配置。备份原 Caddyfile，把输出作为独立站点加在原站点大括号外面，校验通过再重载。看[如何找配置、备份和热加载](docs/caddy-docker.md)。已有 1Panel 或 Nginx 占用 80/443 时，不要再启动一个抢占端口的服务。只需增强视频可先用基础版前缀，需要一键部署可选[完整版](#完整版)的 `proxy` 模式。
+5. **验证。** 用同一把站内 Key [分别检查](#检查连接)两个域名的 `/v1/models`，再打开兼容域名的 `/api/status`，预期为 `404`，后台仍从主站进入。生成前先核对价格。
+
+<details>
+<summary>还没有 Caddy，但可以用 Docker 单独部署兼容入口</summary>
+
+只适用于 **80 和 443 空闲**、新域名直连这台机器、New API 已加入自定义 Docker 网络的情况。已有入口占用端口时不要照抄。先用 `sudo docker network ls` 查网络名，并向原站管理员确认其中的 New API 服务名和端口。
+
+在解压的项目目录中运行。把域名、服务地址和 `newapi_default` 换成实际值。第一条会写入新配置，请先确认当前目录没有同名文件。逐条执行，看到 `Valid configuration` 后再启动容器。
+
+```bash
+(set -C && python3 scripts/render_caddy.py meta.example.com newapi:3000 > Meta.Caddyfile)
+sudo docker run --rm -i --network none caddy:2.11.9-alpine \
+  caddy validate --config - --adapter caddyfile < Meta.Caddyfile
+```
+
+```bash
+sudo docker run -d --name meta-caddy --restart unless-stopped \
+  --network newapi_default -p 80:80 -p 443:443 \
+  -v "$PWD/Meta.Caddyfile:/etc/caddy/Caddyfile:ro" \
+  -v meta_caddy_data:/data -v meta_caddy_config:/config caddy:2.11.9-alpine
+```
+
+保留这个文件及证书卷。确认域名证书有效后按第 5 步验收。后续转到完整版时，先安排入口切换，避免两套 Caddy 同时监听相同端口。
+
+</details>
+
+**怎么用**　客户把 Base URL 改成 `https://meta.example.com/v1`，换成站内 Key。已有的 JSON 视频请求仍发到 `POST /v1/videos`。Caddy 在内部转给插件，创建结果包含 `type` 和 `seconds`。用 `GET /v1/videos/{id}` 查进度，完成后带同一把 Key 请求 `GET /v1/videos/{id}/content`。此时程序可以自己拼下载地址。需要服务端自动返回对应域名的完整下载链接时，选完整版。
+
+[官方示例迁移与限制](docs/official-api-compatibility.md) · [Docker 和 1Panel 分步操作](docs/caddy-docker.md) · [九模型实测](docs/history/29-Caddy九模型实测.md)
+
+## 完整版
+
+**站长需要能登录服务器。** 一键工具会部署两个容器。官方 Caddy 负责入口转发，[开源的 Meta Resources](resources/) 管理文件、历史索引、权限和 Key 绑定。资源数据放在独立的 SQLite 持久目录，通过 New API 接口核对身份和任务，运行时无需原版数据库账号。若希望复用已有 Caddy，只新增一个资源容器，可改用[手动部署教程](docs/resources.md)。同一站点请选一种方式管理。
+
+### 准备服务器并下载工具
+
+1. 准备一台 Linux 服务器，已有完成初始化的 Docker 版 New API rc.53，安装 Docker Compose v2 或以上、Git、Python 3.9 或以上，Python 自带的 SQLite 至少 3.31。还没有原版站时先看[服务器准备步骤](docs/full-install.md#2-准备服务器)。
+2. 两个域名都解析到入口服务器。原版容器接入自定义 Docker 网络，原版端口只给内网或本机访问。不要留下可绕过隔离的公网端口。先备份原站，安排维护时间，暂停提交并等待进行中的任务完成。
+3. 在服务器终端逐行执行。已有项目目录时跳过第一行，使用核对过的项目版本。任何一行报错先停下来排查。
+
+```bash
+sudo git clone https://github.com/LickJCR/newapi-plugin-meta.git /opt/newapi-plugin-meta
+cd /opt/newapi-plugin-meta
+sudo sha256sum -c SHA256SUMS --quiet
+sudo ./meta detect
+```
+
+### 选择安装命令
+
+**下表只选一行。** 已经用本工具安装过完整版的站点，请直接看[日常维护](#日常维护)。已有手动部署的资源库请先看[迁移说明](docs/resource-migration.md)，避免创建空库。
+
+| 现场情况 | 在上面的目录执行 | 向导会做什么 |
+|---|---|---|
+| 新站，还没有 Meta 渠道 | `sudo ./meta install` | 输入官方 Key 后自动安装插件和配置渠道。默认只向 `default` 组开放视频，缺价时补[视频示例价](#视频怎么收费)和零价检查 |
+| 原来已用基础版或兼容版 | `sudo ./meta install --channel 7` | [先查原渠道编号](#从基础版升级到完整版)，将 `7` 换成实际编号，沿用已保存的 Key |
+| 后台有二次验证、验证码，或想手动设置渠道 | `sudo ./meta install --manual` | 仅部署配套服务。站长自己完成[插件、渠道和价格配置](#安装与配置)，填写两个域名并同步 |
+
+按提示确认 New API 容器，选择下表的入口模式，再填写主站和兼容域名，只写域名，不加 `https://` 或路径。核对目标后输入 `yes`。自动模式按提示输入站长账号和密码。不要把密码或 Key 写入命令。
+
+### 选择入口并检查
+
+| 向导模式 | 什么时候用 | 站长下一步 |
+|---|---|---|
+| `direct` | 域名直连服务器，80 和 443 端口空闲 | 放通这两个端口，由官方 Caddy 申请 HTTPS 证书 |
+| `proxy` | 已经有 1Panel、Nginx、OpenResty 或 Caddy | 保留原证书，把**两个网站**都接到向导生成的内部入口，按[接入步骤](docs/full-install.md#4-已有反向代理时怎样接入)检查并重载 |
+| `local` | 只在本机演练 | 使用测试证书，不给公网客户使用 |
+
+`proxy` 不会自动改面板。配置示例在 `/opt/newapi-meta/runtime/front.nginx` 或 `front.caddy`。宿主机或 host 网络可用默认的 `127.0.0.1:18088`，桥接容器请按[网络说明](docs/resources.md)接入。保留原始 Host 和可信来源 IP 规则。
+
+1. 运行 `sudo ./meta check` 做本机检查，再从站外打开主站 `/api/status`、兼容站 `/v1/files` 和兼容站 `/api/status`。**不带 Key** 时预期依次为 `200`、`401`、`404`。这里的 `401` 表示文件需要鉴权。
+2. 登录主站「渠道 → 编辑 Meta 官方渠道 → 插件配置」，核对[两个下载域名](docs/download-origins.md)。`primary_domain` 填主站，`compat_domain` 填兼容域名。打开主站 `/meta-admin/users`，点「同步渠道与历史」，再按用户编号选择隔离方式。核对模型、价格和分组后再开放。
+3. 用户到主站「令牌」页查看或复制自己的 Key 一次完成绑定。如遇 `428 key_binding_required`，刷新令牌页再查看一次。站长可按[验收步骤](docs/full-install.md#5-怎么知道装好了)逐项排查。
+
+### 完整版怎么用
+
+客户填 `https://meta.example.com/v1`。在这个域名上，用 `POST /v1/files` 上传自己的 MP4，保存返回的 `file-…` 编号。编辑用 `"reference_videos":[{"file_id":"file-…"}]`，续写用 `"previous_video":{"file_id":"file-…"}`。用 `GET /v1/files` 查看文件，用 `GET /v1/videos` 翻看本站视频历史。[复制上传、引用、分页、下载和删除示例](docs/files-and-history.md)
+
+| 站长给某个用户选的模式 | 同一账号下 Key A 上传文件或生成视频后，Key B 能看到什么 |
+|---|---|
+| 账号级（默认） | A 和 B 共享这个账号的个人资源。不同账号默认互不可见 |
+| 密钥级 | B 看不到 A 的个人资源，知道编号也不能下载或引用。无法确定原 Key 的旧资源会隐藏，切换模式保留数据 |
+
+账号级可另外做[项目授权](docs/resources.md#项目授权)，允许成员看摘要或复用指定文件。密钥级暂停项目共享。文件和历史限本站可确认归属的资源，不会列出共用 Meta 官方 Key 背后的整个项目。历史索引不延长上游视频有效期，重要成品请及时下载。
+
+## 从基础版升级到完整版
+
+**可以直接升级，跳过兼容版。** 已经用了兼容版也走同一流程。下面以原渠道编号 `7` 为例。
+
+1. **记录和备份。** 在主站「渠道」记下 Meta 官方渠道的数字 ID、启停、模型、分组和价格。留一条仍可下载的旧任务号做比对。备份原版数据库、加密配置、旧插件和反向代理配置。保留原渠道、用户和令牌。rc.47 站点先在测试环境验证原版升级至 rc.53。
+2. **复用原渠道。** 按[准备服务器并下载工具](#准备服务器并下载工具)完成检查，在项目目录执行 `sudo ./meta install --channel 7`，将 `7` 换成自己的渠道编号。向导激活同一标识 `meta-muse-video`，保留渠道 Key、已选模型和定价，只补空白域名。已有域名不一致会停止，请先核对。
+3. **切换两个入口。** 按[选择入口并检查](#选择入口并检查)接入。原兼容版用同一子域名时，把旧的直接改写规则换成完整版入口，避免绕开文件和历史鉴权。其他渠道仍从主站调用。多条官方渠道请[逐条核对两个域名](docs/download-origins.md)，然后同步。
+4. **先验旧数据。** 在后台比对原有价格、分组和其他渠道。用原站内 Key 比对两个域名的模型目录，查询并下载同一条旧视频。检查 `data.url` 是否跟随查询域名。用同一账号的两把 Key [测试一份自有小文件](docs/files-and-history.md)，确认账号级可共享、密钥级互相不可见。把测试账号切回预定模式，再恢复对客使用。无需重新生成视频。
+5. **遇到问题。** 先暂停新写入，保留新资源目录，按[回退说明](docs/upgrade.md)核对原插件与入口，恢复原来对应的访问控制。退回基础版将失去逐 Key 隔离，先限制受影响账号的访问。
+
+**客户需要改什么**　原主站地址和站内 Key 可以继续用。原来已经用兼容域名且域名不变的客户，也可保留地址。开始使用文件或历史列表时，按[完整版用法](#完整版怎么用)访问兼容域名。
+
+### 日常维护
+
+已用一键工具部署后，在 `/opt/newapi-plugin-meta` 运行 `sudo ./meta` 打开菜单。按需执行 `backup` 备份、`verify` 验证、`restore` 恢复、`upgrade --latest` 升级或 `uninstall` 卸载，例如 `sudo ./meta backup`。默认卸载保留数据。
+
+**配套备份只覆盖本项目管理的数据和配置。** New API 的账号、密钥、余额、原任务及日志，外层代理和证书都要另行备份。备份包含敏感数据，请限制访问。[完整操作步骤与恢复演练](docs/full-install.md#6-常用操作速查) · [隔离实测记录](docs/history/35-完整版安装与恢复演练.md)
+
+## 选择客户端地址
+
+在软件中找到「接口地址 / Base URL」和「API Key」。Key 填站内令牌，模型名按站长实际开放的填写，例如 `muse-video-2.0`。**根据软件自动拼接的路径选一列**，避免地址中出现两次 `/v1`。
+
+| 客户使用的入口 | 软件自动加 `/videos` | 软件自动加 `/v1/videos` |
+|---|---|---|
+| 主站通用，三种方案均可用 | `https://gateway.example.com/v1` | `https://gateway.example.com` |
+| 主站增强，仅视频 | `https://gateway.example.com/muse/v1` | `https://gateway.example.com/muse` |
+| 兼容版或完整版，文本、图片、视频共用 | `https://meta.example.com/v1` | `https://meta.example.com` |
+
+- 主站通用的创建响应有任务号和状态，缺少 `type`、`seconds`。程序需要这两个字段时，选主站增强入口或兼容域名。
+- 部分 SDK 会丢掉 `/muse` 前缀。增强下载在 rc.53 使用同站 `307` 跳转，也可以按任务号直接请求主站 `/v1/videos/{id}/content`。
+- 已有 Meta 官方示例且使用支持的协议时，替换地址和 Key 即可。视频创建使用 JSON。自动改发 multipart 的 SDK 请先核对[请求格式及兼容范围](docs/official-api-compatibility.md)。只向受信任的本站入口发送站内 Key。
+
+## 检查连接
+
+**站长先查上游。** rc.53 在渠道中明确指定测试模型 `muse-catalog-check`，并把它的普通按次价设为 0，再使用渠道行「测试连接」检查视频可见性。指定真实模型测试或批测可能收费。rc.47 使用[独立检查命令](docs/compatibility.md)。
+
+**客户再查自己的权限。** 在 Bash 终端执行下方命令。Mac 默认终端可先输入 `bash` 回车。把示例替换为自己的站点根地址，兼容版和完整版也可以用 `https://meta.example.com`。粘贴站内 Key 时屏幕不会显示内容，按回车继续。
+
+```bash
+export NEW_API_BASE_URL='https://gateway.example.com'
+read -r -s -p '请输入站内 Key ' NEW_API_TOKEN
+echo
+export NEW_API_TOKEN
+printf 'Authorization: Bearer %s\n' "$NEW_API_TOKEN" |
+  curl -fsS -H @- "$NEW_API_BASE_URL/v1/models"
+```
+
+在结果中找到站长已开放的模型名即可。这个步骤不生成内容，也不验证下载和实际扣费。找不到型号时先看[常见问题](#常见问题)。
+
+### 完成第一笔视频任务
+
+**下面的 `create` 会提交一笔可能收费的任务。** 已有任务号时跳过创建，直接续查。在同一个终端进入解压后的项目根目录，保留刚才的环境变量。脚本会自动查询进度并把成品下载为 `first.mp4`。
+
+```bash
+python3 scripts/muse.py create \
+  --prompt 'A wooden boat floats on a calm lake at dawn.' \
+  --duration 4 --ratio 16:9 --out first.mp4
+```
+
+使用主站增强入口时，在 `create` 后加 `--meta`。兼容域名直接运行上面的命令。脚本使用域名根地址，末尾不加 `/v1` 或 `/muse`。提交后断线先查站内记录，避免重复生成。需要续查时，把下面的 `task_示例` 换成完整任务 ID。
+
+```bash
+python3 scripts/muse.py get --id 'task_示例' --out result.mp4
+```
+
+测试结束后运行 `unset NEW_API_TOKEN` 清除本次终端中的令牌。
+
+[直接用 curl 创建、查询、下载](docs/official-api-compatibility.md#用同一套请求验证) · [外链编辑 JSON](examples/video-https-edit.json) · [外链续写 JSON](examples/video-https-extend.json) · [文本、工具、图片与视频调用手册](docs/usage.md)
 
 ## 模型范围
 
@@ -103,54 +281,6 @@ tier("720p", (u("seconds") + u("input_video_seconds")) * 0.08)
 文本按输入、缓存和输出 Token 计费。搜索按实际查询条数收费。图片按张收费，Image 1 的 Responses 路径要配套设置图片工具价。折扣或溢价在分组设置一次。
 
 [各型号表达式](docs/billing.md) · [七项工具价格](docs/billing.md#工具价格) · [下载离线试算页](https://raw.githubusercontent.com/LickJCR/newapi-plugin-meta/main/examples/pricing.html) · [价格配置参考](examples/prices-usd.json)
-
-## 检查连接
-
-**先做不生成内容的检查。** rc.53 仅在指定 `muse-catalog-check` 且普通按次价为 0 时，才用渠道行「测试连接」检查视频可见性。指定真实模型测试或批测可能收费。rc.47 使用[独立检查命令](docs/compatibility.md)。
-
-给终端安全注入 `NEW_API_TOKEN`（站内令牌）后，在自己的网关根地址检查客户能看到哪些型号。示例域名均须替换。
-
-```sh
-export NEW_API_BASE_URL='https://gateway.example.com'
-curl -fsS "$NEW_API_BASE_URL/v1/models" \
-  -H "Authorization: Bearer $NEW_API_TOKEN"
-```
-
-目录检查不验证生成、下载或实扣。需要验证整条业务链路时再用下方的单笔付费示例。
-
-## 选择客户端地址
-
-先看程序会在 Base URL 后拼接什么。表中假设程序追加 `/videos`。网关根地址、客户端 API 前缀和后台 Meta 官方地址不可混用。
-
-| 客户端 Base URL | 适合谁 | 创建及下载 |
-|---|---|---|
-| `https://gateway.example.com/v1` | 使用原版 New API 的客户 | 标准创建首包有任务 ID，缺 `type`、`seconds`。标准下载 |
-| `https://gateway.example.com/muse/v1` | 只调用视频、保留 URL 前缀的客户端 | 增强创建首包，rc.53 下载需支持同站 307。rc.47 请走标准下载 |
-| `https://meta-api.example.com/v1` | 希望同时使用文本、图片和标准视频路径的客户 | 管理员先配[独立 Caddy 入口](docs/caddy-docker.md)，视频创建和查询走插件，下载直接走原版 |
-
-如果客户端自行追加 `/v1/videos`，去掉表中地址末尾的 `/v1`。某些 SDK 使用绝对路径会丢弃 `/muse` 前缀。官方视频接口使用 JSON，默认上传 multipart 的 SDK 需要单独核对。[地址选择、返回字段与限制](docs/official-api-compatibility.md)
-
-**对接一次，九个型号共用。** 客户端若已有 Meta 官方示例，把 `https://api.meta.ai/v1` 换成专用域名的 `https://meta-api.example.com/v1`，把 `MODEL_API_KEY` 换成站内令牌。服务端的官方 Key 留在 New API。标准视频下载仍需授权。官方示例自行拼接 `/videos/{id}/content`，可一直用专用域名。直接读取 `data.url` 的程序可启用[资源增强模式](docs/resources.md)，按本次查询入口返回 HTTPS 绝对地址。
-
-**下载域名跟随入口**　在[资源服务模式](docs/download-origins.md)下，原版渠道配置中填 `primary_domain` 和 `compat_domain`。只填域名，保存后在站长页同步渠道与历史。客户从哪个入口查询，就拿到哪个已配置入口的 HTTPS 下载地址。仅安装 JS 时，标准查询仍可能返回相对地址。
-
-**仅需基础路径改写的站长**　已有 Docker 版 Caddy 时无需再开一个容器。可以在仓库根目录运行 `python3 scripts/render_caddy.py meta-api.example.com newapi:3000` 生成独立站点块。示例使用同一 Docker 网络内的服务名。替换成真实专用域名和内部目标，按[DNS、备份、校验、热加载和回退步骤](docs/caddy-docker.md)操作。不要把新规则直接套在通用域名上。
-
-**多用户边界**　各客户分配独立站内用户。一个账户的多枚令牌共享个人空间。兼容站的[文件与历史](docs/files-and-history.md)默认私有，管理员可单独授予项目成员查看摘要和复用文件的权限。
-
-### 完成第一笔视频任务
-
-从仓库根目录运行。`scripts/muse.py` 使用上一步的**站点根地址**和站内令牌。下面的 `create` 会提交一次可能收费的任务，随后自动轮询并下载。用普通网关的增强入口时加 `--meta`，用专用 Caddy 地址时省略它。
-
-```sh
-python3 scripts/muse.py create --meta \
-  --prompt 'A wooden boat floats on a calm lake at dawn.' \
-  --duration 4 --ratio 16:9 --out first.mp4
-```
-
-如果已经取得任务 ID，使用 `python3 scripts/muse.py get --id "$TASK_ID" --out result.mp4` 续查。创建请求断线时先查站内记录，避免重复生成。使用官方格式的 HTTP 客户端可直接参考[创建、查询和下载命令](docs/official-api-compatibility.md#用同一套请求验证)。
-
-[外链编辑 JSON](examples/video-https-edit.json) · [外链续写 JSON](examples/video-https-extend.json) · [文本、工具、图片与视频调用手册](docs/usage.md)
 
 ## 常见问题
 
