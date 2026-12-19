@@ -75,7 +75,7 @@ func checkMode(meta jsplugin.Meta, want string) {
 	}
 	version := os.Getenv("EXPECT_META_VERSION")
 	if version == "" {
-		version = "2.3.0"
+		version = "2.3.1"
 	}
 	if meta.Key != "meta-muse-video" || meta.Version != version || len(meta.Models) != 1 || meta.Models[0] != "muse-video-2.0" {
 		panic("unexpected task metadata")

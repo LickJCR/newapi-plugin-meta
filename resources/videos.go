@@ -87,6 +87,44 @@ func (a *app) owns(ctx context.Context, c caller, id string) int {
 	return 0
 }
 
+// The native plugin query route also enters the model limiter on rc.53.
+// Use the authenticated task fetch after the local ownership check. Keep
+// the enhanced representation without any host progress or delegated grant.
+func (a *app) readVideo(r *http.Request, id string) ([]byte, bool, int) {
+	b, status := a.get(r, "/v1/videos/"+id)
+	if status != 200 {
+		switch status {
+		case 401, 403, 404, 429:
+			return nil, false, status
+		}
+		return nil, false, 503
+	}
+	var v dict
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber()
+	if d.Decode(&v) != nil || v["id"] != id || v["model"] != model || v["object"] != "video" || v["type"] != "video" {
+		return nil, false, 503
+	}
+	a.refresh(r.Context(), id, b)
+	delete(v, "progress")
+	complete := v["status"] == "completed"
+	if complete {
+		link := "/v1/videos/" + id + "/content"
+		p, q := a.domains(r.Context(), id)
+		if public := publicLink(r.Host, p, q, id); public != "" {
+			link = public
+		}
+		v["data"] = dict{"url": link}
+	} else {
+		delete(v, "data")
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, false, 503
+	}
+	return b, complete, 200
+}
+
 func (a *app) videoRoute(w http.ResponseWriter, r *http.Request) bool {
 	path := r.URL.Path
 	if strings.HasPrefix(path, "/"+pluginKey+"/") {
@@ -145,6 +183,33 @@ func (a *app) videoRoute(w http.ResponseWriter, r *http.Request) bool {
 	// The stock artifact handler also accepts delegated grants. Always require
 	// the authenticating owner token and strip any alternate access grant.
 	r.URL.RawQuery = ""
+	if strings.HasPrefix(path, "/muse/v1/videos/") {
+		var video bool
+		if err := a.db.QueryRowContext(r.Context(), "select kind='video' from video where id=?", id).Scan(&video); err != nil {
+			fail(w, 503)
+			return true
+		}
+		if !video {
+			fail(w, 404)
+			return true
+		}
+		b, complete, status := a.readVideo(r, id)
+		if status != 200 {
+			fail(w, status)
+			return true
+		}
+		if strings.HasSuffix(path, "/content") {
+			if !complete {
+				fail(w, 404)
+				return true
+			}
+			w.Header().Set("Location", "/v1/videos/"+id+"/content")
+			w.WriteHeader(307)
+		} else {
+			jsonReply(w, 200, json.RawMessage(b))
+		}
+		return true
+	}
 	if !taskPath.MatchString(path) {
 		id = ""
 	}

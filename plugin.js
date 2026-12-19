@@ -58,7 +58,7 @@ const providerMeta = providerHost ? {
       [RESPONSES,GENERATE,EDIT].includes(path) ? {converter:"plugin"} : {converter:"none",pass_through_body_enabled:true}))),
 } : {};
 export const meta = {
-  apiVersion: 1, key: "meta-muse-video", version: "2.3.0",
+  apiVersion: 1, key: "meta-muse-video", version: "2.3.1",
   name: "Meta", author: {name: "Muse integration"},
   description: providerHost ? {en:"Official Meta API. Select priced models. Voice models are catalog only.",zh:"Meta 官方。仅选择已定价的兼容模型，两个语音型号仅展示。"} :
     {en:"Video only on this New API version. Save the video model manually.",zh:"当前宿主支持视频任务。仅添加 muse-video-2.0，保存后通过 /muse/v1/check 检查上游。"},
@@ -772,16 +772,10 @@ function uploadFile(files) {
   return files[0];
 }
 
-// Optional rc.53 request processor. A local, nonce-bound rejection stops the
-// request before billing. No identity supplied by the client is accepted.
-export function ingress(ctx, req) {
-  if(ctx.path!=="/muse/v1/check" || !req.body || req.body.challenge===undefined)
-    return {action:"continue"};
-  const nonce=req.body.challenge, u=ctx.user && ctx.user.id, t=ctx.token && ctx.token.id;
-  if(typeof nonce!=="string" || !/^[0-9a-f]{24}$/.test(nonce) ||
-     !Number.isSafeInteger(u) || u<=0 || !Number.isSafeInteger(t) || t<=0)
-    return {action:"reject",code:"meta_invalid_identity",message:"Identity unavailable"};
-  return {action:"reject",code:"meta_identity",message:"MR1."+nonce+"."+u+"."+t+".END"};
+// Keep registered 2.3.0 instances compatible. Resource identity is handled
+// outside the model submission path. No challenge or identity response.
+export function ingress() {
+  return {action:"continue"};
 }
 
 export const native = {
@@ -825,12 +819,8 @@ export const native = {
   },
   probe(ctx) {
     check(ctx.body && ctx.body.kind==="json","JSON body required");
-    requireFields(ctx.body.value,["model","challenge"]);
+    requireFields(ctx.body.value,["model"]);
     check(ctx.body.value.model===MODEL,"Expected muse-video-2.0");
-    if(ctx.body.value.challenge!==undefined) {
-      check(typeof ctx.body.value.challenge==="string" && /^[0-9a-f]{24}$/.test(ctx.body.value.challenge),"Invalid identity request");
-      return {kind:"submit",model:MODEL,action:"meta_identity",requestBody:ctx.body.value};
-    }
     return {kind:"submit",model:MODEL,action:PROBE,requestBody:{model:MODEL}};
   },
   checked(ctx,task) {
@@ -852,7 +842,6 @@ export const native = {
 };
 
 export function buildSubmitRequest(ctx) {
-  check(ctx.action!=="meta_identity","Enable the Meta request processor");
   const root=base(ctx), headers=auth(ctx);
   modelName(ctx);
   // rc.47 closes the request body unconditionally after a successful GET.
@@ -871,7 +860,6 @@ export function buildSubmitRequest(ctx) {
   return {method:"POST",url:root+"/videos",headers:headers,body:plan.body};
 }
 export function extractUsage(ctx) {
-  check(ctx.action!=="meta_identity","Enable the Meta request processor");
   if(ctx.usagePurpose==="billing_ratios") return {};
   modelName(ctx);
   if(ctx.action===PROBE) return {seconds:0,input_video_seconds:0};

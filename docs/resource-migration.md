@@ -1,6 +1,6 @@
 # 从 Meta Resources 2.2 迁移到独立 SQLite
 
-本页的操作只适用于已有文件服务的站点。新装站点直接用[安装步骤](resources.md)。只升级插件无法把旧文件移动到新容器。
+本页的操作只适用于已有文件服务的站点。新装站点直接用[安装步骤](resources.md)。已有 2.3.0 SQLite 的站点参照[原地升级](upgrade.md#从-230-升级资源版)，不要重新执行导入。只升级插件无法把旧文件移动到新容器。
 
 | 需要保留的对象 | 来源和处理 |
 |---|---|
@@ -54,11 +54,11 @@ docker compose run --rm --no-deps -T meta-resources verify
 
 ## 4. 核对历史并切换
 
-1. 暂时只允许站长、测试账号访问新入口。激活通用插件，新增请求处理实例，按[完整模板](../deploy/resources/Caddyfile.example)覆盖所有入口的资源路径，移除旧的直连回退。执行 `docker compose up -d --no-build`。在主站登录站长账号，进入 `/meta-admin/users` 并点击「同步渠道与历史」。
+1. 暂时只允许站长、测试账号访问新入口。激活 2.3.1 通用插件，按[完整模板](../deploy/resources/Caddyfile.example)覆盖所有入口的资源路径，移除旧的直连回退。执行 `docker compose up -d --no-build`。在主站登录站长账号，进入 `/meta-admin/users` 并点击「同步渠道与历史」。
 2. 命令行替代方式为在服务器上将短期管理凭据经标准输入送入 `docker compose exec -T meta-resources /meta-resources sync`。使用受保护的管道，禁止把凭据写进参数、Compose、镜像、SQL、日志或项目文件。操作完成后资源服务无需保留管理凭据。
 3. 同步分页读取 `/api/channel/`、`/api/task?platform=meta-muse-video` 和 `/api/log/`。仅在消费记录的请求号、站内任务号、用户、模型、渠道、消费类型及正数令牌 ID 一致时补齐创建 Key。没有日志、记录冲突或缺证据时只保留账号归属。已验证的所有者不会被后来的读取或同步覆盖。接口失败或翻页期间任务集变化时整次不写入，低峰时重试。大量旧任务会受原版接口限流和会话有效期影响。
 4. 再运行 `docker compose exec -T meta-resources /meta-resources verify`。核对任务总数、未确认创建 Key 的数量和样本。仅计视频与插件上传，排除纯检查任务。站长先设置需要密钥级的账号，默认账号级。旧记录不会自动分给首个读取者。测试两个账号、同账号两把 Key、项目授权、旧文件下载及旧任务下载，核对原价格和余额后再开放。
-5. 新旧服务不能同时对客写入。SQLite 需要独立备份，不能仅依赖 New API 原数据库备份。原库及旧私有表保留作回退证据，本项目没有任何线上删表步骤。
+5. 新旧服务不能同时对客写入。SQLite 和配对的 `meta.db.binding-key` 需要一起独立备份，不能仅依赖 New API 原数据库备份。原库及旧私有表保留作回退证据，本项目没有任何线上删表步骤。
 
 ## 回退
 

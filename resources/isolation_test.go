@@ -8,9 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -136,69 +134,6 @@ func TestNoOwnershipReassignment(t *testing.T) {
 		if a.references(ctx, other, in, 0, new(int)) != 404 {
 			t.Fatal("unauthorized reference")
 		}
-	}
-}
-func TestIdentityRejectsSpoofAndStale(t *testing.T) {
-	for _, variant := range []string{"valid", "expired", "forged", "redirect", "ordinary", "zero", "wrong_code"} {
-		t.Run(variant, func(t *testing.T) {
-			calls := 0
-			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				calls++
-				if r.Header.Get("X-User-ID") != "" || r.Header.Get("X-Token-ID") != "" || r.Header.Get("Cookie") != "" {
-					t.Error("delegated identity")
-				}
-				if r.URL.Path == "/v1/models" {
-					fmt.Fprint(w, `{"data":[{"id":"muse-video-2.0"}]}`)
-					return
-				}
-				if r.Method != "POST" || r.URL.Path != "/muse/v1/check" {
-					t.Error("wrong identity endpoint")
-				}
-				var d struct{ Challenge string }
-				if json.NewDecoder(r.Body).Decode(&d) != nil {
-					t.Error("invalid challenge")
-				}
-				u, code := "12", "request_rejected"
-				switch variant {
-				case "expired":
-					w.WriteHeader(401)
-					return
-				case "forged":
-					d.Challenge = strings.Repeat("0", 24)
-				case "zero":
-					u = "0"
-				case "wrong_code":
-					code = "other"
-				case "redirect":
-					http.Redirect(w, r, "/unexpected", 307)
-					return
-				case "ordinary":
-					fmt.Fprint(w, `{"listed":true}`)
-					return
-				}
-				w.WriteHeader(400)
-				json.NewEncoder(w).Encode(dict{"code": code, "message": "MR1." + d.Challenge + "." + u + ".21.END (code: meta_identity)"})
-			}))
-			defer s.Close()
-			base, _ := url.Parse(s.URL)
-			a := app{base: base, transport: &http.Transport{}}
-			r := httptest.NewRequest("GET", "/v1/videos", nil)
-			r.Header.Set("Authorization", "Bearer "+strings.Repeat("A", 40))
-			r.Header.Set("X-User-ID", "999")
-			r.Header.Set("X-Token-ID", "999")
-			r.Header.Set("Cookie", "x=y")
-			c, code := a.identify(r)
-			if variant == "valid" {
-				if code != 0 || c.uid != 12 || c.tid != 21 {
-					t.Fatal(code)
-				}
-			} else if code == 0 {
-				t.Fatal("unauthenticated")
-			}
-			if calls != 2 {
-				t.Fatal("unexpected request count", calls)
-			}
-		})
 	}
 }
 func TestTaskEvidence(t *testing.T) {

@@ -5,7 +5,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -26,7 +25,7 @@ import (
 )
 
 const model = "muse-video-2.0"
-const version = "2.3.0"
+const version = "2.3.1"
 const maxReply = 3 << 20
 const maxRequest = 96 << 20
 
@@ -43,6 +42,7 @@ type app struct {
 	transport                   *http.Transport
 	slots                       chan struct{}
 	maxFile, maxOwner, maxTotal int64
+	bindings                    *bindings
 }
 type caller struct {
 	uid, tid int64
@@ -58,6 +58,10 @@ func jsonReply(w http.ResponseWriter, status int, item any) {
 	_ = json.NewEncoder(w).Encode(item)
 }
 func fail(w http.ResponseWriter, status int) {
+	if status == http.StatusPreconditionRequired {
+		jsonReply(w, status, dict{"error": dict{"type": "resource_error", "code": "key_binding_required", "message": "Open API Keys on the main site and reveal or copy this key once, then retry."}})
+		return
+	}
 	msg := map[int]string{400: "Invalid request, file type or cursor", 401: "Invalid API key", 403: "Video access required", 404: "Resource not found", 413: "Storage or input limit exceeded", 429: "Busy, retry later", 503: "Resource service unavailable"}
 	jsonReply(w, status, dict{"error": dict{"message": msg[status], "type": "resource_error", "code": status}})
 }
@@ -112,8 +116,6 @@ func (a *app) internal(r *http.Request, method, path string, body []byte) ([]byt
 	return b, res.StatusCode
 }
 
-var identityMessage = regexp.MustCompile(`^MR1\.([0-9a-f]{24})\.([1-9][0-9]{0,17})\.([1-9][0-9]{0,17})\.END \(code: meta_identity\)$`)
-
 func (a *app) identify(r *http.Request) (caller, int) {
 	var c caller
 	m := token.FindStringSubmatch(r.Header.Get("Authorization"))
@@ -148,26 +150,10 @@ func (a *app) identify(r *http.Request) (caller, int) {
 	if !ok {
 		return c, 403
 	}
-	var nonce [12]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
-		return c, 503
-	}
-	challenge := fmt.Sprintf("%x", nonce)
-	body, _ := json.Marshal(dict{"model": model, "challenge": challenge})
-	b, status = a.internal(r, "POST", "/muse/v1/check", body)
-	if status == 401 || status == 403 || status == 429 {
+	c.uid, c.tid, status = a.resolve(r, m[1])
+	if status != 0 {
 		return c, status
 	}
-	var res struct{ Code, Message string }
-	if status != 400 || json.Unmarshal(b, &res) != nil || res.Code != "request_rejected" {
-		return c, 503
-	}
-	ids := identityMessage.FindStringSubmatch(res.Message)
-	if len(ids) != 4 || ids[1] != challenge {
-		return c, 503
-	}
-	c.uid, _ = strconv.ParseInt(ids[2], 10, 64)
-	c.tid, _ = strconv.ParseInt(ids[3], 10, 64)
 	if c.project != "" {
 		e := a.db.QueryRowContext(r.Context(), "select can_reuse from members where project=?1 and user_id=?2 and not exists(select 1 from policies where user_id=?2 and mode='token')", c.project, c.uid).Scan(&c.reuse)
 		if e == sql.ErrNoRows {
@@ -262,7 +248,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
 		var x int
-		if a.db.QueryRowContext(ctx, "select 1 from (select * from policies,files,video,members,shares,sites limit 0) union all select 1").Scan(&x) != nil {
+		if a.db.QueryRowContext(ctx, "select 1 from (select * from policies,files,video,members,shares,sites,key_bindings limit 0) union all select 1").Scan(&x) != nil {
 			fail(w, 503)
 			return
 		}
@@ -274,6 +260,10 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
+	if r.Method == http.MethodPost && revealPath.MatchString(path) {
+		a.reveal(w, r)
+		return
+	}
 	if path == "/meta-admin/users" {
 		a.admin(w, r)
 		return
@@ -349,7 +339,10 @@ func main() {
 				err = errors.New("SQLite integrity check failed")
 			}
 			if err == nil {
-				err = totals(db)
+				err = checkBindings(db, path)
+				if err == nil {
+					err = totals(db)
+				}
 			}
 		default:
 			err = operator(db, args)
@@ -369,7 +362,7 @@ func main() {
 			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", socket)
 		}
 	}
-	a := &app{db, base, tr, make(chan struct{}, 2), setting("MAX_FILE_BYTES", 16<<20), setting("MAX_ACCOUNT_BYTES", 256<<20), setting("MAX_STORAGE_BYTES", 4<<30)}
+	a := &app{db, base, tr, make(chan struct{}, 2), setting("MAX_FILE_BYTES", 16<<20), setting("MAX_ACCOUNT_BYTES", 256<<20), setting("MAX_STORAGE_BYTES", 4<<30), nil}
 	if len(args) > 0 {
 		if err = a.sync(ctx, os.Stdin); err != nil {
 			log.Fatal(err)
@@ -378,6 +371,10 @@ func main() {
 	}
 	if a.maxFile > 50<<20 || a.maxOwner < a.maxFile || a.maxTotal < a.maxOwner {
 		log.Fatal("invalid storage limits")
+	}
+	a.bindings, err = openBindings(db, path)
+	if err != nil {
+		log.Fatal("Identity storage unavailable: ", err)
 	}
 	server := http.Server{Addr: ":8080", Handler: a, ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 6 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	go func() {

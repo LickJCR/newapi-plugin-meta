@@ -38,3 +38,5 @@ deploy/proxy/tunnel/
 *.db
 *.db-wal
 *.db-shm
+
+*.binding-key

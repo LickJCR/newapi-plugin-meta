@@ -7,6 +7,14 @@
 }
 
 gateway.example.com {
+	# Observe only successful key reveals on the first-party dashboard.
+	@metaKeyReveal {
+		method POST
+		path_regexp metaKeyReveal ^/api/token/([1-9][0-9]*/key|batch/keys)$
+	}
+	handle @metaKeyReveal {
+		import meta_resource_route
+	}
 	@metaProtected {
 		path_regexp metaProtected (?i)^/(meta-admin/users|(meta-muse-video/)?muse/v1/(videos(/.*)?|files)|v1/(tasks/[^/]*meta-muse-video[^/]*|(videos|tasks|video/generations|responses)/[^/]*task_[^/]+(/.*)?))/?$
 	}

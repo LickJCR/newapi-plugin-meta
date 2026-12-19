@@ -149,23 +149,12 @@ func (a *app) history(w http.ResponseWriter, r *http.Request, c caller) {
 			data = append(data, b)
 			continue
 		}
-		b, code := a.get(r, "/muse/v1/videos/"+j.id)
-		var v struct {
-			ID     string
-			Model  string
-			Object string
-		}
-		if code != 200 || json.Unmarshal(b, &v) != nil || v.ID != j.id || v.Model != model || v.Object != "video" {
-			if code == 401 || code == 403 || code == 404 || code == 429 {
-				fail(w, code)
-			} else {
-				fail(w, 503)
-			}
+		b, _, code := a.readVideo(r, j.id)
+		if code != 200 {
+			fail(w, code)
 			return
 		}
-		a.refresh(r.Context(), j.id, b)
-		p, q := a.domains(r.Context(), j.id)
-		data = append(data, patchLink(b, r.Host, j.id, p, q))
+		data = append(data, b)
 	}
 	result["data"] = data
 	if len(jobs) > 0 {
