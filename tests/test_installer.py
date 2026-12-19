@@ -16,7 +16,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "deploy/full"))
 from archive import DB, KEY, sha, snapshot, unpack, validate
-from edge import LABEL, check_cfg, check_name, network, owned, render
+from edge import LABEL, check_cfg, check_name, network, owned, render, verify_host_bridge
 from manage import locked, verify_release
 
 
@@ -159,6 +159,36 @@ class Offline(unittest.TestCase):
         with patch("edge.docker", side_effect=["other", json.dumps({LABEL: "2" * 20})]):
             with self.assertRaisesRegex(ValueError, "来源不明"):
                 owned(self.cfg)
+
+    def test_host_bridge(self):
+        cfg = dict(
+            self.cfg,
+            mode="direct",
+            host_bridge=19200,
+            port=19201,
+            main="api.example.org",
+            compat="example.org",
+        )
+        base = ROOT / "deploy/resources"
+        raw = render(
+            (base / "Caddyfile.example").read_text(), cfg, (base / "host-bridge.Caddyfile").read_text()
+        )
+        self.assertEqual(raw.count("header_up CF-Connecting-IP {remote_host}"), 2)
+        self.assertEqual(raw.count("max_size 96MB"), 2)
+        self.assertIn("bind unix//config/meta-link/newapi.sock", raw)
+        self.assertIn("127.0.0.1:19200", raw)
+        self.assertIn("127.0.0.1:19201", raw)
+        self.assertNotIn("18080", raw)
+        self.assertNotIn("gateway-1:", raw)
+        with patch(
+            "edge.docker", return_value='{"3000/tcp":[{"HostIp":"127.0.0.1","HostPort":"19200"}]}'
+        ):
+            verify_host_bridge(cfg)
+            with self.assertRaises(ValueError):
+                verify_host_bridge(dict(cfg, host_bridge=19202))
+        for alt in (dict(mode="local"), dict(port=19200), dict(host_bridge=9080), dict(port=443)):
+            with self.assertRaises(ValueError):
+                check_cfg(dict(cfg, **alt))
 
     def test_release(self):
         version, digest = verify_release()

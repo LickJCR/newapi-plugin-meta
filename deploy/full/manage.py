@@ -33,6 +33,7 @@ from edge import (
     preflight,
     run,
     scan,
+    verify_host_bridge,
     volume,
     wait_resource,
 )
@@ -57,6 +58,11 @@ def parser():
     p.add_argument("--upstream-port", type=int, help="容器内端口，默认 3000")
     p.add_argument("--mode", choices=("direct", "proxy", "local"), help="自动 HTTPS、已有反代、本机 TLS")
     p.add_argument("--port", type=int, help="proxy/local 的宿主回环端口")
+    p.add_argument(
+        "--host-bridge",
+        type=int,
+        help="Linux direct 模式，使用原版已发布的宿主回环端口，--port 指定资源回环端口",
+    )
     p.add_argument("--channel", type=int, help="已有官方 Meta 渠道的编号")
     p.add_argument("--manual", action="store_true", help="只部署配套服务，原版后台由站长自行设置")
     p.add_argument("--credentials-stdin", action="store_true", help="从标准输入读取临时认证 JSON")
@@ -92,6 +98,7 @@ def verify_release():
     lines = (REPO / "SHA256SUMS").read_text().splitlines()
     sums = {row[66:]: row[:64] for row in lines if len(row) > 66}
     targets = [SOURCE, REPO / "meta", REPO / "deploy/resources/Caddyfile.example"]
+    targets.append(REPO / "deploy/resources/host-bridge.Caddyfile")
     for sub in ("deploy/full", "resources"):
         targets.extend(
             p
@@ -138,6 +145,7 @@ def newcfg(args, old=None):
         port=args.port if args.port is not None else (18443 if mode == "local" else 18088),
         upstream_port=args.upstream_port if args.upstream_port is not None else 3000,
         channel=args.channel,
+        host_bridge=args.host_bridge,
         active=False,
     )
     check_cfg(cfg)
@@ -271,6 +279,7 @@ def backup(root, cfg, reason, resume=True):
 def apply(root, cfg, args, restore=None):
     version, digest = verify_release()
     cid, _ = network(cfg["container"], cfg["network"])
+    verify_host_bridge(cfg)
     previous = owned(cfg)
     was_running = running_resources(previous)
     if "edge" not in previous:
@@ -354,6 +363,8 @@ def apply(root, cfg, args, restore=None):
                 persist()
                 if not manual:
                     client.provision(cfg, auth, SOURCE.read_text(), version, persist)
+                    if cfg.get("host_bridge"):
+                        run_edge(root, cfg)
                     report = compose(
                         root,
                         cfg,
@@ -366,7 +377,8 @@ def apply(root, cfg, args, restore=None):
                         timeout=300,
                     )
                     print(report)
-                run_edge(root, cfg)
+                if manual or not cfg.get("host_bridge"):
+                    run_edge(root, cfg)
                 cfg["active"] = True
                 persist()
             except BaseException:
@@ -496,6 +508,7 @@ def main():
                     "channel",
                     "port",
                     "upstream_port",
+                    "host_bridge",
                 ):
                     if getattr(args, key) is not None:
                         require(getattr(args, key) == cfg.get(key), "已有站点参数不一致 " + key)

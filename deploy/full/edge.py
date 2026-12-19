@@ -1,6 +1,7 @@
 """Generate an independent Compose project. No edits to the customer's proxy."""
 
 import json
+import os
 import re
 import socket
 import subprocess
@@ -113,16 +114,52 @@ def check_cfg(cfg):
         "渠道编号错误",
     )
     require(cfg["mode"] in ("local", "proxy", "direct"), "入口模式无效")
+    if cfg.get("host_bridge") is not None:
+        require(
+            cfg["mode"] == "direct"
+            and type(cfg["host_bridge"]) is int
+            and 1024 <= cfg["host_bridge"] <= 65535
+            and type(cfg["port"]) is int
+            and 1024 <= cfg["port"] <= 65535
+            and len({cfg["host_bridge"], cfg["port"], 9080}) == 3,
+            "宿主回环接法仅限 direct，回环端口需互异且不与健康端口冲突",
+        )
+        require(len(cfg["container"]) <= 100, "原版容器名过长")
     for k in ("upstream_port", "port"):
         require(isinstance(cfg[k], int) and 1 <= cfg[k] <= 65535, "端口需在 1 至 65535 之间")
 
 
+def verify_host_bridge(cfg):
+    if not cfg.get("host_bridge"):
+        return
+    published = (
+        json.loads(
+            docker(
+                "inspect",
+                "--type",
+                "container",
+                "-f",
+                "{{json .NetworkSettings.Ports}}",
+                cfg["container"],
+            )
+        )
+        or {}
+    )
+    required = {"HostIp": "127.0.0.1", "HostPort": str(cfg["host_bridge"])}
+    require(
+        required in (published.get(str(cfg["upstream_port"]) + "/tcp") or []),
+        "回环地址与指定原版容器端口不符，拒绝转发",
+    )
+
+
 def preflight(cfg):
     ports = [80, 443] if cfg["mode"] == "direct" else [cfg["port"]]
+    if cfg.get("host_bridge"):
+        ports.extend([cfg["port"], 9080])
     for p in ports:
         with socket.socket() as s:
             try:
-                s.bind(("0.0.0.0" if cfg["mode"] == "direct" else "127.0.0.1", p))
+                s.bind(("0.0.0.0" if cfg["mode"] == "direct" and p in (80, 443) else "127.0.0.1", p))
             except OSError as e:
                 raise ValueError(
                     f"端口 {p} 无法使用。已有反向代理请选择 proxy 模式并指定空闲端口"
@@ -135,7 +172,7 @@ def preflight(cfg):
                 raise ValueError(f"{domain} 尚未解析，请先设置 DNS") from exc
 
 
-def render(template, cfg):
+def render(template, cfg, bridge=None):
     check_cfg(cfg)
     addr = cfg["container"] + ":" + str(cfg["upstream_port"])
     site = "mr-" + cfg["site"]
@@ -165,10 +202,46 @@ def render(template, cfg):
             "\t\t\theader_up CF-Connecting-IP {http.request.header.X-Real-IP}\n"
             "\t\t\theader_up -True-Client-IP",
         )
+    if cfg.get("host_bridge"):
+        require(bridge and "newapi.sock" in bridge, "缺少受限的回环网关模板")
+        target = "127.0.0.1:" + str(cfg["host_bridge"])
+        raw = raw.replace(addr, target).replace(site + ":8080", "127.0.0.1:" + str(cfg["port"]))
+        # Keep the same source headers on both HTTPS domains in host mode.
+        start = raw.index("\n", raw.index("\n" + cfg["compat"] + " {") + 1)
+        settings = raw[start : raw.index("\n\t@files ", start)]
+        head = "\n" + cfg["main"] + " {"
+        raw = raw.replace(head, head + settings, 1)
+        raw = raw.replace(
+            "reverse_proxy " + target + "\n",
+            "reverse_proxy "
+            + target
+            + """ {
+            header_up X-Real-IP {remote_host}
+            header_up CF-Connecting-IP {remote_host}
+            header_up -True-Client-IP
+            flush_interval -1
+        }
+""",
+            1,
+        )
+        raw = (
+            """{
+    admin off
+    servers {
+        protocols h1 h2
+    }
+}
+"""
+            + raw
+            + "\n"
+            + bridge.replace("127.0.0.1:18080", target)
+        )
+        addr = target
+    resource_addr = "127.0.0.1:" + str(cfg["port"]) if cfg.get("host_bridge") else site + ":8080"
     raw += f"""
 http://:9080 {{
     bind 127.0.0.1
-    reverse_proxy /healthz {site}:8080
+    reverse_proxy /healthz {resource_addr}
     reverse_proxy /api/status {addr}
 }}
 """
@@ -234,7 +307,11 @@ def artifacts(root, cfg, repo, image):
     folder.mkdir(exist_ok=True)
     conf = folder / "Caddyfile"
     template = (repo / "deploy/resources/Caddyfile.example").read_text()
-    write(conf, render(template, cfg))
+    verify_host_bridge(cfg)
+    bridge = (
+        (repo / "deploy/resources/host-bridge.Caddyfile").read_text() if cfg.get("host_bridge") else None
+    )
+    write(conf, render(template, cfg, bridge))
     write(folder / "plugin.js", (repo / "plugin.js").read_bytes())
     if cfg["mode"] == "proxy":
         snippets(cfg, folder)
@@ -279,13 +356,26 @@ def artifacts(root, cfg, repo, image):
         ],
         labels={LABEL: site, "io.newapi-meta.config": sha(conf)},
     )
-    dump(
-        root / "compose.json",
-        dict(
-            services=dict(resources=res, edge=edge),
-            networks={"front": {}, "gateway": {"external": True, "name": cfg["network"]}},
-        ),
-    )
+    networks = {"front": {}, "gateway": {"external": True, "name": cfg["network"]}}
+    if cfg.get("host_bridge"):
+        link = root / "config" / "meta-link"
+        require(not link.is_symlink(), "私有套接字目录不能是软链接")
+        link.mkdir(exist_ok=True)
+        os.chown(link, 0, 65532)
+        link.chmod(0o750)
+        # Only the official gateway uses the host network. Resources never joins the database network.
+        edge.pop("ports")
+        edge.pop("networks")
+        edge.update(network_mode="host", container_name=cfg["container"] + "-caddy")
+        networks = {"resources": {}}
+        res.update(
+            networks=["resources"],
+            ports=["127.0.0.1:" + str(cfg["port"]) + ":8080"],
+            container_name=cfg["container"] + "-meta-resources",
+        )
+        res["environment"].update(NEW_API_URL="http://newapi", NEW_API_SOCKET="/run/link/newapi.sock")
+        res["volumes"].append(str(link) + ":/run/link:ro")
+    dump(root / "compose.json", dict(services=dict(resources=res, edge=edge), networks=networks))
     compose(root, cfg, "config", "-q")
     docker(
         "run",
@@ -347,6 +437,7 @@ def check(root, cfg):
     found = owned(cfg)
     require(len(found) == 2, "配套容器未全部运行")
     network(cfg["container"], cfg["network"])
+    verify_host_bridge(cfg)
     wait_resource(root, cfg)
     print(compose(root, cfg, "exec", "-T", "resources", "/meta-resources", "verify"))
     for path in ("api/status", "healthz"):
