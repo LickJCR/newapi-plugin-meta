@@ -2,6 +2,17 @@
 
 所有测试只用合成输入。`samples` 是通过测试画面和合成声音生成的 4 秒 H.264/AAC 视频、PNG 和 WAV，不能用于证明生成质量。测试脚本不读取生产凭据。不要把真实 Key 放进此目录。
 
+## 完整版一键安装回归
+
+在仓库根目录执行。需要 Docker Compose、Python 3、带 `-addext` 的 OpenSSL、Git 和可使用的本机 Docker。使用完整 Git 历史可验证 2.3.0 插件升级。浅克隆会明确跳过历史版本注入，仍验证当前版本重装。Linux 建议以有权读取容器挂载文件的管理员执行，使用独立测试机。
+
+```bash
+python3 -B tests/test_installer.py
+QA_SIMULATOR=isolated python3 -Bu tests/full_e2e.py
+```
+
+[全流程](full_e2e.py)动态创建一套空白原版 rc.53、独立数据库和 Redis、隔离 TLS 模拟上游。使用程序生成的临时密码及合成数据，禁止填写真实凭据。站点对外只在回环端口发布，原版没有出网通道。镜像下载和构建需要联网。检查重复安装、双 Key 隔离、4 秒模拟用量、备份校验、跨版激活、配对丢失、卸载和空目录恢复。结束时仅移除测试项目及其私有卷和站点镜像标签。遇到中断，请先核对 Docker 项目的随机名称与标签，切勿全局清理。[验收记录](../docs/history/35-完整版安装与恢复演练.md)
+
 ## 1. 离线插件检查
 
 准备独立、未修改的 [New API rc.47 源码](https://github.com/QuantumNous/new-api/tree/v1.0.0-rc.47) 或 [New API rc.53 源码](https://github.com/QuantumNous/new-api/tree/v1.0.0-rc.53) 及其要求的 Go 环境、Python 3。将 `NEW_API_SOURCE` 指向该检出目录。执行 `sh scripts/check.sh`。第一次构建可能拉取 Go 依赖。测试工具在临时目录构建，结束后清除，脚本前后确认原版工作树无修改。

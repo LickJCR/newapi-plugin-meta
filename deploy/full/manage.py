@@ -1,0 +1,561 @@
+"""One-site lifecycle for stock New API and the official Caddy image."""
+
+import argparse
+import fcntl
+import getpass
+import hashlib
+import http.client
+import json
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import ssl
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+from archive import DB, KEY, dump, read_json, require, sha, snapshot, unpack, write
+from edge import (
+    artifacts,
+    check,
+    check_cfg,
+    check_name,
+    compose,
+    docker,
+    network,
+    owned,
+    preflight,
+    run,
+    scan,
+    volume,
+    wait_resource,
+)
+from native import Client
+
+REPO = Path(__file__).resolve().parents[2]
+SOURCE = REPO / "plugin.js"
+UPSTREAM = "https://github.com/LickJCR/newapi-plugin-meta.git"
+DEFAULT = "/opt/newapi-meta"
+ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall")
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="./meta", description="New API Meta 完整版管理工具")
+    p.add_argument("action", choices=ACTIONS, nargs="?")
+    p.add_argument("archive", nargs="?", help="restore 或 verify 使用的 .tar 文件")
+    p.add_argument("--home", default=DEFAULT, help="独立站点目录，默认 " + DEFAULT)
+    p.add_argument("--container", help="原版 New API 容器名")
+    p.add_argument("--network", help="已有 Docker 用户网络名")
+    p.add_argument("--main", help="主站域名")
+    p.add_argument("--compat", help="Meta 专用域名")
+    p.add_argument("--upstream-port", type=int, help="容器内端口，默认 3000")
+    p.add_argument("--mode", choices=("direct", "proxy", "local"), help="自动 HTTPS、已有反代、本机 TLS")
+    p.add_argument("--port", type=int, help="proxy/local 的宿主回环端口")
+    p.add_argument("--channel", type=int, help="已有官方 Meta 渠道的编号")
+    p.add_argument("--manual", action="store_true", help="只部署配套服务，原版后台由站长自行设置")
+    p.add_argument("--credentials-stdin", action="store_true", help="从标准输入读取临时认证 JSON")
+    p.add_argument("--latest", action="store_true", help="从固定官方项目的 main 拉取新安装包并升级")
+    p.add_argument("--disable", action="store_true", help="卸载时一并停用向导新建的渠道和独占插件")
+    p.add_argument("--recover", action="store_true", help="恢复到空目录，已确认原站用户及令牌归属相同")
+    p.add_argument("-y", "--yes", action="store_true", help="确认操作，仍需提供全部必填参数")
+    return p
+
+
+def ask(msg, default=None):
+    require(sys.stdin.isatty(), "需要参数 " + msg)
+    return input(msg + (" [" + default + "]" if default else "") + " ").strip() or default
+
+
+def confirm(args, msg):
+    print(msg, flush=True)
+    if not args.yes:
+        require((ask("确认继续？输入 yes", "no") or "").lower() == "yes", "已取消")
+
+
+def credentials(args):
+    if args.credentials_stdin:
+        require(not sys.stdin.isatty(), "请通过安全管道提供凭据")
+        return json.load(sys.stdin)
+    require(sys.stdin.isatty(), "请在终端使用向导，或使用 --credentials-stdin / --manual")
+    user = ask("原版 New API 站长用户名")
+    require(user, "用户名不能为空")
+    return dict(username=user, password=getpass.getpass("站长密码（不回显） "))
+
+
+def verify_release():
+    lines = (REPO / "SHA256SUMS").read_text().splitlines()
+    sums = {row[66:]: row[:64] for row in lines if len(row) > 66}
+    targets = [SOURCE, REPO / "meta", REPO / "deploy/resources/Caddyfile.example"]
+    for sub in ("deploy/full", "resources"):
+        targets.extend(
+            p
+            for p in (REPO / sub).iterdir()
+            if p.is_file()
+            and (
+                p.suffix in (".go", ".py")
+                or p.name in ("Dockerfile", "go.mod", "go.sum", ".dockerignore")
+            )
+        )
+    for p in targets:
+        require(
+            not p.is_symlink() and sums.get(str(p.relative_to(REPO))) == sha(p),
+            "本地文件与 SHA256SUMS 不一致 " + p.name,
+        )
+    match = re.search(r'key: "meta-muse-video", version: "([0-9]+\.[0-9]+\.[0-9]+)"', SOURCE.read_text())
+    require(match, "无法确认插件版本")
+    version = match[1]
+    require(
+        'const version = "' + version + '"' in (REPO / "resources/main.go").read_text(),
+        "插件与资源服务版本不一致",
+    )
+    digest = hashlib.sha256("".join(sha(p) for p in sorted(targets)).encode()).hexdigest()
+    return version, digest[:12]
+
+
+def newcfg(args, old=None):
+    names = scan()
+    container = args.container or (names[0] if len(names) == 1 else ask("New API 容器名"))
+    cid, net = network(container, args.network)
+    container = docker("inspect", "-f", "{{.Name}}", cid).lstrip("/")
+    mode = args.mode or ask("入口模式 direct / proxy / local", "proxy")
+    main = check_name(args.main or ask("主站域名"), True)
+    compat = check_name(args.compat or ask("Meta 兼容域名"), True)
+    if old:
+        require((main, compat) == (old["main"], old["compat"]), "必须与备份中的域名一致")
+    cfg = dict(
+        site=old["site"] if old else secrets.token_hex(10),
+        main=main,
+        compat=compat,
+        container=container,
+        network=net,
+        mode=mode,
+        port=args.port if args.port is not None else (18443 if mode == "local" else 18088),
+        upstream_port=args.upstream_port if args.upstream_port is not None else 3000,
+        channel=args.channel,
+        active=False,
+    )
+    check_cfg(cfg)
+    require(not owned(cfg), "已有同站项目，不能并行恢复两个实例")
+    return cfg
+
+
+@contextmanager
+def locked(root):
+    require(
+        root.is_absolute()
+        and len(root.parts) >= 3
+        and root != REPO
+        and REPO not in root.parents
+        and root not in REPO.parents
+        and not root.is_symlink()
+        and root.resolve() == root
+        and not re.search(r"[:,$\x00-\x1f]", str(root)),
+        "请选择代码仓库以外的专用绝对路径，禁止软链接",
+    )
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    require(
+        root.stat().st_uid == os.geteuid() and root.stat().st_mode & 0o077 == 0,
+        "目录必须由当前用户独占，权限 0700",
+    )
+    for name in ("site.json", "compose.json", "data", "runtime", "tls", "config", "backups", ".lock"):
+        require(not (root / name).is_symlink(), "站点路径不能是软链接")
+    with (root / ".lock").open("a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as e:
+            raise ValueError("同一目录已有管理命令在运行，稍后再试") from e
+        if not (root / "site.json").exists():
+            require(set(p.name for p in root.iterdir()) == {".lock"}, "请选择全新的空目录")
+        yield
+
+
+def build(version, digest, cfg):
+    name = "local/newapi-meta-" + cfg["site"] + ":" + version + "-" + digest
+    print("构建并测试资源镜像", name, flush=True)
+    docker("build", "-q", "-t", name, REPO / "resources", timeout=1500)
+    return name
+
+
+def start(root, cfg):
+    compose(root, cfg, "up", "-d", "--no-build", "--no-deps", "resources")
+    wait_resource(root, cfg)
+
+
+def stop(root, cfg):
+    if "resources" in owned(cfg):
+        compose(root, cfg, "stop", "-t", "35", "resources")
+        require(
+            docker("inspect", "-f", "{{.State.Running}}", owned(cfg)["resources"]) == "false",
+            "资源容器未停止",
+        )
+
+
+def run_edge(root, cfg):
+    compose(root, cfg, "up", "-d", "--no-build", "--no-deps", "edge")
+    check(root, cfg)
+
+
+def probe(cfg, root):
+    ssl_ctx = None
+    if cfg["mode"] == "local":
+        ssl_ctx = ssl.create_default_context(
+            cafile=str(root / "tls/caddy/pki/authorities/local/root.crt")
+        )
+    elif cfg["mode"] == "direct":
+        ssl_ctx = ssl.create_default_context()
+    port = 443 if cfg["mode"] == "direct" else cfg["port"]
+    for domain, path, code in [
+        (cfg["main"], "/api/status", 200),
+        (cfg["main"], "/meta-admin/users", 200),
+        (cfg["compat"], "/v1/files", 401),
+        (cfg["compat"], "/api/status", 404),
+    ]:
+        if ssl_ctx:
+            conn = http.client.HTTPSConnection(domain, port, context=ssl_ctx, timeout=7)
+            import socket
+
+            conn._create_connection = lambda addr, timeout, source: socket.create_connection(
+                ("127.0.0.1", port), timeout
+            )
+        else:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=7)
+        with closing(conn):
+            conn.request("GET", path, headers={"Host": domain, "X-Real-IP": "127.0.0.1"})
+            r = conn.getresponse()
+            require(r.status == code, f"{domain}{path} 预期 {code}，实际 {r.status}")
+            if path == "/api/status" and code == 200:
+                require(json.loads(r.read())["success"], "原版接口异常")
+    print("本机双域入口、管理页、鉴权及兼容站后台阻断通过")
+
+
+def instructions(root, cfg):
+    print("站点目录", root)
+    if cfg["mode"] == "proxy":
+        print("入口仅监听 127.0.0.1:" + str(cfg["port"]), "请将主站和专用域名同时接入。")
+        print("已有反代参考", root / "runtime/front.caddy", "或", root / "runtime/front.nginx")
+    elif cfg["mode"] == "local":
+        print("本机测试端口", cfg["port"], "内部 CA 仅供测试")
+    print("主站", cfg["main"], "兼容域名", cfg["compat"])
+    print("站长页面 /meta-admin/users 。请为站点备份整个专用目录，并另外备份原版 New API。")
+
+
+def archive_path(args):
+    p = args.archive or ask("请输入备份 .tar 的绝对路径")
+    return Path(p).absolute()
+
+
+def running_resources(services):
+    return (
+        "resources" in services
+        and docker("inspect", "-f", "{{.State.Running}}", services["resources"]) == "true"
+    )
+
+
+def backup(root, cfg, reason, resume=True):
+    running = running_resources(owned(cfg))
+    if running:
+        stop(root, cfg)
+    try:
+        return snapshot(root, cfg, reason)
+    finally:
+        if running and resume:
+            start(root, cfg)
+
+
+def apply(root, cfg, args, restore=None):
+    version, digest = verify_release()
+    cid, _ = network(cfg["container"], cfg["network"])
+    previous = owned(cfg)
+    was_running = running_resources(previous)
+    if "edge" not in previous:
+        preflight(cfg)
+    manual = args.manual or restore is not None
+    auth = None if manual else credentials(args)
+    data = root / "data"
+    initial = not data.exists()
+    if initial:
+        require(
+            not cfg.get("initialized") or restore is not None,
+            "已有站点缺少资源目录，请改用 restore 恢复备份",
+        )
+    else:
+        require(
+            data.is_dir() and not any(p.is_symlink() for p in data.iterdir()),
+            "原数据目录异常，拒绝初始化",
+        )
+        if not cfg.get("initialized") and not list(data.iterdir()) and not previous:
+            data.rmdir()
+            initial = True
+        require(initial or restore or (data / DB).is_file(), "原数据文件缺失，请改用 restore")
+
+    def persist():
+        dump(root / "site.json", cfg)
+
+    with closing(Client(cid, cfg["upstream_port"], cfg["main"])) as client:
+        status = client.api("GET", "status")
+        require(
+            status["version"].lstrip("v") == "1.0.0-rc.53",
+            "完整版仅验收原版 v1.0.0-rc.53，请在测试站核实其他版本",
+        )
+        require(client.api("GET", "setup")["status"], "请先完成原版 New API 安装引导")
+        if not manual:
+            credential = client.login(auth)
+            client.prepare(cfg, auth)
+        image = build(version, digest, cfg)
+        with tempfile.TemporaryDirectory(dir=root) as work:
+            rollback = Path(work)
+            for name in ("compose.json", "runtime", "site.json"):
+                src = root / name
+                if src.is_dir():
+                    shutil.copytree(src, rollback / name)
+                elif src.is_file():
+                    shutil.copyfile(src, rollback / name)
+            # A failed rollback must never discard the only pre-restore copy.
+            original = root / ("data.previous-" + secrets.token_hex(6))
+            preserve_original = False
+            stopped = False
+            try:
+                if not initial:
+                    stop(root, cfg)
+                    stopped = True
+                    try:
+                        snapshot(root, cfg, args.action)
+                    except (ValueError, sqlite3.DatabaseError):
+                        if not restore:
+                            if cfg.get("initialized") or (data / KEY).exists():
+                                raise
+                        else:
+                            print("原资源数据损坏或缺失。另行保留原目录", original)
+                            preserve_original = True
+                if not (root / "site.json").exists():
+                    persist()
+                if restore:
+                    if not initial:
+                        os.replace(data, original)
+                    data.mkdir()
+                    for f in (DB, KEY):
+                        shutil.copyfile(restore / f, data / f)
+                elif initial:
+                    data.mkdir()
+                for folder in ("tls", "config"):
+                    (root / folder).mkdir(exist_ok=True)
+                artifacts(root, cfg, REPO, image)
+                volume(data, initial and not restore)
+                if initial and not restore:
+                    compose(root, cfg, "run", "--rm", "--no-deps", "-T", "resources", "init")
+                start(root, cfg)
+                cfg.update(version=version, initialized=True)
+                persist()
+                if not manual:
+                    client.provision(cfg, auth, SOURCE.read_text(), version, persist)
+                    report = compose(
+                        root,
+                        cfg,
+                        "exec",
+                        "-T",
+                        "resources",
+                        "/meta-resources",
+                        "sync",
+                        data=credential.encode(),
+                        timeout=300,
+                    )
+                    print(report)
+                run_edge(root, cfg)
+                cfg["active"] = True
+                persist()
+            except BaseException:
+                print("安装或升级未完成，请核对原版后台插件、渠道和计费状态。", file=sys.stderr)
+                if (rollback / "compose.json").exists() and stopped:
+                    print("部署未完成，正在恢复原资源目录及服务配置", flush=True)
+                    stop(root, cfg)
+                    if original.exists():
+                        if data.exists():
+                            os.replace(data, root / ("data.rejected-" + secrets.token_hex(6)))
+                        os.replace(original, data)
+                    for name in ("compose.json", "site.json"):
+                        if (rollback / name).exists():
+                            write(root / name, (rollback / name).read_bytes())
+                    if (rollback / "runtime").is_dir():
+                        for p in (rollback / "runtime").iterdir():
+                            write(root / "runtime" / p.name, p.read_bytes())
+                    if was_running:
+                        start(root, cfg)
+                        run_edge(root, cfg)
+                    elif not previous and owned(cfg):
+                        compose(root, cfg, "down", "--timeout", "35")
+                elif original.exists():
+                    print("未能自动切回，请保留原始数据目录", original)
+                raise
+            if original.exists() and not preserve_original:
+                shutil.rmtree(original)
+    if manual:
+        print("未写入 New API 后台。请核对插件、渠道、域名及价格，在站长页面同步渠道与历史。")
+    instructions(root, cfg)
+    for attempt in range(12):
+        try:
+            probe(cfg, root)
+            return
+        except (OSError, ValueError) as e:
+            if attempt == 11:
+                raise ValueError("服务已启动，外层入口或证书尚未就绪。检查 DNS、端口后执行 check") from e
+            time.sleep(2)
+
+
+def uninstall(root, cfg, args):
+    require(cfg.get("initialized"), "安装未结束，请先核实本目录状态")
+    confirm(
+        args,
+        "仅卸载本项目的资源容器和入口。两域将停止通过此入口服务，请先安排原站接回。保留数据、备份及原版 New API。",
+    )
+    was_running = running_resources(owned(cfg))
+    try:
+        backup(root, cfg, "uninstall", resume=False)
+        if args.disable:
+            cid, _ = network(cfg["container"], cfg["network"])
+            with closing(Client(cid, cfg["upstream_port"], cfg["main"])) as client:
+                client.login(credentials(args))
+                client.retire(cfg, lambda: dump(root / "site.json", cfg))
+        compose(root, cfg, "down", "--timeout", "35")
+    except BaseException:
+        if was_running:
+            start(root, cfg)
+            run_edge(root, cfg)
+        raise
+    require(not owned(cfg), "仍有未退出的配套服务")
+    cfg["active"] = False
+    dump(root / "site.json", cfg)
+    print("配套容器已卸载。数据、证书和站点配置保留在", root)
+
+
+def main():
+    os.umask(0o077)
+    try:
+        args = parser().parse_args()
+        if not args.action:
+            print("1 检测  2 安装  3 检查  4 升级  5 备份  6 验证备份  7 恢复  8 卸载")
+            num = int(ask("选择操作"))
+            require(1 <= num <= len(ACTIONS), "无效选项")
+            args.action = ACTIONS[num - 1]
+        action = args.action
+        require(
+            sys.version_info >= (3, 9) and sqlite3.sqlite_version_info >= (3, 31, 0),
+            "请使用 Python 3.9 和 SQLite 3.31 或更高版本",
+        )
+        require(
+            not args.channel or action in ("install", "upgrade") or args.recover,
+            "本命令不接受 --channel",
+        )
+        require(not args.archive or action in ("verify", "restore"), "仅恢复和验证命令需要备份路径")
+        require(not args.disable or action == "uninstall", "--disable 仅用于卸载")
+        require(not args.recover or action == "restore", "--recover 仅用于恢复至空目录")
+        require(args.channel is None or args.channel > 0, "渠道编号应为正整数")
+        require(not args.manual or action in ("install", "upgrade"), "手动模式仅用于安装和升级")
+        require(not args.manual or not args.credentials_stdin, "手动模式不接受凭据")
+        if args.latest:
+            require(action == "upgrade", "--latest 仅用于升级")
+            confirm(args, "从 " + UPSTREAM + " 下载并执行 main 最新版")
+            with tempfile.TemporaryDirectory() as temp:
+                run("git", "clone", "-q", "--depth=1", "--branch", "main", UPSTREAM, temp)
+                print("安装包提交", run("git", "-C", temp, "rev-parse", "HEAD"), flush=True)
+                cmd = ["sh", str(Path(temp) / "meta"), "upgrade", "--home", args.home, "--yes"]
+                if args.channel:
+                    cmd.extend(["--channel", str(args.channel)])
+                for flag in ("--manual", "--credentials-stdin"):
+                    if flag in sys.argv:
+                        cmd.append(flag)
+                raise SystemExit(subprocess.call(cmd))
+        if action == "detect":
+            scan()
+            return
+        if action == "verify":
+            with tempfile.TemporaryDirectory() as tmp:
+                _, m = unpack(archive_path(args), Path(tmp))
+                print("备份通过校验", m["counts"])
+            return
+        root = Path(args.home)
+        with locked(root):
+            cfg = read_json(root / "site.json") if (root / "site.json").exists() else None
+            if cfg:
+                check_cfg(cfg)
+                owned(cfg)
+                require(not args.recover, "已有站点请直接 restore")
+                if args.channel and not cfg.get("channel") and action in ("install", "upgrade"):
+                    cfg["channel"] = args.channel
+                for key in (
+                    "main",
+                    "compat",
+                    "container",
+                    "network",
+                    "mode",
+                    "channel",
+                    "port",
+                    "upstream_port",
+                ):
+                    if getattr(args, key) is not None:
+                        require(getattr(args, key) == cfg.get(key), "已有站点参数不一致 " + key)
+            else:
+                require(
+                    action == "install" or args.recover, "没有站点，请先 install 或 restore --recover"
+                )
+            if action == "check":
+                check(root, cfg)
+                probe(cfg, root)
+                instructions(root, cfg)
+            elif action == "backup":
+                backup(root, cfg, "manual")
+            elif action == "uninstall":
+                uninstall(root, cfg, args)
+            elif action == "restore":
+                src = archive_path(args)
+                with tempfile.TemporaryDirectory(dir=root) as folder:
+                    old, m = unpack(src, Path(folder), cfg and cfg["site"])
+                    if not cfg:
+                        cfg = newcfg(args, old)
+                    require((cfg["main"], cfg["compat"]) == (old["main"], old["compat"]), "域名不匹配")
+                    print("备份记录", m["counts"])
+                    confirm(
+                        args,
+                        "恢复会用备份时的文件、绑定、授权和隔离策略替换现有数据。必须确认原 New API 用户和令牌 ID 未重用。",
+                    )
+                    apply(root, cfg, args, Path(folder))
+            else:
+                if not cfg:
+                    cfg = newcfg(args)
+                if cfg.get("active") and action == "install":
+                    print("本目录已经安装，执行健康检查。使用 upgrade 更新。")
+                    check(root, cfg)
+                    probe(cfg, root)
+                    return
+                print("目标", cfg["container"], cfg["main"], cfg["compat"], cfg["mode"])
+                if args.manual and cfg.get("initialized"):
+                    print("手动模式保留原版后台。请确保插件和资源服务版本一致。")
+                confirm(
+                    args,
+                    "仅部署配套服务。"
+                    if args.manual
+                    else "将通过原版站长接口安装插件并同步。首次创建渠道会开放 default 组的视频，缺失的价格按每秒 0.08 美元补齐，目录测试零价。",
+                )
+                apply(root, cfg, args)
+    except (
+        ValueError,
+        KeyError,
+        IndexError,
+        TypeError,
+        OSError,
+        EOFError,
+        subprocess.SubprocessError,
+        sqlite3.Error,
+        tarfile.TarError,
+    ) as e:
+        print(
+            "操作未完成。",
+            str(e) if isinstance(e, (ValueError, OSError)) else type(e).__name__,
+            file=sys.stderr,
+        )
+        raise SystemExit(1)

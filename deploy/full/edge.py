@@ -1,0 +1,372 @@
+"""Generate an independent Compose project. No edits to the customer's proxy."""
+
+import json
+import re
+import socket
+import subprocess
+import time
+from pathlib import Path
+
+from archive import dump, require, sha, write
+
+CADDY = "caddy:2.11.9-alpine"
+LABEL = "io.newapi-meta.site"
+
+
+def run(*args, data=None, quiet=False, timeout=180):
+    r = subprocess.run(
+        list(map(str, args)),
+        input=data,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE if quiet else None,
+        timeout=timeout,
+    )
+    require(not r.returncode, "命令执行失败 " + " ".join(str(x) for x in args[:3]))
+    return r.stdout.decode().strip()
+
+
+def docker(*args, **kw):
+    return run("docker", *args, **kw)
+
+
+def check_name(value, public=False):
+    require(
+        isinstance(value, str)
+        and 0 < len(value) <= 253
+        and all(
+            re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part)
+            for part in value.lower().split(".")
+        )
+        and (not public or "." in value and value.split(".")[-1].isalpha()),
+        "域名只填完整主机名，如 meta.example.com",
+    )
+    return value.lower()
+
+
+def identifier(value):
+    require(
+        isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,126}", value),
+        "Docker 容器或网络名称无效",
+    )
+    return value
+
+
+def scan():
+    docker("compose", "version", "--short")
+    require(docker("info", "--format", "{{.OSType}}") == "linux", "需要 Linux 容器")
+    names = []
+    for line in docker("ps", "--format", "{{.Names}} {{.Image}}").splitlines():
+        name, image = line.split(" ", 1)
+        if re.search(r"(?:^|/)new-?api(?:$|[:@])", image, re.I):
+            names.append(name)
+            print("发现 New API", name, image.split("@")[0])
+        elif re.search("nginx|openresty|caddy", image, re.I):
+            print("发现反向代理", name)
+    for service in ("nginx", "caddy", "openresty"):
+        if Path("/proc").exists() and any(
+            p.exists() for p in (Path("/etc") / service, Path("/usr/local") / service)
+        ):
+            print("发现宿主安装目录", service)
+    return names
+
+
+def info(container):
+    raw = docker(
+        "inspect",
+        "--type",
+        "container",
+        "--format",
+        "{{.Id}} {{.State.Running}} {{json .NetworkSettings.Networks}}",
+        identifier(container),
+    )
+    cid, live, nets = raw.split(" ", 2)
+    require(live == "true", "New API 容器未启动")
+    return cid, json.loads(nets)
+
+
+def network(container, requested):
+    cid, nets = info(container)
+    choices = [n for n in nets if n not in ("bridge", "host", "none")]
+    if not requested and len(choices) == 1:
+        requested = choices[0]
+    require(requested in choices, "请用 --network 指定已有用户网络。可用网络 " + ", ".join(choices))
+    identifier(requested)
+    published = json.loads(docker("inspect", "-f", "{{json .NetworkSettings.Ports}}", cid)) or {}
+    for mapping in published.values():
+        for p in mapping or []:
+            require(
+                p["HostIp"] in ("127.0.0.1", "::1"),
+                "发现对外发布的 New API 端口。请先限制为 127.0.0.1 或仅供 Docker 网络使用，防止绕过隔离",
+            )
+    return cid, requested
+
+
+def check_cfg(cfg):
+    require(re.fullmatch("[0-9a-f]{20}", cfg["site"]), "站点标识错误")
+    for k in ("main", "compat"):
+        require(check_name(cfg[k], True) == cfg[k], "站点域名有误")
+    require(cfg["main"] != cfg["compat"], "主域名和兼容域名不能相同")
+    for k in ("container", "network"):
+        identifier(cfg[k])
+    require(
+        cfg.get("channel") is None or (type(cfg["channel"]) is int and cfg["channel"] > 0),
+        "渠道编号错误",
+    )
+    require(cfg["mode"] in ("local", "proxy", "direct"), "入口模式无效")
+    for k in ("upstream_port", "port"):
+        require(isinstance(cfg[k], int) and 1 <= cfg[k] <= 65535, "端口需在 1 至 65535 之间")
+
+
+def preflight(cfg):
+    ports = [80, 443] if cfg["mode"] == "direct" else [cfg["port"]]
+    for p in ports:
+        with socket.socket() as s:
+            try:
+                s.bind(("0.0.0.0" if cfg["mode"] == "direct" else "127.0.0.1", p))
+            except OSError as e:
+                raise ValueError(
+                    f"端口 {p} 无法使用。已有反向代理请选择 proxy 模式并指定空闲端口"
+                ) from e
+    if cfg["mode"] == "direct":
+        for domain in (cfg["main"], cfg["compat"]):
+            try:
+                socket.getaddrinfo(domain, 443)
+            except socket.gaierror as exc:
+                raise ValueError(f"{domain} 尚未解析，请先设置 DNS") from exc
+
+
+def render(template, cfg):
+    check_cfg(cfg)
+    addr = cfg["container"] + ":" + str(cfg["upstream_port"])
+    site = "mr-" + cfg["site"]
+    raw = template.replace("{$META_RESOURCES:meta-resources:8080}", site + ":8080")
+    raw = raw.replace("{$NEW_API_UPSTREAM:newapi:3000}", addr)
+
+    def label(m):
+        name = cfg["main" if m[1] == "gateway" else "compat"]
+        if cfg["mode"] == "local":
+            return name + " {\n\ttls internal"
+        if cfg["mode"] == "proxy":
+            return "http://" + name + ":8080 {"
+        return name + " {"
+
+    raw = re.sub(r"^(gateway|meta)\.example\.com \{$", label, raw, flags=re.M)
+    if cfg["mode"] == "proxy":
+        raw = re.sub(
+            r"^\s+header_up (?:X-Real-IP |CF-Connecting-IP |-True-Client-IP).*?\n", "", raw, flags=re.M
+        )
+        raw = raw.replace("{remote_host}", "{http.request.header.X-Real-IP}")
+        raw = raw.replace("reverse_proxy " + addr + "\n", "reverse_proxy " + addr + " {\n\t\t}\n")
+        raw = raw.replace(
+            "reverse_proxy " + addr + " {",
+            "reverse_proxy " + addr + " {\n\t\t\theader_up X-Forwarded-Proto https\n"
+            "\t\t\theader_up X-Forwarded-For {http.request.header.X-Real-IP}\n"
+            "\t\t\theader_up X-Real-IP {http.request.header.X-Real-IP}\n"
+            "\t\t\theader_up CF-Connecting-IP {http.request.header.X-Real-IP}\n"
+            "\t\t\theader_up -True-Client-IP",
+        )
+    raw += f"""
+http://:9080 {{
+    bind 127.0.0.1
+    reverse_proxy /healthz {site}:8080
+    reverse_proxy /api/status {addr}
+}}
+"""
+    return raw
+
+
+def snippets(cfg, directory):
+    addr = "127.0.0.1:" + str(cfg["port"])
+    name = cfg["main"] + ", " + cfg["compat"]
+    write(
+        directory / "front.caddy",
+        name + " {\n\treverse_proxy " + addr + " {\n\t\theader_up X-Real-IP {remote_host}\n\t}\n}\n",
+    )
+    write(
+        directory / "front.nginx",
+        """# Insert into BOTH HTTPS server blocks. Replace the existing location /.
+location / {
+    client_max_body_size 96m;
+    proxy_pass http://"""
+        + addr
+        + """;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_http_version 1.1;
+    proxy_read_timeout 600s;
+    proxy_buffering off;
+}
+""",
+    )
+
+
+def compose(root, cfg, *args, **kw):
+    project = "npmeta-" + cfg["site"]
+    return docker(
+        "compose", "--env-file", "/dev/null", "-p", project, "-f", root / "compose.json", *args, **kw
+    )
+
+
+def owned(cfg):
+    """Scope Docker operations to two managed services only."""
+    site = cfg["site"]
+    found = {}
+    for cid in docker(
+        "ps", "-aq", "--filter", "label=com.docker.compose.project=npmeta-" + site
+    ).splitlines():
+        row = json.loads(docker("inspect", "-f", "{{json .Config.Labels}}", cid))
+        svc = row.get("com.docker.compose.service")
+        require(
+            row.get(LABEL) == site and svc in ("edge", "resources") and svc not in found,
+            "Docker 项目包含来源不明的容器，已停止操作",
+        )
+        found[svc] = cid
+    return found
+
+
+def artifacts(root, cfg, repo, image):
+    check_cfg(cfg)
+    folder = root / "runtime"
+    folder.mkdir(exist_ok=True)
+    conf = folder / "Caddyfile"
+    template = (repo / "deploy/resources/Caddyfile.example").read_text()
+    write(conf, render(template, cfg))
+    write(folder / "plugin.js", (repo / "plugin.js").read_bytes())
+    if cfg["mode"] == "proxy":
+        snippets(cfg, folder)
+    site = cfg["site"]
+    shared = dict(
+        restart="unless-stopped", labels={LABEL: site}, security_opt=["no-new-privileges:true"]
+    )
+    db = {
+        "type": "bind",
+        "source": str(root / "data"),
+        "target": "/data",
+        "bind": {"create_host_path": False},
+    }
+    res = dict(
+        shared,
+        image=image,
+        read_only=True,
+        cap_drop=["ALL"],
+        pids_limit=96,
+        mem_limit="1g",
+        networks={"gateway": {"aliases": ["mr-" + site]}},
+        volumes=[db],
+        environment={
+            "NEW_API_URL": "http://" + cfg["container"] + ":" + str(cfg["upstream_port"]),
+            "META_DB_PATH": "/data/meta.db",
+        },
+    )
+    ports = (
+        ["80:80", "443:443"]
+        if cfg["mode"] == "direct"
+        else ["127.0.0.1:" + str(cfg["port"]) + (":443" if cfg["mode"] == "local" else ":8080")]
+    )
+    edge = dict(
+        shared,
+        image=CADDY,
+        networks=["gateway", "front"],
+        ports=ports,
+        volumes=[
+            str(folder) + "/Caddyfile:/etc/caddy/Caddyfile:ro",
+            str(root / "tls") + ":/data",
+            str(root / "config") + ":/config",
+        ],
+        labels={LABEL: site, "io.newapi-meta.config": sha(conf)},
+    )
+    dump(
+        root / "compose.json",
+        dict(
+            services=dict(resources=res, edge=edge),
+            networks={"front": {}, "gateway": {"external": True, "name": cfg["network"]}},
+        ),
+    )
+    compose(root, cfg, "config", "-q")
+    docker(
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "-v",
+        str(conf) + ":/etc/caddy/Caddyfile:ro",
+        CADDY,
+        "caddy",
+        "validate",
+        "--config",
+        "/etc/caddy/Caddyfile",
+        quiet=True,
+    )
+
+
+def volume(folder, init=False):
+    require(not folder.is_symlink() and folder.is_dir(), "数据目录丢失或为软链接")
+    if init:
+        require(not list(folder.iterdir()), "将初始化的目录必须为空")
+    else:
+        require(
+            {p.name for p in folder.iterdir()}
+            <= {"meta.db", "meta.db-shm", "meta.db-wal", "meta.db.binding-key"}
+            and all(p.is_file() and not p.is_symlink() for p in folder.iterdir()),
+            "资源目录中存在未知文件",
+        )
+    docker(
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "-v",
+        str(folder) + ":/data",
+        "--entrypoint",
+        "sh",
+        CADDY,
+        "-ec",
+        "chown 65532:65532 /data; chmod 700 /data; for f in /data/meta.db*; do "
+        '[ ! -f "$f" ] || { chown 65532:65532 "$f"; chmod 600 "$f"; }; done',
+    )
+
+
+def wait_resource(root, cfg):
+    for _ in range(25):
+        try:
+            compose(
+                root, cfg, "exec", "-T", "resources", "/meta-resources", "health", quiet=True, timeout=8
+            )
+            return
+        except ValueError:
+            time.sleep(1)
+    raise ValueError("资源服务没有就绪，请检查数据挂载和配对文件")
+
+
+def check(root, cfg):
+    check_cfg(cfg)
+    found = owned(cfg)
+    require(len(found) == 2, "配套容器未全部运行")
+    network(cfg["container"], cfg["network"])
+    wait_resource(root, cfg)
+    print(compose(root, cfg, "exec", "-T", "resources", "/meta-resources", "verify"))
+    for path in ("api/status", "healthz"):
+        for n in range(12):
+            try:
+                reply = docker(
+                    "exec",
+                    found["edge"],
+                    "wget",
+                    "-T",
+                    "5",
+                    "-qO-",
+                    "http://127.0.0.1:9080/" + path,
+                    quiet=True,
+                )
+                obj = json.loads(reply)
+                require(obj.get("ok") or obj.get("success"), "入口返回异常")
+                print("入口内网检查", path, obj.get("version") or obj["data"]["version"])
+                break
+            except (ValueError, KeyError):
+                if n == 11:
+                    raise ValueError("反代无法访问目标服务 " + path)
+                time.sleep(1)

@@ -4,6 +4,20 @@
 
 在原版 New API 后台上传一个 JS 文件，用一条 Meta 官方渠道接入文本、图像和 Muse Video 2。保留站内令牌、分组、额度、计费与日志。所有站点使用同一份插件，无须改 New API 源码、定制镜像或用 Python 生成 JS。
 
+## 站长快速开始
+
+使用 Docker 版原版 New API rc.53，想同时提供**文件、视频历史、双域名和逐用户隔离**，请先阅读[完整版一键安装教程](docs/full-install.md)。准备两个域名、一个已初始化的原版站和官方 Key，在服务器终端运行以下命令。
+
+```bash
+sudo git clone https://github.com/LickJCR/newapi-plugin-meta.git /opt/newapi-plugin-meta
+cd /opt/newapi-plugin-meta
+sudo ./meta install
+```
+
+没有反代时选 `direct`。已有 1Panel、Nginx 或 Caddy 时选 `proxy`，再按教程将两个网站接入生成的配置。日常运行 `sudo ./meta` 打开安装、检查、升级、备份、验证、恢复和卸载菜单。默认卸载保留数据。原版业务库另行备份。[隔离实测](docs/history/35-完整版安装与恢复演练.md)
+
+## 插件与部署方式
+
 **需要文件、历史或按 Key 隔离时**，rc.53 配置官方 Caddy 和[一个内嵌 SQLite 的资源容器](docs/resources.md)。运行时无须访问 New API 数据库。站长在主站 `/meta-admin/users` 可逐用户设置账号级或密钥级。已有 2.2.0 资源服务先读[迁移与回退](docs/resource-migration.md)。普通调用方继续使用站内 Key。[文件与历史示例](docs/files-and-history.md)
 
 **从 2.3.0 升级资源版需要同时更新插件、资源镜像和 Caddy 规则。** 保留现有挂载和请求处理实例，按[升级步骤](docs/upgrade.md#从-230-升级资源版)操作。新 Key 在主站查看或复制时绑定。有明确历史记录的旧 Key 首次访问时自动补绑。收到 `428 key_binding_required` 时，在主站重新打开令牌页并查看该 Key 一次，无须换 Key。
