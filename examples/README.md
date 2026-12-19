@@ -6,6 +6,8 @@
 curl -fsS "$NEW_API_BASE_URL/v1/models" -H "Authorization: Bearer $NEW_API_TOKEN"
 ```
 
+接入现成的官方视频程序时，先按[它的 URL 拼接方式](../docs/official-api-compatibility.md#客户端怎么填)选前缀。下面命令直接调用普通网关根地址。需要一份客户可选型号清单时，使用[九个正式站已验收型号](models-9.txt)，并按当前渠道实际权限删减。
+
 下表均为**可能收费**的业务请求。文件中的素材链接与任务 ID 是占位符，提交前请替换为自己有权使用的内容。参考图片需要公开可读 HTTPS 或合规的内联图片。
 
 | 示例文件 | POST 路径 |

@@ -1,42 +1,144 @@
 # New API Plugin for Meta
 
-**New API Meta 接入插件 · v2.1.0**　｜　[下载单文件](plugin.js)　｜　[安装](docs/installation.md)　｜　[配置](docs/configuration.md)　｜　[调用](docs/usage.md)　｜　[计费](docs/billing.md)　｜　[升级和回退](docs/upgrade.md)
+**New API Meta 接入插件 · v2.1.0**　[下载 plugin.js 原文件](https://raw.githubusercontent.com/LickJCR/newapi-plugin-meta/v2.1.0/plugin.js) · [安装](docs/installation.md) · [升级与回退](docs/upgrade.md) · [验收记录](docs/verification.md)
 
-在原版 New API 上，用一条官方渠道和一把 Meta Key 提供文本、图像和视频。后台插件显示为 **Meta**。内部标识 `meta-muse-video` 延续原有绑定。唯一需要上传的文件是根目录的 `plugin.js`。运行不需要额外进程、容器、源码补丁或 npm 依赖。完整功能基线是 [New API v1.0.0-rc.53](https://github.com/QuantumNous/new-api/releases/tag/v1.0.0-rc.53)。
+在原版 New API 后台上传一个 JS 文件，即可用一条 Meta 官方渠道接入文本、图像和 Muse Video 2。继续使用站内令牌、分组、额度、计费和日志。无需修改 New API 源码或镜像。可选的代理配置与插件安装相互独立。
 
-**2.1.0 外链视频**　编辑用 `reference_videos[].video_url`，续写用 `previous_video.video_url`。直接传 HTTPS，不用填写输入时长。整单合计预扣 30 秒视频输入，另加申请输出，按有效官方用量多退少补。[请求和两个入口](docs/usage.md#https-视频编辑和续写) · [缺失用量核账](docs/billing.md#外链核账)
+| 你要做什么 | 从这里开始 |
+|---|---|
+| 在新站安装，只开视频 | [安装与配置](#安装与配置) → [视频价格](#视频怎么收费) → [检查连接](#检查连接) |
+| 同一条渠道提供文本、图片和视频 | [九个已实测模型](#模型范围) · [模型公式与工具价格](docs/billing.md) |
+| 从 Meta 官方接口迁移，尽量只换地址和 Key | [选择客户端地址](#选择客户端地址) · [按程序拼接方式填写](docs/official-api-compatibility.md) |
+| 保留 `/v1/videos` 路径，并在创建时拿到 `type` 和 `seconds` | [Meta 专用 Caddy 入口](docs/official-api-compatibility.md#配置独立的-caddy-入口) |
+| 升级旧插件或处理连接、模型、计费问题 | [升级清单](docs/upgrade.md) · [常见问题](#常见问题) · [网络出口](#网络出口) |
 
-**搜索与图片**　搜索按实际查询条数计费，打开网页和页内查找不增加搜索费。Muse Image 2 的流式请求在出图后收到 SSE 完成事件。原版 rc.53 请在该官方渠道启用「透传请求体」，保留 `safety_identifier` 等字段。[设置方法和限制](docs/configuration.md)
+## 先确认宿主版本
 
-**视频计费**　任务完成后优先采用 Meta 返回的 `usage` 输入和输出秒数。单价和客户倍率由 New API 管理。按标准单价，4 秒纯生成在 0.8、1、1.2 倍时分别收 0.256、0.32、0.384 美元。旧版的两项秒数表达式可继续使用。[核对预扣、实扣与退款](docs/billing.md#视频)
+打开自己站点的 `/api/status` 查看 `data.version`。两个版本都上传同一份 [plugin.js](plugin.js)，插件按宿主能力选择模式。
 
-[离线原价配置与试算页](examples/pricing.html) · [官方价目与表达式](docs/billing.md) · [可粘贴的适配型号](examples/models.txt)
+| 原版 New API | 可以提供 | 获取模型与检查 |
+|---|---|---|
+| [v1.0.0-rc.53](docs/installation.md) | 同一渠道的文本、图片、视频，另有受限的 SAM | 后台读取官方 Key 的目录，支持独立零价检查 |
+| [v1.0.0-rc.47](docs/compatibility.md) | 视频任务，手动选 `muse-video-2.0` | 后台显示插件声明的型号。用 `POST /muse/v1/check` 查官方可见性 |
 
-[可选的 Docker IPv6 工具](docs/ipv6.md) · [四个操作脚本](deploy/) · [部署与真实视频验证](docs/history/20-IPv6工具与正式站验收.md)
+其他版本请在测试站核验。rc.47 后台的原生「测试连接」不适用于该任务插件。[旧版安装、价格与检查命令](docs/compatibility.md)
 
-[只有 IPv4 的网关与独立代理](docs/proxy.md) · [原版 rc.47 安装与免费检查](docs/compatibility.md)
+## 安装与配置
 
-**旧版上传提示未知字段 `channelConfig`、`keyHint` 或 `relay`**　下载同一个 2.1.0 原始文件，在原版 rc.47 上会自动切换到视频任务模式。该版本只选 `muse-video-2.0`，通过 `POST /muse/v1/check` 检查可见性。以下完整目录、渠道额外字段和原生测试说明适用于 rc.53。
+以下步骤适用于 rc.53。已有渠道从 2.0.5 升级时，先等在途任务结束，保留原插件键、渠道和旧版本，上传并激活 2.1.0 后核对原配置。[回退方法](docs/upgrade.md)
 
-## 先使用
+1. **下载单文件。** 保存 [固定版本的 JS 原文件](https://raw.githubusercontent.com/LickJCR/newapi-plugin-meta/v2.1.0/plugin.js)。若浏览器显示源码，使用「另存为」。后台只上传 `plugin.js`，无需复制文件到容器。
+2. **安装并激活。** 用超级管理员进入「任务插件」`/task-plugins`，开启插件总开关，在「已安装 → 上传插件」选择文件。确认显示 **Meta**、版本 **2.1.0**、标识 `meta-muse-video`，已启用且当前版本已激活。
+3. **单独创建渠道。** 进入「渠道」`/channels` →「新增」，按下表填写。只开视频时可以只选视频型号。按需添加其他模型，保存后重新打开核对。
+4. **配置计费。** 在「系统设置 → 计费与支付 → 模型定价」配置对应模型、插件覆盖项、工具价格和测试模型。先核对价格再给客户分配访问权限。
+5. **验证与发令牌。** 检查模型目录、渠道和分组，给客户创建受限站内令牌。客户只拿站点地址和站内令牌，Meta 官方 Key 留在渠道里。
 
-1. 在「任务插件」上传、启用并激活 [plugin.js](plugin.js)。保留旧版本。
-2. 新建任务插件渠道，选 **Meta**，在这个渠道启用「透传请求体」，确认 `https://api.meta.ai`，填官方 Key，点「从上游获取」。不要加 `/v1`。编辑已有渠道时用已保存的连接，换 Key 后先保存、重新打开。
-3. 对照[型号表](docs/configuration.md)勾选需要提供的型号。**两项语音可见、可添加，当前不能调用，请勿勾选。** 原版的全选会包括它们及将来新增的型号。获取列表不会自动保存、定价或上线。
-4. 图片工具费须与模型公式一起配置。SAM 视频帧计费尚不具备，按单图价使用前须确认请求范围。指定分组并单独[定价](docs/billing.md)。把独立的 `muse-catalog-check` 配为固定零价，填到渠道的「测试模型」，不要放进客户模型。保存后用渠道行的「测试连接」验证视频可见性。原生指定型号和批量测试可能产生费用。
-5. 客户只拿本站令牌，通过站点的 `GET /v1/models` 确认可用模型。不同路径和付费请求见[客户端示例](examples/README.md)。
+| 后台字段 | 怎么填 |
+|---|---|
+| 渠道类型 / 插件 | 任务插件 / Meta |
+| 上游 Base URL | `https://api.meta.ai`，不带 `/v1`、`/muse` 或其他路径 |
+| 密钥 | Meta 官方原始 Key，不加 `Bearer` 前缀。编辑已有渠道时留空即可沿用 |
+| 模型 | 「从上游获取」→ 勾选 → 添加 → 保存。已有渠道更换 Key 后，先保存并重新打开再获取 |
+| 分组 | 与客户令牌的可用分组匹配，检查令牌的模型限制 |
+| 透传请求体 | 在这条官方渠道开启，保留 `safety_identifier` 等字段。使用原模型名，映射和覆盖留空 |
+| 测试模型 | 填 `muse-catalog-check`，独立设置普通按次价格 0，不加入客户模型 |
+| 信任申报时长 | 公共渠道保持关闭。HTTPS 外链输入无需申报时长 |
 
-## 覆盖范围
+[逐字段配置与真实目录说明](docs/configuration.md) · [文件 SHA-256](SHA256SUMS) · [New API 官方安装说明](https://docs.newapi.ai/zh/docs/plugins/installation)
 
-| 能力 | 数量 | 实现与边界 |
-|---|---:|---|
-| 文本 | 6 | 原生 Chat Completions、Responses 和 Messages 转发，支持同步与 SSE |
-| 图像和分割 | 3 | 两个 Muse Image 型号使用生成和编辑接口。Image 1 还可走 Responses，SAM 3.1 走流式 Responses |
-| 视频 | 1 | Muse Video 2 异步任务、参考素材、编辑、续写、下载和结算 |
-| 语音 | 2 | 仅显示上游实际返回的型号。没有转写或实时语音路由 |
+## 模型范围
 
-九个常规型号由插件声明允许的路径和型号，并检查目标地址及共享资源。New API 处理请求鉴权、渠道分组、原生转发、日志和模型价格。视频由插件解析和构造任务，使用宿主账本。仅允许官方 API 源。没有第三方协议入口。
+上游目录由当前 Meta Key 决定。**能获取、渠道已选择、客户有权限且价格已配置，是三个不同的检查点。** 不建议把返回的目录直接全选上线。
 
-**验证范围**　[原版双版本与九模型验收](docs/history/27-HTTPS外链视频与结算验收.md)覆盖 rc.47 视频模式、rc.53 完整模式和正式站 86 笔真实请求。真实外链编辑、续写都已完成并按用量退款。正差额补扣、异常用量、倍率及 SAM 使用模拟上游验证。语音仅展示。共享项目文件 ID、会话和历史列表限制见[调用边界](docs/usage.md)。
+| 功能 | 模型 ID | 支持范围 |
+|---|---|---|
+| 文本 | `muse-spark-1.3`、`muse-spark-1.2`、`muse-spark-1.1`、`muse-ember-1.1`、`muse-ember-1.0`、`muse-wonder-1.0` | Chat Completions、Responses、Messages，普通及 SSE、函数调用、搜索 |
+| 图片 | `muse-image-2.0`、`muse-image-1.0` | 生成与编辑。Image 2 流式兼容提供完成事件。Image 1 另支持 Responses 图片工具 |
+| 视频 | `muse-video-2.0` | 文生、参考素材、编辑、续写、异步查询、下载、用量结算与失败退款 |
+| 分割 | `sam-3.1` | 仅模拟验证单图分割。通用视频帧计费仍有限制，默认建议关闭 |
+| 语音 | `muse-voice-transcribe-1.0`、`muse-realtime-voice-1.0` | 可见、可添加，本版不提供调用，请勿对客开放 |
 
-[变更记录](CHANGELOG.md) · [可复现实验](tests/README.md) · [验收记录](docs/verification.md) · [历史开发记录，27 个主题](docs/history/README.md)
+[复制已实测的九个型号](examples/models-9.txt) · [含 SAM 的十个适配型号](examples/models.txt) · [全部请求示例](examples/README.md)
+
+## 视频怎么收费
+
+Meta 返回实际用量，New API 保存单价和分组倍率。按项目记录的标准价示例，输入、输出视频各 0.08 美元/秒。上线前核对[官方价格](https://dev.meta.ai/docs/pricing-rate-limits)和自己的对客售价。
+
+在 `muse-video-2.0` 的「表达式编辑器」填写下式，再为 `meta-muse-video` 的插件专属表达式填写同一条。插件覆盖项优先，两项不会相加。按该方案将额外的请求规则倍率留空。
+
+```text
+tier("720p", (u("seconds") + u("input_video_seconds")) * 0.08)
+```
+
+| 单笔示例，倍率均为 1 | 创建预扣 | 官方用量 | 净扣费 |
+|---|---:|---|---:|
+| 纯文生 4 秒 | $0.32 | 输入 0 秒，输出 4 秒 | $0.32 |
+| HTTPS 编辑或续写，申请输出 4 秒 | $2.72 | 输入 4 秒，输出 4 秒 | $0.64，退 $2.08 |
+
+只要包含 HTTPS 视频，整单按 30 秒总输入加申请的输出秒数预扣。无需发送 `input_video_seconds`。成功按有效用量多退少补，失败由宿主退款。用量不全时最多追加两次只读查询，仍不全则保留预扣，进入[人工核账](docs/billing.md#外链核账)。
+
+文本按输入、缓存和输出 Token 计费。搜索按实际查询条数收费。图片按张收费，Image 1 的 Responses 路径要配套设置图片工具价。折扣或溢价在分组设置一次。
+
+[各型号表达式](docs/billing.md) · [七项工具价格](docs/billing.md#工具价格) · [下载离线试算页](https://raw.githubusercontent.com/LickJCR/newapi-plugin-meta/main/examples/pricing.html) · [价格配置参考](examples/prices-usd.json)
+
+## 检查连接
+
+**先做不生成内容的检查。** rc.53 仅在指定 `muse-catalog-check` 且普通按次价为 0 时，才用渠道行「测试连接」检查视频可见性。指定真实模型测试或批测可能收费。rc.47 使用[独立检查命令](docs/compatibility.md)。
+
+给终端安全注入 `NEW_API_TOKEN`（站内令牌）后，在自己的网关根地址检查客户能看到哪些型号。示例域名均须替换。
+
+```sh
+export NEW_API_BASE_URL='https://gateway.example.com'
+curl -fsS "$NEW_API_BASE_URL/v1/models" \
+  -H "Authorization: Bearer $NEW_API_TOKEN"
+```
+
+目录检查不验证生成、下载或实扣。需要验证整条业务链路时再用下方的单笔付费示例。
+
+## 选择客户端地址
+
+先看程序会在 Base URL 后拼接什么。表中假设程序追加 `/videos`。网关根地址、客户端 API 前缀和后台 Meta 官方地址不可混用。
+
+| 客户端 Base URL | 适合谁 | 创建及下载 |
+|---|---|---|
+| `https://gateway.example.com/v1` | 使用原版 New API 的客户 | 标准创建首包有任务 ID，缺 `type`、`seconds`。标准下载 |
+| `https://gateway.example.com/muse/v1` | 只调用视频、保留 URL 前缀的客户端 | 增强创建首包，rc.53 下载需支持同站 307。rc.47 请走标准下载 |
+| `https://meta-api.example.com/v1` | 希望同时使用文本、图片和标准视频路径的客户 | 管理员先配[独立 Caddy 入口](docs/official-api-compatibility.md)，视频创建和查询走插件，下载直接走原版 |
+
+如果客户端自行追加 `/v1/videos`，去掉表中地址末尾的 `/v1`。某些 SDK 使用绝对路径会丢弃 `/muse` 前缀。官方视频接口使用 JSON，默认上传 multipart 的 SDK 需要单独核对。[地址选择、返回字段与限制](docs/official-api-compatibility.md)
+
+### 完成第一笔视频任务
+
+从仓库根目录运行。`scripts/muse.py` 使用上一步的**站点根地址**和站内令牌。下面的 `create` 会提交一次可能收费的任务，随后自动轮询并下载。用普通网关的增强入口时加 `--meta`，用专用 Caddy 地址时省略它。
+
+```sh
+python3 scripts/muse.py create --meta \
+  --prompt 'A wooden boat floats on a calm lake at dawn.' \
+  --duration 4 --ratio 16:9 --out first.mp4
+```
+
+如果已经取得任务 ID，使用 `python3 scripts/muse.py get --id "$TASK_ID" --out result.mp4` 续查。创建请求断线时先查站内记录，避免重复生成。使用官方格式的 HTTP 客户端可直接参考[创建、查询和下载命令](docs/official-api-compatibility.md#用同一套请求验证)。
+
+[外链编辑 JSON](examples/video-https-edit.json) · [外链续写 JSON](examples/video-https-extend.json) · [文本、工具、图片与视频调用手册](docs/usage.md)
+
+## 常见问题
+
+| 现象 | 优先检查 |
+|---|---|
+| 上传提示未知字段 `channelConfig` | 确认下载的 JS 是 2.1.0，检查宿主版本，按 [rc.47 视频模式](docs/compatibility.md)安装 |
+| 官方目录偶尔为空或少了视频 | 保存并重开渠道，确认团队、Key、模型权限和出口。不要用空结果覆盖已有勾选 |
+| 后台可见，客户的 `/v1/models` 没有 | 检查模型是否已加入并保存、渠道启用、分组、令牌白名单及价格 |
+| 点测试报 `model_price_error` | 视频使用任务表达式。用独立零价的目录检查，保留视频原定价 |
+| 创建后没有 `type` 或 `seconds` | 检查实际 URL。原版首包固定，选择增强入口或专用域名 |
+| 下载返回 307、401 或 404 | 只向可信本站发送站内令牌。优先用原站 `/v1/videos/{id}/content`，检查任务归属和状态 |
+| 成功后仍显示 30 秒预扣 | 按任务号合并扣费和退款行，检查两项官方用量及[异常记录](examples/video-reconcile.sql) |
+
+## 网络出口
+
+只有在对照测试确认需要时才调整出口。已有可用 IPv6 的 Docker 主机见[安装、检查、更新和卸载](docs/ipv6.md)。仅有 IPv4 时可在 Meta 渠道填[独立 SOCKS5H 地址](docs/proxy.md)。这些设置影响网关访问 Meta 的路径。上面的 Caddy 规则只处理客户访问网关时的路径。
+
+## 验证与维护
+
+v2.1.0 在 rc.47 通过 222 项运行时检查，在 rc.53 通过 373 项。rc.53 正式站有九模型 86 笔真实请求记录，含两笔外链视频退款。正向补扣、缺用量和审核失败使用模拟上游。**可选 Caddy 配置另做了本地隔离验证**，未包含在上述 86 笔实测中。
+
+[版本变更](CHANGELOG.md) · [复测方法](tests/README.md) · [逐笔脱敏账单](tests/evidence/live-210.csv) · [历史开发记录](docs/history/README.md) · [升级和回退](docs/upgrade.md)

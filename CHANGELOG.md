@@ -1,6 +1,8 @@
 # 版本沿革
 
-2026-12-19，时间均按 UTC+8 记录。[详细开发记录](docs/history/README.md) 包含中间失败、环境操作和证据来源。
+2026-12-20，时间均按 UTC+8 记录。[详细开发记录](docs/history/README.md) 包含中间失败、环境操作和证据来源。
+
+**2.1.0 发布后的文档更新**　主分支增加[客户端迁移手册](docs/official-api-compatibility.md)、[Caddy 独立站点模板](deploy/compatibility/caddy/Caddyfile.example)、[九型号清单](examples/models-9.txt)和[本地验证](docs/history/28-标准视频路径兼容验证.md)。下载这些配套文件请用主分支。插件文件和原有版本标签保持不变。
 
 | 版本 | 当时的交付 | 去向 |
 |---|---|---|

@@ -20,6 +20,8 @@ SHA-256 abfa87ad57f045c09aeea5d8831ef0cd9c2710022fcf86cc4d4ccdd91471912c
 
 ---
 
+**后续兼容入口验证**　可选的 Caddy 模板在回环环境使用实际插件和模拟任务服务验证。详见[第 28 章](history/28-标准视频路径兼容验证.md)与[本地复测](../tests/README.md#可选的-caddy-入口测试)。未改动上述正式版插件或站点。
+
 ## 2.0.5 历史验收单
 
 **New API Plugin for Meta**　｜　2026-12-18 UTC+8　｜　[安装文件](../plugin.js)　｜　[复测方法](../tests/README.md)　｜　[实测及差异复盘](history/26-九模型实测与搜索计费修复.md)

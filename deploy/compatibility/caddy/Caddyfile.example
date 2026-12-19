@@ -1,0 +1,22 @@
+# Use a dedicated Meta API hostname. Keep the public, shared gateway unchanged.
+# Import into an existing protected API site only after reviewing its ACLs,
+# request body limits, proxy timeouts and the New API upstream address.
+{$META_SITE:meta-api.example.com} {
+	handle /v1/* {
+		@metaCreate {
+			method POST
+			path /v1/videos
+			header Content-Type application/json*
+		}
+		@metaRead {
+			method GET
+			path_regexp metaRead ^/v1/videos/task_[a-zA-Z0-9_-]+$
+		}
+		rewrite @metaCreate /muse/v1/videos
+		rewrite @metaRead /muse{path}
+		reverse_proxy {$NEW_API_UPSTREAM:127.0.0.1:3000}
+	}
+	handle {
+		respond 404
+	}
+}

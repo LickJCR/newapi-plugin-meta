@@ -23,6 +23,10 @@
 
 先用已保存渠道获取目录，再点行内「测试连接」。只有 `test_model=muse-catalog-check` 且诊断价格为 0 时，本文才将它称为免费检查。最后以受限站内令牌读取 `/v1/models`，核对分组和白名单。视频任务是付费功能，应另行安排受控试单。若报原生价格错误或模型列表为空，见[排障](configuration.md#排障)。
 
+## 给客户提供 API 地址
+
+把站内令牌和[对应的客户端 Base URL](official-api-compatibility.md#客户端怎么填)交给客户。通用地址适用于已有的 New API 客户。若应用在创建时必须取得 `type` 和 `seconds`，可选择视频前缀或在专用域名使用[可选的 Caddy 模板](../deploy/compatibility/caddy/Caddyfile.example)。模板由站点运维配置，不上传到任务插件页，不改变上游渠道地址。
+
 ## 可选的 Meta IPv6 出口
 
 只有 IPv4 时可以只在 Meta 渠道的代理地址填入独立的 [SOCKS5H 入口](proxy.md)。如果出口对照确认 IPv4 下调用失败且 IPv6 正常，按 [Docker 部署说明](ipv6.md) 在宿主机执行。工具包需从当前主分支或配套部署包单独取得，后台仍只上传 `plugin.js`。无需把 Key 交给脚本。

@@ -4,6 +4,8 @@
 
 将客户端指向自己的 New API 站点。请求头使用 `Authorization: Bearer <本站令牌>`。OpenAI 风格 SDK 通常将 Base URL 设到 `https://你的站点/v1`，直接发 HTTP 时使用下表的完整路径，避免拼出两个 `/v1`。上游渠道单独填官方根地址。示例请求放在 [examples](../examples/README.md)。
 
+如果客户的程序只接受一个 Base URL，希望在标准路径拿到增强创建响应，先看[官方 JSON 客户端迁移指南](official-api-compatibility.md)。下表列出原版宿主和已激活插件直接提供的路径。专用 Caddy 站点只对外开放 `/v1/*`。
+
 ## 接口对照
 
 | 客户路径 | 输入、结果和限制 |
