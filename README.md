@@ -47,7 +47,7 @@
 | 谁操作 | 地址示例 | 使用哪把 Key |
 |---|---|---|
 | 站长在 New API 后台配置上游 | `https://api.meta.ai` | Meta 官方 Key，仅站长保管 |
-| 客户在主站调用模型 | `https://gateway.example.com/v1` | 在主站「令牌」中新建的站内 Key |
+| 客户在主站调用模型 | `https://gateway.example.com/v1` | 在主站「API 密钥」中新建的站内 Key |
 | 客户在兼容版或完整版调用模型 | `https://meta.example.com/v1` | 同一把站内 Key，无须再注册 |
 
 下文请把 `gateway.example.com` 换成你的 New API 主站，把 `meta.example.com` 换成你新增的兼容域名。只用基础版时，准备好主站即可。Caddy 是把客户请求转发给正确服务的入口，兼容域名是同一套 New API 的第二个访问地址。
@@ -59,20 +59,20 @@
 ### 安装与配置
 
 1. **保存插件。** 打开 [plugin.js 原文件](https://raw.githubusercontent.com/LickJCR/newapi-plugin-meta/main/plugin.js)，如果浏览器显示代码，选择「另存为」，文件名用 `plugin.js`。核对[文件摘要](SHA256SUMS)。无需把文件放进 Docker。
-2. **上传并启用。** 用超级管理员登录，进入「任务插件」`/task-plugins`，打开总开关，在「已安装 → 上传插件」选择文件。启用并激活 **Meta 2.3.1**，确认标识为 `meta-muse-video`，状态已注册。
-3. **接入官方渠道。** 进入「渠道」`/channels` →「新增」，按下表填写并保存。第一次建议只开 `muse-video-2.0`。已有 Meta 官方渠道时，直接编辑原渠道。
+2. **上传并启用。** 用超级管理员登录，进入「插件」`/task-plugins`，确认「启用插件」已打开，点「已安装 → 上传插件」，选择文件并上传。若未自动激活，启用并激活 **Meta 2.3.1**，确认标识为 `meta-muse-video`，状态已注册。
+3. **接入官方渠道。** 进入「渠道」`/channels` →「创建渠道」，搜索并选择 **Meta**，按下表填写并保存。第一次建议只开 `muse-video-2.0`。已有 Meta 官方渠道时，直接编辑原渠道。
 4. **先定价，再分发。** 打开「系统设置 → 计费与支付 → 模型定价」，按[视频计费示例](#视频怎么收费)填模型表达式和插件覆盖项，另设零价检查。开放文字、图片或工具前，逐项核对[模型和工具价格](docs/billing.md)。
-5. **检查后交给客户。** 启用渠道，按[检查连接](#检查连接)验证目录。客户在主站「令牌」页新建有额度和模型权限的站内 Key。把主站地址和模型名交给客户，官方 Key 留在后台。
+5. **检查后交给客户。** 启用渠道，按[检查连接](#检查连接)验证目录。客户在主站「API 密钥」`/keys` →「创建 API 密钥」，等待分组选项加载完，选好分组和额度，核对名称再点「保存更改」，再查看或复制站内 Key。把主站地址和模型名交给客户，官方 Key 留在后台。
 
 | 后台字段 | 怎么填 |
 |---|---|
 | 渠道类型 / 插件 | 任务插件 / Meta |
 | 上游 Base URL | `https://api.meta.ai`，不带 `/v1`、`/muse` 或其他路径 |
 | 密钥 | Meta 官方原始 Key，不加 `Bearer` 前缀。编辑已有渠道时留空即可沿用 |
-| 模型 | 「从上游获取」→ 勾选 → 添加 → 保存。已有渠道更换 Key 后，先保存并重新打开再获取 |
+| 模型 | 在「连接与模型」点「从上游获取」。若已选中视频且只卖视频，直接保留。需要更多时勾选并确认。已有渠道换 Key 先保存再重开获取 |
 | 分组 | 与客户令牌的可用分组匹配，检查令牌的模型限制 |
-| 透传请求体 | 在这条官方渠道开启，保留 `safety_identifier` 等字段。使用原模型名，映射和覆盖留空 |
-| 测试模型 | 填 `muse-catalog-check`，独立设置普通按次价格 0，不加入客户模型 |
+| 透传请求体 | 在「请求与响应」打开，点「确认开启透传」。保留 `safety_identifier` 等字段，使用原模型名，映射和覆盖留空 |
+| 测试模型 | 在「路由与映射」填 `muse-catalog-check`，另设普通按次价格 0，不加入客户模型。「免费目录检查目标」保留 `muse-video-2.0` |
 | 信任申报时长 | 公共渠道保持关闭。HTTPS 外链输入无需申报时长 |
 
 **怎么用**　客户填 `https://gateway.example.com/v1`，可按任务号查询和下载。只做视频且程序能保留路径前缀时，填 `https://gateway.example.com/muse/v1` 就能拿到增强创建结果。需要在标准路径获得同样的创建字段，继续看兼容版。
@@ -87,7 +87,7 @@
 
 1. **准备域名。** 在 DNS 控制台增加子域名，例如名称 `meta` 的 A 记录指向 Caddy 公网 IPv4。保留主站记录。确认新域名可使用 HTTPS，沿用原站需要的访问控制。
 2. **找到内部地址。** 已有 Caddy 时查看主站 Caddyfile 中 `reverse_proxy` 后面的地址。示例 `newapi:3000` 表示同一个 Docker 网络内的服务名和端口。普通桥接容器内的 `127.0.0.1` 只指向它自己。
-3. **生成配置。** 在 GitHub 点「Code → Download ZIP」，解压后在有 `plugin.js` 的目录打开终端。把下面的域名和内部地址换成自己的，运行命令。也可以直接改[模板中的两个值](deploy/compatibility/caddy/Caddyfile.example)。
+3. **生成配置。** 在 GitHub 点「Code → Download ZIP」，解压后在有 `plugin.js` 的目录打开终端。Mac 可在访达双击解压。如果命令行解压后中文文件名乱码或提示写入失败，确认磁盘空间充足后，换一个空目录用 `ditto -x -k ~/Downloads/newapi-plugin-meta-main.zip ~/Downloads/newapi-meta` 解压。把下面的域名和内部地址换成自己的，运行命令。也可以直接改[模板中的两个值](deploy/compatibility/caddy/Caddyfile.example)。
 
 ```bash
 python3 scripts/render_caddy.py meta.example.com newapi:3000
@@ -132,7 +132,7 @@ sudo docker run -d --name meta-caddy --restart unless-stopped \
 
 1. 准备一台 Linux 服务器，已有完成初始化的 Docker 版 New API rc.53，安装 Docker Compose v2 或以上、Git、Python 3.9 或以上，Python 自带的 SQLite 至少 3.31。还没有原版站时先看[服务器准备步骤](docs/full-install.md#2-准备服务器)。
 2. 两个域名都解析到入口服务器。原版容器接入自定义 Docker 网络，原版端口只给内网或本机访问。不要留下可绕过隔离的公网端口。先备份原站，安排维护时间，暂停提交并等待进行中的任务完成。
-3. 在服务器终端逐行执行。已有项目目录时跳过第一行，使用核对过的项目版本。任何一行报错先停下来排查。
+3. 在服务器终端逐行执行。已有项目目录时跳过第一行。若之前克隆的是旧版，进入项目目录，确认没有自行修改后先运行 `sudo git pull --ff-only origin main`，再校验文件。任何一行报错先停下来排查。
 
 ```bash
 sudo git clone https://github.com/LickJCR/newapi-plugin-meta.git /opt/newapi-plugin-meta
@@ -161,11 +161,11 @@ sudo ./meta detect
 | `proxy` | 已经有 1Panel、Nginx、OpenResty 或 Caddy | 保留原证书，把**两个网站**都接到向导生成的内部入口，按[接入步骤](docs/full-install.md#4-已有反向代理时怎样接入)检查并重载 |
 | `local` | 只在本机演练 | 使用测试证书，不给公网客户使用 |
 
-`proxy` 不会自动改面板。配置示例在 `/opt/newapi-meta/runtime/front.nginx` 或 `front.caddy`。宿主机或 host 网络可用默认的 `127.0.0.1:18088`，桥接容器请按[网络说明](docs/resources.md)接入。保留原始 Host 和可信来源 IP 规则。
+`proxy` 不会自动改面板。在 `/opt/newapi-meta/runtime/` 根据**前置反代在哪里运行**选一份配置。宿主机或 host 网络选 `front.caddy` 或 `front.nginx`。与 New API 共用可信 Docker 网络的桥接容器选 `front.docker.caddy` 或 `front.docker.nginx`，容器内的 `127.0.0.1` 会指向它自己。[判断网络和切换入口](docs/full-install.md#4-已有反向代理时怎样接入)
 
 1. 运行 `sudo ./meta check` 做本机检查，再从站外打开主站 `/api/status`、兼容站 `/v1/files` 和兼容站 `/api/status`。**不带 Key** 时预期依次为 `200`、`401`、`404`。这里的 `401` 表示文件需要鉴权。
 2. 登录主站「渠道 → 编辑 Meta 官方渠道 → 插件配置」，核对[两个下载域名](docs/download-origins.md)。`primary_domain` 填主站，`compat_domain` 填兼容域名。打开主站 `/meta-admin/users`，点「同步渠道与历史」，再按用户编号选择隔离方式。核对模型、价格和分组后再开放。
-3. 用户到主站「令牌」页查看或复制自己的 Key 一次完成绑定。如遇 `428 key_binding_required`，刷新令牌页再查看一次。站长可按[验收步骤](docs/full-install.md#5-怎么知道装好了)逐项排查。
+3. 能从历史任务和日志确认归属的旧 Key 可直接使用。新 Key 或遇到 `428 key_binding_required` 时，到主站「API 密钥」`/keys` 查看或复制原 Key 一次完成绑定。站长可按[验收步骤](docs/full-install.md#5-怎么知道装好了)逐项排查。
 
 ### 完整版怎么用
 
@@ -180,7 +180,7 @@ sudo ./meta detect
 
 ## 从基础版升级到完整版
 
-**可以直接升级，跳过兼容版。** 已经用了兼容版也走同一流程。下面以原渠道编号 `7` 为例。
+**可以直接升级，跳过兼容版。** 已经用了兼容版也走同一流程。下面以原渠道编号 `7` 为例。[查看原版 rc.53 逐级升级实测和保留项](docs/history/36-从基础版逐级升级验收.md)
 
 1. **记录和备份。** 在主站「渠道」记下 Meta 官方渠道的数字 ID、启停、模型、分组和价格。留一条仍可下载的旧任务号做比对。备份原版数据库、加密配置、旧插件和反向代理配置。保留原渠道、用户和令牌。rc.47 站点先在测试环境验证原版升级至 rc.53。
 2. **复用原渠道。** 按[准备服务器并下载工具](#准备服务器并下载工具)完成检查，在项目目录执行 `sudo ./meta install --channel 7`，将 `7` 换成自己的渠道编号。向导激活同一标识 `meta-muse-video`，保留渠道 Key、已选模型和定价，只补空白域名。已有域名不一致会停止，请先核对。
@@ -212,17 +212,17 @@ sudo ./meta detect
 
 ## 检查连接
 
-**站长先查上游。** rc.53 在渠道中明确指定测试模型 `muse-catalog-check`，并把它的普通按次价设为 0，再使用渠道行「测试连接」检查视频可见性。指定真实模型测试或批测可能收费。rc.47 使用[独立检查命令](docs/compatibility.md)。
+**站长先查上游。** rc.53 在渠道中明确指定测试模型 `muse-catalog-check`，并把它的普通按次价设为 0（rc.53 选项叫「按次（已弃用）」），再使用渠道行「测试连接」检查视频可见性。指定真实模型测试或批测可能收费。rc.47 使用[独立检查命令](docs/compatibility.md)。
 
 **客户再查自己的权限。** 在 Bash 终端执行下方命令。Mac 默认终端可先输入 `bash` 回车。把示例替换为自己的站点根地址，兼容版和完整版也可以用 `https://meta.example.com`。粘贴站内 Key 时屏幕不会显示内容，按回车继续。
 
 ```bash
 export NEW_API_BASE_URL='https://gateway.example.com'
-read -r -s -p '请输入站内 Key ' NEW_API_TOKEN
-echo
-export NEW_API_TOKEN
-printf 'Authorization: Bearer %s\n' "$NEW_API_TOKEN" |
-  curl -fsS -H @- "$NEW_API_BASE_URL/v1/models"
+if read -r -s -p '请输入站内 Key ' NEW_API_TOKEN; then
+  echo
+  export NEW_API_TOKEN
+  printf 'Authorization: Bearer %s\n' "$NEW_API_TOKEN" | curl -fsS -H @- "$NEW_API_BASE_URL/v1/models"
+fi
 ```
 
 在结果中找到站长已开放的模型名即可。这个步骤不生成内容，也不验证下载和实际扣费。找不到型号时先看[常见问题](#常见问题)。
@@ -265,7 +265,12 @@ python3 scripts/muse.py get --id 'task_示例' --out result.mp4
 
 Meta 返回实际用量，New API 保存单价和分组倍率。按项目记录的标准价示例，输入、输出视频各 0.08 美元/秒。上线前核对[官方价格](https://dev.meta.ai/docs/pricing-rate-limits)和自己的对客售价。
 
-在 `muse-video-2.0` 的「表达式编辑器」填写下式，再为 `meta-muse-video` 的插件专属表达式填写同一条。插件覆盖项优先，两项不会相加。按该方案将额外的请求规则倍率留空。
+在 rc.53 打开「系统设置 → 计费与支付 → 模型定价 → 模型价格」。以下步骤适用于新站，升级时保留原有售价。
+
+1. 点 `muse-video-2.0` 这行，等右侧出现「默认价格」「普通价格」「Meta」。在「默认价格」把「可视化编辑器」切到「表达式编辑器」，用下式替换原内容。
+2. 点「Meta」页签，打开「为此服务方单独设置」，核对或粘贴同一条表达式。插件专属价优先，两项不会相加。额外的请求规则倍率留空。
+3. 点击「保存模型价格」，在确认页核对型号和 `meta-muse-video` 两行，点击「确认保存」。若提示「自定义表达式无法预览」，保持表达式模式，保存后重开核对。切回可视化编辑可能丢弃公式。
+4. 单独设置免费检查。点「添加模型」，名称填 `muse-catalog-check`，选「按次（已弃用）」，固定价格填 `0`，保存并确认。已有该条目就直接检查，不要重复添加。
 
 ```text
 tier("720p", (u("seconds") + u("input_video_seconds")) * 0.08)

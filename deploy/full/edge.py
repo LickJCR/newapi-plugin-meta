@@ -248,21 +248,36 @@ http://:9080 {{
     return raw
 
 
-def snippets(cfg, directory):
-    addr = "127.0.0.1:" + str(cfg["port"])
+def entry_alias(cfg):
+    # A front proxy sharing a user network with several sites cannot rely on
+    # Compose's common "edge" alias or on addresses that change on recreation.
+    return "npmeta-" + cfg["site"] + "-entry"
+
+
+def snippets(cfg, directory, bridge=False):
+    addr = entry_alias(cfg) + ":8080" if bridge else "127.0.0.1:" + str(cfg["port"])
+    prefix = "front.docker" if bridge else "front"
     name = cfg["main"] + ", " + cfg["compat"]
     write(
-        directory / "front.caddy",
+        directory / (prefix + ".caddy"),
         name + " {\n\treverse_proxy " + addr + " {\n\t\theader_up X-Real-IP {remote_host}\n\t}\n}\n",
     )
+    # Re-resolve the Compose alias for each new gateway address after upgrades.
+    target = "proxy_pass http://" + addr + ";"
+    if bridge:
+        target = (
+            "resolver 127.0.0.11 valid=5s ipv6=off;\n"
+            f"    set $npmeta_entry {addr};\n"
+            "    proxy_pass http://$npmeta_entry;"
+        )
     write(
-        directory / "front.nginx",
+        directory / (prefix + ".nginx"),
         """# Insert into BOTH HTTPS server blocks. Replace the existing location /.
 location / {
     client_max_body_size 96m;
-    proxy_pass http://"""
-        + addr
-        + """;
+    """
+        + target
+        + """
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-Proto https;
@@ -315,6 +330,7 @@ def artifacts(root, cfg, repo, image):
     write(folder / "plugin.js", (repo / "plugin.js").read_bytes())
     if cfg["mode"] == "proxy":
         snippets(cfg, folder)
+        snippets(cfg, folder, bridge=True)
     site = cfg["site"]
     shared = dict(
         restart="unless-stopped", labels={LABEL: site}, security_opt=["no-new-privileges:true"]
@@ -357,6 +373,8 @@ def artifacts(root, cfg, repo, image):
         labels={LABEL: site, "io.newapi-meta.config": sha(conf)},
     )
     networks = {"front": {}, "gateway": {"external": True, "name": cfg["network"]}}
+    if cfg["mode"] == "proxy":
+        edge["networks"] = {"gateway": {"aliases": [entry_alias(cfg)]}, "front": {}}
     if cfg.get("host_bridge"):
         link = root / "config" / "meta-link"
         require(not link.is_symlink(), "私有套接字目录不能是软链接")

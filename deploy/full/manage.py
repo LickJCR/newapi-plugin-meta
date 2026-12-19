@@ -28,6 +28,7 @@ from edge import (
     check_name,
     compose,
     docker,
+    entry_alias,
     network,
     owned,
     preflight,
@@ -245,8 +246,12 @@ def probe(cfg, root):
 def instructions(root, cfg):
     print("站点目录", root)
     if cfg["mode"] == "proxy":
-        print("入口仅监听 127.0.0.1:" + str(cfg["port"]), "请将主站和专用域名同时接入。")
-        print("已有反代参考", root / "runtime/front.caddy", "或", root / "runtime/front.nginx")
+        print("请将主站和专用域名同时接入，按现有反代位置选一组配置。")
+        print("宿主机或 host 网络使用 127.0.0.1:" + str(cfg["port"]))
+        print(root / "runtime/front.caddy", "或", root / "runtime/front.nginx")
+        print("已接入受信 Docker 网络", cfg["network"], "的桥接容器使用", entry_alias(cfg) + ":8080")
+        print(root / "runtime/front.docker.caddy", "或", root / "runtime/front.docker.nginx")
+        print("请先检查外层配置再重载，向导不会替你更改现有网站。")
     elif cfg["mode"] == "local":
         print("本机测试端口", cfg["port"], "内部 CA 仅供测试")
     print("主站", cfg["main"], "兼容域名", cfg["compat"])
@@ -548,12 +553,19 @@ def main():
                 print("目标", cfg["container"], cfg["main"], cfg["compat"], cfg["mode"])
                 if args.manual and cfg.get("initialized"):
                     print("手动模式保留原版后台。请确保插件和资源服务版本一致。")
-                confirm(
-                    args,
-                    "仅部署配套服务。"
-                    if args.manual
-                    else "将通过原版站长接口安装插件并同步。首次创建渠道会开放 default 组的视频，缺失的价格按每秒 0.08 美元补齐，目录测试零价。",
-                )
+                if args.manual:
+                    message = "仅部署配套服务。"
+                elif cfg.get("channel"):
+                    message = (
+                        f"复用原版渠道 {cfg['channel']}，沿用已有密钥、模型和价格。"
+                        "将核对并激活插件，补齐空白域名，同步渠道与历史。"
+                    )
+                else:
+                    message = (
+                        "将通过原版站长接口安装插件并同步。首次创建渠道会开放 default 组的视频，"
+                        "缺失的价格按每秒 0.08 美元补齐，目录测试零价。"
+                    )
+                confirm(args, message)
                 apply(root, cfg, args)
     except (
         ValueError,

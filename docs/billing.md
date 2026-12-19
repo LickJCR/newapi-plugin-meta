@@ -107,7 +107,7 @@ tier("single_image", fixed(0.0025))
 
 `muse-video-2.0` 按输入和生成视频各 0.08 美元／秒。音轨和参考图片已包含，参考视频和续写的前一段视频都要计入输入时长。[官方视频说明](https://dev.meta.ai/docs/muse-video) 与 [New API 任务插件计费](https://docs.newapi.pro/zh/docs/plugins/billing) 可对照查看。
 
-在模型价格中选择表达式计费 `tiered_expr`，填入下式。在该模型的插件专属计费表达式中为 `meta-muse-video` 设置同一条。对应配置项为 `billing_setting.billing_expr` 和 `billing_setting.plugin_billing_expr`。若有别的插件同时提供此型号，先核对各自覆盖项。
+在「模型价格」点 `muse-video-2.0`，等价格页签加载后，选「默认价格 → 计费表达式 → 表达式编辑器」，填入下式。再点「Meta」，打开「为此服务方单独设置」，为 `meta-muse-video` 设置同一条。点击「保存模型价格」，在确认页核对两行后点「确认保存」。rc.53 可能显示「自定义表达式无法预览」，不要确认丢弃表达式。对应配置项为 `billing_setting.billing_expr` 和 `billing_setting.plugin_billing_expr`。若有别的插件同时提供此型号，先核对各自覆盖项。
 
 ```text
 tier("720p", (u("seconds") + u("input_video_seconds")) * 0.08)
@@ -157,7 +157,7 @@ tier("720p", (u("seconds") + u("input_video_seconds")) * 0.08)
 
 ## 哪个按钮免费
 
-设置独立的普通按次价 `muse-catalog-check` 为 `ModelPrice = 0`，只用作渠道测试模型，不加入客户模型列表。
+在「系统设置 → 计费与支付 → 模型定价」找到或新增 `muse-catalog-check`。rc.53 页面将普通按次定价标作「按次（已弃用）」。仅给这个检查型号填 `0` 并保存，回读 `ModelPrice = 0`。在渠道的「路由与映射 → 测试模型」里用它，不加入客户模型列表。渠道插件设置里的「免费目录检查目标」是待查的真实型号，保留 `muse-video-2.0`。
 
 设置完毕后，直接点渠道行「测试连接」。后台选中的必须是 `muse-catalog-check`。它只发目录或单模型详情 GET。测试成功只表示可见，仍可能在日志里看到宿主估算的文本用量，核对 `quota=0` 和无新增视频任务。
 

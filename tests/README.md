@@ -2,6 +2,22 @@
 
 所有测试只用合成输入。`samples` 是通过测试画面和合成声音生成的 4 秒 H.264/AAC 视频、PNG 和 WAV，不能用于证明生成质量。测试脚本不读取生产凭据。不要把真实 Key 放进此目录。
 
+## 跟着首页从基础版升级到完整版
+
+[三阶段回归](customer_path.py)会操作一台新建的原版 rc.53。使用独立测试机，先准备下节的 Docker、Python、OpenSSL 和 Git，再准备 Node.js 和 Playwright Chromium。测试不会读取客户现有的渠道或密钥。只使用回环地址、临时凭据和生成的合成素材。容器镜像和浏览器首次下载需要网络和磁盘空间。
+
+已能用 Node.js 加载 Playwright 并装好 Chromium 时，只执行最后一行。也可以在临时目录装依赖，以下命令从仓库根目录逐行执行。
+
+```bash
+QA_DEPS="$(mktemp -d)"
+npm install --prefix "$QA_DEPS" --no-save playwright@1.64.1
+"$QA_DEPS/node_modules/.bin/playwright" install chromium
+export NODE_PATH="$QA_DEPS/node_modules"
+QA_SIMULATOR=isolated python3 -Bu tests/customer_path.py
+```
+
+[浏览器步骤](customer_ui.cjs)覆盖登录、上传、创建渠道、取模型、视频两项表达式、免费测试定价、创建两把 Key 和切换用户隔离。追加的文字、图片、工具定价和对照渠道使用原版后台 API。程序通过原站 HTTPS 入口请求并下载，运行仓库自带的 Caddy 配置生成器和安装向导。通过测试库只读查询核对两次切换前后的渠道、密钥、价格、任务、账单和余额。结果只显示检查项，不打印数据摘要或密钥。还会验证 Nginx 桥接转发、备份、删除一份测试文件及恢复。结束时自动清理临时站。详见[逐级验收记录](../docs/history/36-从基础版逐级升级验收.md)。
+
 ## 完整版一键安装回归
 
 在仓库根目录执行。需要 Docker Compose、Python 3、带 `-addext` 的 OpenSSL、Git 和可使用的本机 Docker。使用完整 Git 历史可验证 2.3.0 插件升级。浅克隆会明确跳过历史版本注入，仍验证当前版本重装。Linux 建议以有权读取容器挂载文件的管理员执行，使用独立测试机。

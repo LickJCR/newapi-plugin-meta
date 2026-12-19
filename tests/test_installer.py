@@ -11,13 +11,14 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "deploy/full"))
 from archive import DB, KEY, sha, snapshot, unpack, validate
-from edge import LABEL, check_cfg, check_name, network, owned, render, verify_host_bridge
+from edge import LABEL, check_cfg, check_name, network, owned, render, snippets, verify_host_bridge
 from manage import locked, verify_release
+from native import Client
 
 
 class Offline(unittest.TestCase):
@@ -150,6 +151,75 @@ class Offline(unittest.TestCase):
             self.assertIn("gateway-1:3000", text)
             self.assertNotIn("{$", text)
             self.assertEqual(mode == "local", "tls internal" in text)
+
+    def test_front_locations(self):
+        snippets(self.cfg, self.root)
+        snippets(self.cfg, self.root, bridge=True)
+        for kind in ("caddy", "nginx"):
+            host = (self.root / ("front." + kind)).read_text()
+            bridge = (self.root / ("front.docker." + kind)).read_text()
+            alias = "npmeta-" + self.cfg["site"] + "-entry:8080"
+            self.assertIn("127.0.0.1:18088", host)
+            self.assertNotIn(alias, host)
+            self.assertNotIn("127.0.0.1:", bridge)
+            self.assertIn(alias, bridge)
+        self.assertIn("resolver 127.0.0.11", bridge)
+
+    def test_existing_channel(self):
+        client = Mock(spec=Client)
+        client.plugin.return_value = {"in_flight_count": 0}
+        cfg = dict(self.cfg, channel=7)
+        row = dict(
+            id=7,
+            name="original",
+            status=2,
+            base_url="https://api.meta.ai",
+            settings='{"allow_speed":false,"plugin_config":{"catalog_target":"any"}}',
+        )
+        client.channels.side_effect = lambda: [dict(row)]
+        client.prepare.side_effect = lambda c, a: Client.prepare(client, c, a)
+
+        # Exercise a setting changed while waiting for activation.
+        def update(*_):
+            row["settings"] = (
+                '{"limit":0,"allow_speed":false,"plugin_config":{"catalog_target":"any"}}'
+            )
+
+        client.activate.side_effect = update
+
+        def write(method, path, data):
+            self.assertEqual((method, path), ("PUT", "channel/"))
+            self.assertEqual(set(data), {"id", "settings"})
+            self.assertEqual(data["id"], 7)
+            row.update(data)
+
+        client.api.side_effect = write
+
+        def apply():
+            Client.provision(client, cfg, {}, "source", "2.3.1", lambda: None)
+
+        apply()
+        self.assertEqual(
+            row["settings"],
+            '{"allow_speed":false,"limit":0,"plugin_config":'
+            '{"catalog_target":"any","compat_domain":"meta.example.org",'
+            '"primary_domain":"gateway.example.org"}}',
+        )
+        client.activate.side_effect = None
+        apply()
+        client.api.assert_called_once()
+        client.prices.assert_not_called()
+        self.assertEqual(row["status"], 2)
+        cfg["compat"] = "new.example.org"
+        with self.assertRaisesRegex(ValueError, "已有其他域名"):
+            apply()
+        client.api.assert_called_once()
+        row["settings"] = '{"allow_speed":false}'
+        client.api.side_effect = lambda m, p, data: row.update(
+            settings=data["settings"].replace('"allow_speed":false,', "")
+        )
+        with self.assertRaisesRegex(ValueError, "其他设置回读不符"):
+            apply()
 
     def test_network_and_project_ownership(self):
         raw = '01234 true {"site": {}}'

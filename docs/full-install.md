@@ -14,7 +14,7 @@
 | 新增的 Meta 兼容入口 | `meta.example.com` | 客户端按[调用方式](official-api-compatibility.md)填写，发请求给你的站点 |
 | 官方上游 | `https://api.meta.ai` | 自动模式写入原版渠道 |
 | Meta 官方 Key | 由站长自己申请 | 只交给站长向导或原版渠道，不分发给客户 |
-| 站内 Key | 在自己站点的令牌页新建 | 客户请求使用，受原版分组、价格和额度约束 |
+| 站内 Key | 在主站「API 密钥」`/keys` 新建 | 客户请求使用，受原版分组、价格和额度约束 |
 
 这两个示例域名都要换成你的，向导只填域名部分，不写 `https://`、端口或路径。
 
@@ -53,15 +53,24 @@ environment:
 
 ## 3. 下载并安装
 
-在服务器终端逐行执行。代码与运行数据分开存放。以下命令默认代码在 `/opt/newapi-plugin-meta`，运行数据在 `/opt/newapi-meta`。已有代码目录时直接进入，不重复克隆。
+在服务器终端逐行执行。代码与运行数据分开存放。以下命令默认代码在 `/opt/newapi-plugin-meta`，运行数据在 `/opt/newapi-meta`。已有代码目录时直接进入，不重复克隆。若旧目录来自本仓库，先用 `sudo git status --short` 确认没有本地改动，再用 `sudo git pull --ff-only origin main` 更新到最新主分支。
 
 ```bash
 sudo git clone https://github.com/LickJCR/newapi-plugin-meta.git /opt/newapi-plugin-meta
 cd /opt/newapi-plugin-meta
 sudo sha256sum -c SHA256SUMS --quiet
 sudo ./meta detect
-sudo ./meta install
 ```
+
+先在主站「渠道」查清楚有没有自己的 Meta 官方渠道。下面三条**只选一条**，已有站长用的渠道时请先记下数字 ID 并等在途任务完成。
+
+| 站点现状 | 下一条命令 |
+|---|---|
+| 已用基础版或兼容版，原渠道编号为 7 | `sudo ./meta install --channel 7`，换成原编号，保留原来的 Key 和价格 |
+| 新站，尚未创建 Meta 渠道 | `sudo ./meta install` |
+| 自行在后台配置插件和渠道 | `sudo ./meta install --manual` |
+
+若已通过向导装过完整版，用[升级步骤](#升级)。
 
 以后在这个代码目录运行 `sudo ./meta` 就能看到数字菜单。不方便保存密码的用户可以选后面的手动模式。**不要把密码、官方 Key 或站内 Key 写进命令行、截图或配置示例。**
 
@@ -76,30 +85,42 @@ sudo ./meta install
 核对目标后输入 `yes`，填写原版站长用户名和密码。首次没有渠道时再输入 Meta 官方 Key。密码和 Key 不回显。等构建完成，确认看到插件已注册、渠道回读成功、内网和双域入口检查通过。
 
 - 新渠道默认只向 `default` 组开放 `muse-video-2.0`，启用透传请求体，测试模型为 `muse-catalog-check`。只在缺价时设置视频输入加输出每秒 0.08 美元的示例表达式，检测模型为零价。这个值是本版默认配置，请自行核对[价格和倍率](billing.md)。更多模型需要站长自行勾选和定价。
-- 已有官方渠道时，在「渠道」记下编号，例如 7。用 `sudo ./meta install --channel 7`，已有 Key 不必重填。向导只补空白域名，遇到不同域名会停止。请核对原渠道定价、分组、测试模型和透传设置。自动模式会激活同一内部标识的插件，升级影响使用该插件的渠道。
+- 已有官方渠道时，在「渠道」记下编号，例如 7。用 `sudo ./meta install --channel 7`，已有 Key 不必重填。向导只补空白域名，遇到不同域名会停止。写入后还会回读原渠道的其他设置，核对失败时先检查原渠道和备份，不要切换入口。请核对原渠道定价、分组、测试模型和透传设置。自动模式会激活同一内部标识的插件，升级影响使用该插件的渠道。
 - 已开多因素认证、验证码或希望自己管理原版配置，用 `sudo ./meta install --manual`。先按[插件安装](installation.md)、[渠道配置](configuration.md)、[双域名](download-origins.md)和[计费](billing.md)完成原版后台设置。入口接好后到主站 `/meta-admin/users` 点击「同步渠道与历史」。手动模式只部署配套服务，看到健康检查通过仍要核对原版插件和价格。
 - 容器内端口不同可加 `--upstream-port 端口号`，本机入口冲突可在首次安装时加 `--port 端口号`。每个站点必须使用独立的原版实例和绝对数据路径。自定义路径用 `--home /opt/meta-site-b`，以后每个命令都带同一参数。请勿使用软链接、代码目录或放有别的文件的目录。
 
 ## 4. 已有反向代理时怎样接入
 
-选择 `direct` 的站长跳到第 5 步。选择 `proxy` 后，向导生成两份参考配置。只采用与你的原站匹配的那份。向导不会自动写入 1Panel、替换原站证书或重载别的网站。
+仅 `proxy` 需要这一步。向导在 `/opt/newapi-meta/runtime/` 生成四份示例。根据**原有反代的运行位置**和软件选一份。向导不会替你改面板、证书或其他网站。
+
+| 原有反代的位置 | Caddy | Nginx / OpenResty | 转发目标 |
+|---|---|---|---|
+| 宿主机进程或 host 网络容器 | `front.caddy` | `front.nginx` | 默认 `127.0.0.1:18088`，改过端口以文件为准 |
+| 桥接容器，与 New API 共用向导选择的可信 Docker 网络 | `front.docker.caddy` | `front.docker.nginx` | 文件中该站独有的 Docker 名称和内部端口 8080 |
+
+**怎么判断**　先用 `sudo docker ps` 查看容器名。下例假设外层代理叫 `caddy`，原版叫 `newapi`，请替换成实际名称。前两条只读网络信息。最后一条示范查看桥接 Caddy 的配置，其他情形换成表中相应文件名。
 
 ```bash
-sudo cat /opt/newapi-meta/runtime/front.nginx
-sudo cat /opt/newapi-meta/runtime/front.caddy
+sudo docker inspect -f '{{.HostConfig.NetworkMode}} {{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}' caddy
+sudo docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}' newapi
+sudo cat /opt/newapi-meta/runtime/front.docker.caddy
 ```
+
+第一行出现 `host` 时用表格第一行。若两条输出中有同一个自定义网络名，且向导使用这个网络，就可以选表格第二行。例如两者共有 `newapi_default`，原版还接了别的网络，安装时写 `sudo ./meta install --channel 7 --network newapi_default`。仅在可信的私网使用。若没有共用网络，先让管理员确认受限的内网接法。不要直接对公网开放 8080、18088 或原版 3000，也不要写死容器 IP。
+
+更换入口前备份外层配置。两个域名都要经过完整版网关。兼容版旧的直连、路径改写和单独的下载规则也要一起换掉，避免经过两次改写或跳过鉴权。
 
 ### 1Panel、OpenResty、Nginx
 
 1. 在「网站」保存原主站的配置副本，记录原来的代理目标、证书、安全控制和自定义路径。为兼容域名新建反向代理网站，分别启用有效 HTTPS。
-2. 先确认代理所在位置。宿主机进程和使用 host 网络的容器可以用 `http://127.0.0.1:18088`。如果前面的容器使用 bridge 网络，里面的 `127.0.0.1` 只指向它自己。此时用[手工网络接法](resources.md)，或由站点管理员为前置代理提供受限的内部连接。不要简单改成公开监听。
-3. 对两个域名，把原来指向 New API 的代理位置改到上面的本机入口。将生成的 `front.nginx` 用于已有 HTTPS 的 `server` 块。用它替换原 `location /` 的代理部分，合并原有的认证和访问控制，避免重复的 `location /`。保留原始 Host，覆盖客户传来的真实 IP 头，保留上传和长连接参数。
+2. 用上表选择文件。桥接网络里 `127.0.0.1` 只指向外层代理自身。请完整保留 `front.docker.nginx` 中的 Docker DNS 配置，让网关重建换 IP 后能重新解析。
+3. 对两个域名，把原来指向 New API 的代理位置改到所选文件里的地址。将生成的片段用于已有 HTTPS 的 `server` 块。用它替换原 `location /` 的代理部分，合并原有的认证和访问控制，避免重复的 `location /`。保留原始 Host，覆盖客户传来的真实 IP 头，保留上传和长连接参数。
 4. 检查更具体的 `/api/`、`/v1/`、文件和视频规则，不能有直接绕回原版的路由。通过面板「检查配置」，成功后重载。如果检查失败，先用配置副本恢复原来的转发，再排查。
 5. 有负载均衡、CDN 或额外域名时，所有节点都要走同一权限入口。不要缓存令牌、文件、历史、生成和下载响应。外层必须按受信来源恢复真实客户端 IP。
 
 ### 已有 Caddy
 
-查看 `front.caddy`。若站点已存在，把生成的 `reverse_proxy` 片段合进各自现有域名块，保留证书和安全规则。不要再写一份同名站点。宿主机标准安装可按实际路径先执行 `sudo caddy validate --config /etc/caddy/Caddyfile`，通过后再执行 `sudo systemctl reload caddy`。Docker 版按现有容器的配置路径检查和重载，详见[容器与网络判断](caddy-docker.md)。
+按上表查看 `front.caddy` 或 `front.docker.caddy`。若站点已存在，把生成的 `reverse_proxy` 片段合进各自现有域名块，保留证书和安全规则。不要再写一份同名站点。宿主机标准安装可按实际路径先执行 `sudo caddy validate --config /etc/caddy/Caddyfile`，通过后再执行 `sudo systemctl reload caddy`。Docker 版按现有容器的配置路径检查和重载，详见[容器与网络判断](caddy-docker.md)。
 
 ## 5. 怎么知道装好了
 
@@ -118,9 +139,9 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://meta.example.com/api/status
 
 依次应为 **200、401、404**。401 说明文件入口拒绝了无凭据请求，404 说明客户域名没有暴露站长后台。
 
-1. 登录主站，进入任务插件确认 Meta 已启用并注册。打开「渠道」，确认两个下载域名以及模型、价格、分组。用「从上游获取」查看真实权限。自动模式仅开视频，请勿直接将目录所有型号开放给用户。
+1. 登录主站，进入「插件 → 已安装」确认 Meta 已启用并注册。打开「渠道」，确认两个下载域名以及模型、价格、分组。用「从上游获取」查看真实权限。向导新建渠道时只开视频，复用原渠道时沿用已有选择，请勿直接将目录所有型号开放给用户。
 2. 站长访问 `https://gateway.example.com/meta-admin/users`。配置变更后点「同步渠道与历史」。输入用户编号，核对用户名。默认账号级，同一个用户的 Key 共享个人资源。切换密钥级后各自只能访问自己创建的个人资源。显式项目授权单独管理，详见[权限说明](resources.md)。
-3. 在主站令牌页面新建站内 Key，点击查看或复制一次，系统自动完成绑定。客户端用兼容域名和站内 Key。遇到 `428 key_binding_required`，先回主站重新查看一次，核对复制请求是否走了完整入口。
+3. 已有任务和日志可以确认身份的原 Key 直接试用，其他情况在主站「API 密钥」`/keys` 查看或复制站内 Key 一次，系统自动完成绑定。客户端用兼容域名和站内 Key。遇到 `428 key_binding_required`，先回主站重新查看一次，核对复制请求是否走了完整入口。
 4. 按[文件和历史示例](files-and-history.md)检查上传、列表、下载，再用同一账户下第二把 Key 确认隔离效果。确认价格后，按[视频调用](usage.md)发实际生成请求会产生费用。安装、升级和 `check` 都不会主动发付费生成。
 
 ## 6. 常用操作速查

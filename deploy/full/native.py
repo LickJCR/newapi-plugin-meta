@@ -22,6 +22,15 @@ PRICES = {
     },
     CHECK: {"ModelPrice": 0},
 }
+
+
+def channel_settings(settings):
+    # rc.53 normalizePluginConfig compares the raw plugin_config with Go's
+    # compact, sorted encoding. Re-encoding the entire DTO drops explicit
+    # false/zero/empty fields (omitempty), including unrelated UI options.
+    return json.dumps(settings, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
 # No shell, environment variables, temporary credential files or Docker socket.
 # The isolated process only accepts an HTTP method, a local path and JSON on stdin.
 WIRE = """
@@ -229,7 +238,7 @@ class Client:
                 auto_ban=0,
                 test_model=CHECK,
                 setting=json.dumps(dict(task_plugin_key=KEY, pass_through_body_enabled=True)),
-                settings=json.dumps(dict(plugin_config=pair)),
+                settings=channel_settings(dict(plugin_config=pair)),
             )
             self.api("POST", "channel/", dict(mode="single", channel=payload))
             rows = [x for x in self.channels() if x["name"] == name]
@@ -237,6 +246,9 @@ class Client:
             cfg.update(channel=rows[0]["id"], created_channel=True)
             persist()
         else:
+            # Activation can take time. Do not use a stale channel snapshot.
+            row = self.prepare(cfg, auth)
+            expected_status = row["status"]
             settings = json.loads(row.get("settings") or "{}")
             current = settings.setdefault("plugin_config", {})
             require(
@@ -245,14 +257,40 @@ class Client:
             )
             if not all(current.get(k) == v for k, v in pair.items()):
                 current.update(pair)
-                self.api("PUT", "channel/", dict(id=cid, settings=json.dumps(settings)))
+                self.api("PUT", "channel/", dict(id=cid, settings=channel_settings(settings)))
             if cfg.get("retired") and cfg.get("created_channel") and row["name"] == name:
                 self.api("POST", f"channel/{cid}/status", dict(status=1))
+                expected_status = 1
                 cfg.pop("retired", None)
                 persist()
-        r = next(x for x in self.channels() if x["id"] == cfg["channel"])
-        current = json.loads(r.get("settings") or "{}").get("plugin_config", {})
+        r = next((x for x in self.channels() if x["id"] == cfg["channel"]), None)
+        require(r, "无法回读原版渠道，请核对编号和插件绑定后再切换入口")
+        saved = json.loads(r.get("settings") or "{}")
+        current = saved.get("plugin_config", {})
         require(all(current.get(k) == v for k, v in pair.items()), "渠道域名回读不符")
+        if row is not None:
+            require(r["status"] == expected_status, "渠道启停状态变化，请核对后再切换入口")
+            require(saved == settings, "原渠道的其他设置回读不符，请对照备份核查，不要切换入口")
+            require(
+                all(
+                    r.get(k) == row.get(k)
+                    for k in (
+                        "name",
+                        "models",
+                        "group",
+                        "setting",
+                        "test_model",
+                        "priority",
+                        "weight",
+                        "auto_ban",
+                        "remark",
+                        "model_mapping",
+                        "param_override",
+                        "header_override",
+                    )
+                ),
+                "原渠道配置发生变化，请核对模型、分组和转发设置后再切换入口",
+            )
         print("原版渠道", cfg["channel"], "域名已核对，状态", r["status"])
 
     def retire(self, cfg, persist):

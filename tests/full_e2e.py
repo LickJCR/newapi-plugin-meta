@@ -2,6 +2,7 @@
 
 import hashlib
 import http.client
+import ipaddress
 import json
 import os
 import secrets
@@ -24,6 +25,20 @@ def port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def isolated_prefix(project):
+    # Separate rehearsals on the same engine can hash to the same /24. Read
+    # address ranges only and leave every existing network untouched.
+    ids = docker("network", "ls", "-q").split()
+    ranges = docker("network", "inspect", "-f", "{{range .IPAM.Config}}{{.Subnet}} {{end}}", *ids)
+    busy = [ipaddress.ip_network(s, strict=False) for s in ranges.split() if "/" in s and ":" not in s]
+    for offset in range(80):
+        prefix = "172.29." + str(112 + (int(project[-2:], 16) + offset) % 80) + "."
+        candidate = ipaddress.ip_network(prefix + "0/24")
+        if not any(candidate.overlaps(other) for other in busy):
+            return prefix
+    raise RuntimeError("No free subnet for the isolated test")
 
 
 class Customer:
@@ -61,7 +76,7 @@ class Customer:
             "python:3.12-alpine@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8",
             "python:3.13-slim-trixie",
         )
-        src = src.replace("172.29.83.", "172.29." + str(112 + int(self.project[-2:], 16) % 80) + ".")
+        src = src.replace("172.29.83.", isolated_prefix(self.project))
         (self.folder / "compose.yaml").write_text(src)
         (self.folder / "state-meta").mkdir()
         (self.folder / ".env").write_text(
@@ -156,6 +171,8 @@ class Customer:
         if auth:
             params.append("--credentials-stdin")
         creds = self.auth
+        if "--channel" in params or cmd == "upgrade":
+            creds.pop("meta_key", None)
         if cmd == "install" and not (self.home / "site.json").exists():
             creds.pop("access_token", None)
         r = subprocess.run(
