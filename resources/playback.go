@@ -35,6 +35,7 @@ func defaultPlayLimits() playLimits {
 // All session/bookkeeping fields are guarded by the pool lock. No origin or
 // client I/O under the lock. A published byte prefix is immutable.
 type playPool struct {
+	preview *previews
 	sync.Mutex
 	ctx            context.Context
 	limits         playLimits
@@ -324,6 +325,9 @@ func (s *play) finish(ok bool) {
 		s.retireLocked(true)
 	} else {
 		s.cancel()
+		if p.preview != nil && s.size == int64(len(s.data)) && s.want > p.limits.probe {
+			p.preview.enqueue(s.key, s.data, mediaSignature(s.headers, s.size, s.originTag))
+		}
 		s.notifyLocked()
 		if s.refs == 0 {
 			s.scheduleLocked()

@@ -233,6 +233,9 @@ func (a *app) proxy(w http.ResponseWriter, r *http.Request, id string, creator *
 				}
 			} else {
 				a.refresh(ctx, id, b)
+				if c, ok := r.Context().Value(warmCaller{}).(caller); ok {
+					a.warm(r, c, id, b)
+				}
 				first, other := a.domains(ctx, id)
 				b = patchLink(b, r.Host, id, first, other)
 			}
@@ -254,7 +257,11 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(w, 404)
 			return
 		}
-		jsonReply(w, 200, a.playback.snapshot())
+		stats := a.playback.snapshot()
+		if v := a.variants(); v != nil {
+			stats["preview"] = v.summary(0)
+		}
+		jsonReply(w, 200, stats)
 		return
 	}
 	if r.Method == "GET" && path == "/healthz" {
@@ -426,6 +433,15 @@ func main() {
 	case "off":
 	default:
 		log.Fatal("invalid META_PLAYBACK")
+	}
+	if a.playback != nil {
+		if _, e := os.Stat("/previews"); e == nil {
+			a.playback.preview, err = newPreviews(a.playback, db, "/previews", encoder{ffmpeg: "/ffmpeg", ffprobe: "/ffprobe"})
+			if err != nil {
+				log.Fatal("playback cache initialization failed")
+			}
+			defer func() { stop(); <-a.playback.preview.done }()
+		}
 	}
 	addr := ":8080"
 	if os.Getenv("META_LOOPBACK_ONLY") == "1" {

@@ -1,3 +1,4 @@
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -24,3 +25,25 @@ class ColdPlayback(unittest.TestCase):
         with patch("video_cold.subprocess.run", return_value=failure), self.assertRaises(SystemExit) as exc:
             video_cold.run("gateway.example.org", "task_fixture")
         self.assertNotIn("sensitive", str(exc.exception))
+
+    def test_first_only_and_origin_mismatch(self):
+        def result(hits, redirects):
+            row = dict(metadataMs=50, seekMs=[30], timeline=[], bufferedBefore=[False],
+                       previewReads=hits, redirects=redirects)
+            return SimpleNamespace(returncode=0, stdout="PASS media.example.org " + json.dumps(row))
+
+        for hits, redirects, expected, ok in (
+            (2, 1, "preview", True), (0, 0, "original", True),
+            (0, 1, "preview", False), (1, 0, "preview", False),
+            (0, 0, "preview", False), (2, 1, "original", False),
+        ):
+            with self.subTest(hits=hits, redirects=redirects, expected=expected), patch(
+                    "video_cold.subprocess.run", return_value=result(hits, redirects)):
+                if ok:
+                    row = video_cold.run("media.example.org", "task_fixture", expected, True)
+                    summary = video_cold.summarize([row], first_only=True)
+                    self.assertNotIn("repeatSeekMs", summary)
+                    self.assertEqual(summary["openToTargetMs"]["median"], 80)
+                else:
+                    with self.assertRaises(SystemExit):
+                        video_cold.run("media.example.org", "task_fixture", expected, True)

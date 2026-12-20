@@ -1,5 +1,7 @@
 # 升级及回退
 
+**已安装完整版**　更新前先按[播放副本指南](playback-previews.md)备份。新版本在 Resources 独立 SQLite 保存播放设置，原版数据库和已激活的 2.3.1 插件无需操作。站长可以先按需使用，或仅给特定用户启用提前生成。
+
 **仅升级完整版播放能力**　从已经运行 2.3.1 的向导站点升级，先备份，执行 `sudo ./meta upgrade --manual --adaptive on`，再检查 `sudo ./meta check`。如需改回原播放策略可指定 `--adaptive off`。使用 SOCKS5H 的站点请先阅读[权限、代理出口和停用](playback-routing.md)。
 
 **通过 `./meta` 安装的完整版**　按[向导维护手册](full-install.md)升级、备份、恢复或卸载。旧版手工安装保留原 Compose、挂载和入口，按下面的流程操作。

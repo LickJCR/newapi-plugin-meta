@@ -9,10 +9,13 @@ async function play(browser, host, task, token, requireBuffer) {
     const start = 'https://' + host + '/_local_player_test';
     const video = 'https://' + host + '/v1/videos/' + task + '/content';
     const chunks = [], timeline = [];
+    const media = url => url === video || (url.startsWith(video + '?mvplay=') && /^[a-f0-9]{64}$/.test(url.slice(video.length+8)));
+    const firstOnly = process.env.META_SEEK_FIRST_ONLY === '1';
+    let redirects = 0, previewReads = 0;
     const begin = Date.now();
     const starts = new Map();
     page.on('request', r => {
-      if (r.url() === video) starts.set(r, Date.now());
+      if (media(r.url())) starts.set(r, Date.now());
     });
     // Supply only this local HTML. The browser fetches real media over HTTPS.
     await page.route('**/*', async route => {
@@ -24,11 +27,13 @@ async function play(browser, host, task, token, requireBuffer) {
           body: '<video muted playsinline controls preload="metadata"></video>'
         });
       }
-      if (req.url() !== video || req.method() !== 'GET') return route.abort();
+      if (!media(req.url()) || req.method() !== 'GET') return route.abort();
       return route.continue({ headers: { ...req.headers(), authorization: 'Bearer ' + token } });
     });
     page.on('response', res => {
-      if (res.url() === video) {
+      if (media(res.url())) {
+        if (res.status() === 307) { redirects++; return; }
+        if (res.headers()['x-meta-playback']==='preview') previewReads++;
         chunks.push([res.status(), res.headers()['content-range']]);
         const request = res.request(), sent = starts.get(request);
         if (sent) timeline.push({ atMs: sent - begin, headersMs: Date.now() - sent,
@@ -36,7 +41,7 @@ async function play(browser, host, task, token, requireBuffer) {
       }
     });
     await page.goto(start);
-    const frames = await page.evaluate(async ({ url, warm }) => {
+    const frames = await page.evaluate(async ({ url, warm, firstOnly }) => {
       const v = document.querySelector('video');
       const wait = (event, action) => new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('timeout ' + event)), 60000);
@@ -69,7 +74,7 @@ async function play(browser, host, task, token, requireBuffer) {
         v.pause();
       }
       const positions = [], seekMs = [], bufferedBefore = [];
-      for (const ratio of [0.8, 0.2, 0.7, 0.3, 0.9, 0.1, 0.6, 0.4, 0.8, 0.2]) {
+      for (const ratio of firstOnly ? [0.8] : [0.8, 0.2, 0.7, 0.3, 0.9, 0.1, 0.6, 0.4, 0.8, 0.2]) {
         bufferedBefore.push(covered(duration * ratio));
         const t = performance.now();
         await wait('seeked', () => { v.currentTime = duration * ratio; });
@@ -92,14 +97,14 @@ async function play(browser, host, task, token, requireBuffer) {
       }
       return { duration, positions, metadataMs: firstMs, seekMs, bufferedBefore,
         width: v.videoWidth, height: v.videoHeight, seekable: v.seekable.length };
-    }, { url: video, warm: requireBuffer });
+    }, { url: video, warm: requireBuffer, firstOnly });
     if (requireBuffer) assert(frames.bufferedBefore.every(Boolean), 'target outside buffered ranges');
     assert(frames.duration > 0 && frames.width && frames.height && frames.seekable);
-    assert.equal(frames.positions.length, 10);
-    assert(frames.positions[0] > frames.positions[1]);
+    assert.equal(frames.positions.length, firstOnly ? 1 : 10);
+    if (!firstOnly) assert(frames.positions[0] > frames.positions[1]);
     assert(chunks.length > 0 && chunks.every(([code, range]) =>
       code === 206 && /^bytes \d+-\d+\/\d+$/.test(range)));
-    console.log('PASS', host, JSON.stringify({ ...frames, timeline }), '206 responses', chunks.length);
+    console.log('PASS', host, JSON.stringify({ ...frames, timeline, redirects, previewReads }), '206 responses', chunks.length);
   } finally {
     await ctx.close();
   }
@@ -113,7 +118,15 @@ async function run() {
   const hosts = compat === '--single' ? [primary] : [primary, compat];
   assert(token && primary !== compat && hosts.every(h => /^[a-z0-9.-]+\.[a-z]{2,63}$/.test(h)));
   assert(/^task_[a-zA-Z0-9_-]{1,180}$/.test(task));
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  // Optional test-process-only address mapping. TLS still validates each hostname.
+  const args = [];
+  const addr = process.env.META_SEEK_ADDRESS;
+  if (addr) {
+    assert(require('node:net').isIPv4(addr));
+    args.push('--no-proxy-server', '--disable-quic', '--host-resolver-rules=' +
+      hosts.map(h => 'MAP ' + h + ' ' + addr).join(', '));
+  }
+  const browser = await chromium.launch({ channel: 'chrome', headless: true, args });
   try {
     for (const host of hosts) await play(browser, host, task, token, mode === '--buffered');
   } finally {

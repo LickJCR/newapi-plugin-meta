@@ -2,6 +2,34 @@
 
 隔离测试只用合成输入。`samples` 是通过测试画面和合成声音生成的 4 秒 H.264/AAC 视频、PNG 和 WAV，不能用于证明生成质量。不要把真实 Key 放进此目录。
 
+## 三种播放模式复测
+
+运行环境和凭据按下方「独立冷启动与渠道代理」准备。安装站点上的操作见[播放副本管理](../docs/playback-previews.md)。选择一条账号本人有权访问、未过期、H.264/AAC、大小在 128 KiB 到 32 MiB 之间的已完成素材。先在测试用户设置对应模式，切勿在有其他用户的站点全站清缓存。
+
+1. 关闭副本，确认管理页读回生效。第一条命令依次等原片内存过期，要求每次实际取得原片。
+2. 设为按需，用第一条命令只跑一轮中的一个入口，或用下方 `--single` 命令。首次应为原片，等管理页新生成一份后运行第二条命令。独立验证另一个入口的首次生成时，需另用未准备过的任务，或在独立测试站清理后等原片内存过期。
+3. 设为提前，选原先没有副本和内存的任务。用同一把站内 Key 查询单条已完成视频，记录从查询到副本就绪的耗时和流量。就绪后再运行第二条命令。另记录提前查询后立即播放以及取不到原片时的行为。
+4. 对同一条素材运行完整拖动、已缓冲定位和[原片校验](#已有视频的断点续传和浏览器拖动)。保存结果，撤销用户覆盖并停用测试 Key。播放副本不应改变普通下载。
+
+```bash
+python3 -B tests/video_cold.py gateway.example.com meta.example.com "$TASK" --rounds 2 --expect original --first-only
+python3 -B tests/video_cold.py gateway.example.com meta.example.com "$TASK" --rounds 15 --expect preview --first-only
+META_SEEK_FIRST_ONLY=1 node tests/video_seek.cjs gateway.example.com --single "$TASK"
+node tests/video_seek.cjs gateway.example.com meta.example.com "$TASK" --buffered
+```
+
+`--expect preview` 要求同源 307 和实际副本读取，省略两次之间的原片过期等待。每次仍启动独立浏览器。两域名交替先后顺序，失败退出，不把原片当副本统计。`--first-only` 只测第一次拖到 80%。`openToTargetMs` 对每个样本先将元数据和首次定位相加再汇总。不要把预加载完再定位的成绩算入冷启动。
+
+需要同节点对照时，可仅在运行测试的终端为 `META_SEEK_ADDRESS` 指定已经核实由两域共用的 IPv4 地址。仅对测试 Chrome 关闭显式代理、QUIC 并固定该目标，保留 SNI 和证书验证。适用于本机已有透明代理的环境。在代理控制面逐次确认实际出口节点，指定相同目标地址本身不能证明同节点。用完执行 `unset META_SEEK_ADDRESS`。不要覆盖客户端全局 DNS 或给不受信任的主机发站内 Key。
+
+离线回归包含缓存容量、按用户清理、活动读取、撤权、版本失效、原始下载、502 恢复、429 和拒绝不重试。编码用例默认跳过。可在安装了 ffmpeg 和 ffprobe 的测试机运行以下命令，另用生产镜像验证构建时选择的编解码器与限制。样本需要是本机绝对路径。
+
+```bash
+(cd resources && PREVIEW_SLOW=1 PREVIEW_FIXTURE="$LOCAL_MP4" go test -run TestPreview -count=1 -v)
+```
+
+[双域名实测口径及数据](../docs/history/41-播放副本与同节点验收.md)
+
 ## 独立冷启动与渠道代理
 
 在已授权的安静站点选择一条本人可读取的已完成视频。先按[下载说明](../docs/video-range.md)设置任务编号与站内令牌。只用两个受信任的 HTTPS 域名。以下测试需要 requests、Node.js、Playwright 和安装在本机的 Google Chrome。按下文准备 `NODE_PATH`。复测会产生真实的下载流量，不创建视频任务。

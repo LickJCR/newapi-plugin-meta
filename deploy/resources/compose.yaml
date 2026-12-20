@@ -17,6 +17,8 @@ services:
       MAX_STORAGE_BYTES: "4294967296"
     volumes:
       - ./data:/data
+      # Optional for manual installs. Prepare mode 0700, owner 65532:65532 first.
+      # - ./previews:/previews
     networks: [gateway]
 networks:
   gateway:

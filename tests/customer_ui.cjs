@@ -109,8 +109,38 @@ async function test(page) {
     await page.getByText(/Journey/).first().waitFor()
   } else {
     assert.equal(q.phase,'admin')
+    page.on('response', res => {
+      if (res.status() >= 400 && ['/api/user/auth/refresh', '/meta-admin/users'].includes(new URL(res.url()).pathname))
+        console.warn('Admin request returned', new URL(res.url()).pathname, res.status())
+    })
+    page.on('pageerror', e => console.warn('Admin page exception', e.name))
     page.on('dialog', dialog => dialog.accept())
     await visit('/meta-admin/users')
+    await page.locator('#pRead').click()
+    await page.locator('#pSave:enabled').waitFor()
+    assert.equal(await page.locator('#pMode').inputValue(), 'demand')
+    for (const flag of ['off','early','inherit']) {
+      if (flag === 'off') {
+        await page.locator('#pUser').fill(String(q.uid))
+        await page.locator('#pQuery').click()
+        await page.locator('#pApply:enabled').waitFor()
+      }
+      await page.locator('#pOverride').selectOption(flag)
+      await page.locator('#pApply').click()
+      await page.locator('#pResult').filter({hasText: '已保存'}).waitFor()
+      if (flag === 'early') {
+        await page.reload()
+        await page.locator('#pRead').click()
+        await page.locator('#pSave:enabled').waitFor()
+      }
+      await page.locator('#pUser').fill(String(q.uid))
+      await page.locator('#pQuery').click()
+      await page.locator('#pApply:enabled').waitFor()
+      assert.equal(await page.locator('#pOverride').inputValue(), flag)
+    }
+    await page.locator('#pClear').click()
+    await page.locator('#pResult').filter({hasText: '已清理'}).waitFor()
+    console.log('PASS dashboard preview read, mode override, persistence, inherit and clear')
     await page.locator('#sync').click()
     await page.locator('#counts').filter({hasText: '历史任务'}).waitFor()
     for (const mode of ['token', 'account']) {

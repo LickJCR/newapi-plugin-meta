@@ -46,12 +46,47 @@ func (a *app) admin(w http.ResponseWriter, r *http.Request) {
 	}
 	b, e := bounded(r.Body, 512)
 	var input struct {
-		User int64
-		Mode string
-		Sync bool
+		User    int64
+		Mode    string
+		Sync    bool
+		Preview string
+		Config  previewConfig
 	}
 	if e != nil || json.Unmarshal(b, &input) != nil {
 		fail(w, 400)
+		return
+	}
+	if input.Preview != "" {
+		v := a.variants()
+		if input.Sync || input.Mode != "" || input.User < 0 {
+			fail(w, 400)
+			return
+		}
+		if v == nil {
+			jsonReply(w, 200, v.summary(0))
+			return
+		}
+		if input.User > 0 {
+			var target managementUser
+			if a.api(r, "user/"+strconv.FormatInt(input.User, 10), &target) != nil || target.ID != input.User {
+				fail(w, 404)
+				return
+			}
+		}
+		switch input.Preview {
+		case "read":
+		case "save":
+			if v.save(actor, input.User, input.Config) != nil {
+				fail(w, 400)
+				return
+			}
+		case "clear":
+			v.clear(input.User)
+		default:
+			fail(w, 400)
+			return
+		}
+		jsonReply(w, 200, v.summary(input.User))
 		return
 	}
 	if input.Sync && input.User == 0 && input.Mode == "" {
@@ -96,7 +131,12 @@ func (a *app) admin(w http.ResponseWriter, r *http.Request) {
 
 const adminPage = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Meta 资源权限</title><style nonce="__NONCE__">
-body{font:16px/1.6 system-ui;margin:10vh auto;padding:0 20px;max-width:34em;color:#182234}input,select,button{font:inherit;padding:.45em .7em;border:1px solid #bac6d5;border-radius:6px}label,input,select{display:block;margin:.6em 0}button{background:#154fbb;color:white;cursor:pointer}button:disabled{background:#697889}p{color:#435369}output{display:block;margin:1.2em 0;font-weight:600}</style>
+body{font:16px/1.6 system-ui;margin:4vh auto;padding:0 20px 60px;max-width:48em;color:#182234}input,select,button{font:inherit;padding:.45em .7em;border:1px solid #bac6d5;border-radius:6px}label,input,select{display:block;margin:.6em 0}button{background:#154fbb;color:white;cursor:pointer}button:disabled{background:#697889}p{color:#435369}output{display:block;margin:1.2em 0;font-weight:600}section{border-top:1px solid #dce2ed;margin-top:2em;padding-top:.4em}h2{margin:.8em 0 .3em}
+.settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:0 1.25em}
+.settings input,.settings select{width:100%;box-sizing:border-box}fieldset{padding:0;border:none;margin:1em 0}
+button{margin:.2em .35em .2em 0}button.secondary{background:white;color:#244563}
+#summary{white-space:pre-line;font-variant-numeric:tabular-nums;background:#f1f6fd;padding:1em;border-radius:8px}
+#summary:empty{display:none}small{color:#47566d}</style>
 <h1>Meta 资源权限</h1><p>沿用本站 New API 站长登录。请先在同一域名的后台登录，再查询要设置的用户。</p>
 <label>New API 用户 ID<input id="uid" type="number" min="1"></label>
 <button id="load">查询用户</button><output id="status" aria-live="polite"></output>
@@ -105,15 +145,42 @@ body{font:16px/1.6 system-ui;margin:10vh auto;padding:0 20px;max-width:34em;colo
 <button id="save" disabled>保存设置</button>
 <h2>同步历史</h2><p>首次安装、修改渠道域名或补录旧任务时使用。只读取原版管理接口。不会发起生成请求。</p>
 <button id="sync">同步渠道与历史</button><output id="counts" aria-live="polite"></output>
+<section>
+<h2>视频播放优化</h2>
+<p>先读取站点设置。原片用于下载及编辑。浏览器明确发起播放时，优先使用已生成的副本。</p>
+<button id="pRead" class="secondary">读取设置与统计</button>
+<fieldset id="prefs" disabled>
+<div class="settings">
+<label>站点默认模式<select id="pMode"><option value="off">关闭</option><option value="demand">按需生成</option><option value="early">提前生成</option></select></label>
+<label>播放画质<select id="pQuality"><option value="720">720p 标准</option><option value="540">540p 节省空间</option></select></label>
+<label>缓存上限（MiB）<input type="number" min="128" max="51200" id="pLimit"></label>
+<label>保留时间（小时）<input type="number" min="1" max="168" id="pHours"></label>
+</div>
+<small>按需模式复用完整读取的原片。提前模式会在查询到任务成功后取回原片，未观看也会产生流量。每秒一个关键帧，同一时间仅转码一条，内存压力达 70% 暂停开工。</small><p></p>
+<button id="pSave">保存站点设置</button><button id="pClear" class="secondary">清理播放副本</button>
+<h3>按用户覆盖模式</h3>
+<div class="settings"><label>用户 ID<input id="pUser" type="number" min="1" placeholder="输入用户编号"></label>
+<label>播放模式<select id="pOverride" disabled><option value="inherit">跟随站点</option><option value="off">关闭</option><option value="demand">按需生成</option><option value="early">提前生成</option></select></label></div>
+<button id="pQuery" class="secondary">读取用户设置</button><button id="pApply" disabled>保存用户设置</button>
+</fieldset>
+<output id="pResult" aria-live="polite"></output><div id="summary"></div></section>
 <script nonce="__NONCE__">
 const el=id=>document.getElementById(id);
 function reset(){el('mode').disabled=el('save').disabled=true;el('status').textContent=''}
 el('uid').oninput=reset;
+// Never persist dashboard credentials. The server still verifies each action.
+let cachedAuth='',until=0;
+function forget(){cachedAuth='';until=0}
+window.addEventListener('pagehide',forget);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)forget()});
 async function refresh(){
+ if(cachedAuth&&Date.now()<until)return cachedAuth;
  const res=await fetch('/api/user/auth/refresh',{method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store'});
  const result=await res.json();
  if(!res.ok||!result.success||result.data?.user?.role!==100||!result.data.access_token)throw Error();
- return result.data.access_token;
+ cachedAuth=result.data.access_token;until=Date.now()+45000;
+ setTimeout(()=>{if(Date.now()>=until)forget()},45100);
+ return cachedAuth;
 }
 async function run(action){
  const write=action==='save',sync=action==='sync';
@@ -132,8 +199,37 @@ async function run(action){
  if(data.user!==user)throw Error();
  el('mode').value=data.mode;el('mode').disabled=el('save').disabled=false;
  output.textContent=(write?'已保存 · ':'')+data.username+' · '+user+' · '+(data.mode==='token'?'密钥级':'账号级')
- }catch{output.textContent='操作未确认，请检查站长登录、用户 ID 和管理接口状态。'}
+ }catch{forget();output.textContent='操作未确认，请检查站长登录、用户 ID 和管理接口状态。'}
  finally{for(const id of ['load','sync','uid'])el(id).disabled=false}
 }
 for(const id of ['load','save','sync'])el(id).onclick=()=>run(id);
+const resetPreview=()=>{el('pOverride').disabled=el('pApply').disabled=true};
+el('pUser').oninput=resetPreview;
+let busy=false;
+async function preview(action,personal){
+ if(busy)return;
+ const user=personal?Number(el('pUser').value):0;
+ if(personal&&(!Number.isSafeInteger(user)||user<1))return;
+ const config=personal?{mode:el('pOverride').value}:{mode:el('pMode').value,quality:+el('pQuality').value,hours:+el('pHours').value,mib:+el('pLimit').value};
+ if(action==='save'&&!personal&&(!el('pHours').reportValidity()||!el('pLimit').reportValidity()))return;
+ if(action!=='read'&&!confirm(action==='clear'?'仅清理可再生成的播放副本？':'确认保存'+(user?'用户 '+user:'全站')+' 的播放设置？提前生成会增加回源流量。'))return;
+ busy=true;el('prefs').disabled=true;
+ const out=el('pResult');out.textContent='正在核对…';
+ try{
+ const auth=await(navigator.locks?navigator.locks.request('new-api:auth-refresh',refresh):refresh());
+ const res=await fetch('/meta-admin/users',{method:'POST',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify({preview:action,user,config})});
+ if(!res.ok)throw Error();
+ const d=await res.json();
+ if(!d.available){out.textContent='当前服务未启用播放缓冲或缺少编码器。';return}
+ if(personal){el('pOverride').value=d.override||'inherit';el('pApply').disabled=el('pOverride').disabled=false}
+ else{el('pMode').value=d.config.mode; el('pQuality').value=d.config.quality;el('pLimit').value=d.config.mib;el('pHours').value=d.config.hours}
+ el('prefs').disabled=false;
+ out.textContent=(action==='save'?'已保存':action==='clear'?'已清理，正在读取的文件将延后移除':'已读取')+(user?' · 用户 '+user:' · 站点');
+ const mib=n=>(Number(n||0)/1048576).toFixed(2);
+ el('summary').innerText=['缓存 '+d.entries+' 条，已用 '+mib(d.cached_bytes)+' / '+d.config.mib+' MiB','运行 '+Number(d.running)+'，排队 '+d.queue+'，预取 '+d.warming,'本次启动后生成 '+(d.generated||0)+' 条，失败 '+(d.errors||0)+' 条，命中 '+(d.hits||0)+' 次','累计 CPU '+((d.cpu_ms||0)/1000).toFixed(2)+' 核秒，峰值 '+((d.peak_rss_kib||0)/1024).toFixed(1)+' MiB','预取 '+mib(d.warm_body_bytes)+' MiB，副本输出 '+mib(d.served_bytes)+' MiB'].join(String.fromCharCode(10));
+ }catch{forget();out.textContent='未能完成操作。请核对登录状态、用户编号及设置，再重新读取。'}
+ finally{busy=false}
+}
+el('pRead').onclick=()=>preview('read',false);el('pSave').onclick=()=>preview('save',false);
+el('pClear').onclick=()=>preview('clear',false);el('pQuery').onclick=()=>preview('read',true);el('pApply').onclick=()=>preview('save',true);
 </script></html>`

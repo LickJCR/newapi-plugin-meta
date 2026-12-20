@@ -71,7 +71,7 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 	spec := playSpec(r)
 	// An unconditional full GET immediately following the probe may consume
 	// the same authorized stream. A cold full download remains a normal GET.
-	full := p != nil && p.origin != nil && r.Method == "GET" && r.ContentLength == 0 && len(r.Header.Values("Range")) == 0 && fullPlayback(r)
+	full := p != nil && (p.origin != nil || p.preview.policy(c.uid) != "off") && r.Method == "GET" && r.ContentLength == 0 && len(r.Header.Values("Range")) == 0 && fullPlayback(r)
 	private := p != nil && p.origin != nil && spec == "" && rangeSpec(r, true) == "0-1"
 	if private {
 		spec = "0-1"
@@ -97,7 +97,7 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 			key.channel = a.resolveRoute(r.Context(), key)
 		}
 	}
-	s, leader := p.attach(key, full)
+	s, leader := p.attach(key, full && p.preview.policy(c.uid) == "off")
 	if s == nil {
 		if spec == "0-1" && p.origin != nil {
 			p.count("probe_fallbacks", 1)
@@ -107,6 +107,17 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 		return
 	}
 	defer s.release()
+	if leader && full {
+		// Reuse a cold download for encoding, but keep ordinary API reads
+		// independent. In particular, do not mask native 206 on the next GET.
+		defer func() {
+			p.Lock()
+			defer p.Unlock()
+			if !s.loading && !s.retired && s.refs == 1 {
+				s.retireLocked(false)
+			}
+		}()
+	}
 	// Only collapse concurrent checks under the *same* authenticated
 	// identity. No access decision survives the check or replaces ownership.
 	// A previously admitted session has an immutable representation. Start
@@ -238,6 +249,10 @@ func (a *app) openPlayback(w http.ResponseWriter, r *http.Request, s *play, spec
 		return false
 	}
 	_, last, valid := videoInterval(spec, res.ContentLength)
+	if spec == "" && res.ContentLength > 0 {
+		valid = true
+		last = res.ContentLength - 1
+	}
 	if valid && videoRepresentation(res) && res.ContentLength <= p.limits.clip {
 		// Do not retain the request, cookies, delegated URLs or origin IDs.
 		h := safeHeaders(res.Header)

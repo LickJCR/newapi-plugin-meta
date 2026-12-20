@@ -319,6 +319,9 @@ class Customer:
         return "/v1/files/" + result["id"]
 
     def generate(self, a):
+        # The catalog can see the DB update ahead of the relay's in-memory
+        # route cache. Allow one configured 5 s cycle before the sole POST.
+        time.sleep(5.5)
         # A new channel can take a cache sync to appear on the relay.
         # Wait on a read, never retry the actual submission.
         for _ in range(20):

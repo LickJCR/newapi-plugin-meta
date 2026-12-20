@@ -409,7 +409,7 @@ def artifacts(root, cfg, repo, image):
         pids_limit=96,
         mem_limit="1g",
         networks={"gateway": {"aliases": ["mr-" + site]}},
-        volumes=[db],
+        volumes=[db, dict(db, source=str(root / "previews"), target="/previews")],
         environment={
             "NEW_API_URL": "http://" + cfg["container"] + ":" + str(cfg["upstream_port"]),
             "META_DB_PATH": "/data/meta.db",
@@ -485,18 +485,29 @@ def volume(folder, init=False):
             and all(p.is_file() and not p.is_symlink() for p in folder.iterdir()),
             "资源目录中存在未知文件",
         )
+    # Separate from the database allow-list. No preview media in snapshots.
+    cache = folder.parent / "previews"
+    require(not cache.is_symlink(), "播放缓存目录不能是软链接")
+    cache.mkdir(mode=0o700, exist_ok=True)
+    require(cache.is_dir() and all(
+        not p.is_symlink() and (
+            (p.name.startswith("part-work-") and p.is_file()) or
+            (p.name.startswith("work-") and p.is_dir())
+        ) for p in cache.iterdir()), "播放缓存目录中存在未知文件")
     docker(
         "run",
         "--rm",
         "--network",
         "none",
         "-v",
+        str(cache) + ":/previews",
+        "-v",
         str(folder) + ":/data",
         "--entrypoint",
         "sh",
         CADDY,
         "-ec",
-        "chown 65532:65532 /data; chmod 700 /data; for f in /data/meta.db*; do "
+        "chown 65532:65532 /data /previews; chmod 700 /data /previews; for f in /data/meta.db*; do "
         '[ ! -f "$f" ] || { chown 65532:65532 "$f"; chmod 600 "$f"; }; done',
     )
 

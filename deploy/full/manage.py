@@ -221,7 +221,7 @@ def locked(root):
         root.stat().st_uid == os.geteuid() and root.stat().st_mode & 0o077 == 0,
         "目录必须由当前用户独占，权限 0700",
     )
-    for name in ("site.json", "compose.json", "data", "runtime", "tls", "config", "backups", ".lock"):
+    for name in ("site.json", "compose.json", "data", "previews", "runtime", "tls", "config", "backups", ".lock"):
         require(not (root / name).is_symlink(), "站点路径不能是软链接")
     with (root / ".lock").open("a") as f:
         try:
