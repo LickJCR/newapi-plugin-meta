@@ -1,0 +1,26 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import video_cold
+
+
+class ColdPlayback(unittest.TestCase):
+    def test_keep_first_separate(self):
+        records = [dict(metadataMs=100*i, seekMs=[i*1000] + [i]*9) for i in range(1, 21)]
+        stats = video_cold.summarize(records)
+        self.assertEqual(stats["firstSeekMs"], dict(count=20, median=10500, p95=19000, maximum=20000))
+        self.assertEqual(stats["repeatSeekMs"]["count"], 180)
+        self.assertEqual(stats["repeatSeekMs"]["p95"], 19)
+        self.assertEqual(stats["metadataMs"]["p95"], 1900)
+
+    def test_incomplete_playback_is_not_counted(self):
+        for bad in ([], [dict(metadataMs=4, seekMs=[10]*9)], [dict(metadataMs=-1, seekMs=[4]*10)]):
+            with self.assertRaises(ValueError):
+                video_cold.summarize(bad)
+
+    def test_browser_error_is_not_echoed(self):
+        failure = SimpleNamespace(returncode=1, stdout="sensitive fixture")
+        with patch("video_cold.subprocess.run", return_value=failure), self.assertRaises(SystemExit) as exc:
+            video_cold.run("gateway.example.org", "task_fixture")
+        self.assertNotIn("sensitive", str(exc.exception))

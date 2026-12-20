@@ -102,9 +102,15 @@ func (a *app) readVideo(r *http.Request, id string) ([]byte, bool, int) {
 	var v dict
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
-	if d.Decode(&v) != nil || v["id"] != id || v["model"] != model || v["object"] != "video" || v["type"] != "video" {
+	if d.Decode(&v) != nil || v["id"] != id || v["model"] != model || v["object"] != "video" {
 		return nil, false, 503
 	}
+	// Stock task responses on older installations omit type. Only normalize a
+	// missing field on a matching video object. Never override contradictory data.
+	if kind, ok := v["type"]; ok && kind != "video" {
+		return nil, false, 503
+	}
+	v["type"] = "video"
 	a.refresh(r.Context(), id, b)
 	delete(v, "progress")
 	complete := v["status"] == "completed"
@@ -168,7 +174,11 @@ func (a *app) videoRoute(w http.ResponseWriter, r *http.Request) bool {
 		fail(w, 404)
 		return true
 	}
+	authStart := time.Now()
 	c, status := a.identify(r)
+	if strings.HasSuffix(path, "/content") {
+		a.playback.elapsed("auth", authStart)
+	}
 	if status != 0 {
 		fail(w, status)
 		return true

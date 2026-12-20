@@ -93,6 +93,9 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 	}
 	if spec == "0-1" {
 		p.count("probe_requests", 1)
+		if p.routes != nil && key.channel == 0 {
+			key.channel = a.resolveRoute(r.Context(), key)
+		}
 	}
 	s, leader := p.attach(key, full)
 	if s == nil {
@@ -104,8 +107,42 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 		return
 	}
 	defer s.release()
-	p.count("task_checks", 1)
-	_, done, status := a.readVideo(r, id)
+	// Only collapse concurrent checks under the *same* authenticated
+	// identity. No access decision survives the check or replaces ownership.
+	// A previously admitted session has an immutable representation. Start
+	// the independent HEAD in parallel without authorizing any bytes early.
+	var pending chan headResult
+	if !leader && !p.noBoost {
+		select {
+		case <-s.ready:
+			if s.headers != nil {
+				pending = make(chan headResult, 1)
+				headReq := r.Clone(r.Context())
+				go func() { pending <- a.playbackHead(headReq, s) }()
+			}
+		default:
+		}
+	}
+	before := time.Now()
+	type outcome struct {
+		done   bool
+		status int
+	}
+	performed := false
+	check := func() (any, error) {
+		performed = true
+		p.count("task_checks", 1)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+		defer cancel()
+		_, ok, status := a.readVideo(r.Clone(ctx), id)
+		return outcome{ok, status}, nil
+	}
+	value, _, shared := p.checks.Do(fmt.Sprintf("%d/%d/%d/%s", key.user, key.token, key.channel, id), check)
+	if shared && !performed {
+		p.count("task_joins", 1)
+	}
+	p.elapsed("task_check", before)
+	done, status := value.(outcome).done, value.(outcome).status
 	if status != 200 || !done {
 		if status == 200 {
 			status = 404
@@ -153,7 +190,7 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 			a.videoContent(w, r)
 			return
 		}
-		if !a.confirmPlayback(w, r, s) {
+		if !a.confirmPlayback(w, r, s, pending) {
 			return
 		}
 	}
@@ -163,6 +200,16 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 		return
 	}
 	s.serve(w, r, spec, leader)
+}
+
+// Chromium often opens the entire file to read a small header, then asks
+// for the tail and a second near-full range. Avoid queueing a whole video
+// behind a reverse proxy before the player has decided what it needs.
+// Only the first unbounded browser video range is shortened (RFC 9110 §15.3.7).
+// A resumed range, explicit end, native 206, HEAD or API download is unchanged.
+func (s *play) browserIntro(r *http.Request, spec string, size int64) bool {
+	return !s.pool.noBoost && spec == "0-" && size > 1<<20 && size > s.pool.limits.probe &&
+		r.Header.Get("Sec-Fetch-Dest") == "video" && strings.Contains(r.UserAgent(), "Chrome/")
 }
 
 func (a *app) openPlayback(w http.ResponseWriter, r *http.Request, s *play, spec string) bool {
@@ -180,7 +227,9 @@ func (a *app) openPlayback(w http.ResponseWriter, r *http.Request, s *play, spec
 		})
 	})
 	p.count("media_gets", 1)
+	before := time.Now()
 	res, err := a.playOrigin(s.ctx, r, "GET", spec)
+	p.elapsed("stock_media_headers", before)
 	stopWatch()
 	if err != nil {
 		s.invalidate("errors")
@@ -192,7 +241,11 @@ func (a *app) openPlayback(w http.ResponseWriter, r *http.Request, s *play, spec
 	if valid && videoRepresentation(res) && res.ContentLength <= p.limits.clip {
 		// Do not retain the request, cookies, delegated URLs or origin IDs.
 		h := safeHeaders(res.Header)
-		if s.start(res.ContentLength, h, last+1) {
+		end := last + 1
+		if s.browserIntro(r, spec, res.ContentLength) {
+			end = p.limits.probe
+		}
+		if s.start(res.ContentLength, h, end) {
 			go s.fill(res.Body)
 			return true
 		}
@@ -210,11 +263,35 @@ func (a *app) openPlayback(w http.ResponseWriter, r *http.Request, s *play, spec
 	return false
 }
 
-func (a *app) confirmPlayback(w http.ResponseWriter, r *http.Request, s *play) bool {
+type headResult struct {
+	res *http.Response
+	err error
+}
+
+func (a *app) playbackHead(r *http.Request, s *play) headResult {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	s.pool.count("head_checks", 1)
+	before := time.Now()
 	res, err := a.playOrigin(ctx, r, "HEAD", "")
+	s.pool.elapsed("head", before)
+	if res != nil {
+		res.Body.Close()
+	}
+	return headResult{res, err}
+}
+func (a *app) confirmPlayback(w http.ResponseWriter, r *http.Request, s *play, pending <-chan headResult) bool {
+	var checked headResult
+	if pending != nil {
+		select {
+		case checked = <-pending:
+		case <-r.Context().Done():
+			return false
+		}
+	} else {
+		checked = a.playbackHead(r, s)
+	}
+	res, err := checked.res, checked.err
 	if err != nil {
 		if r.Context().Err() == nil {
 			s.invalidate("errors")
@@ -222,7 +299,6 @@ func (a *app) confirmPlayback(w http.ResponseWriter, r *http.Request, s *play) b
 		}
 		return false
 	}
-	res.Body.Close()
 	if res.StatusCode != 200 {
 		s.invalidate("denied")
 		switch res.StatusCode {
@@ -273,6 +349,10 @@ func (s *play) serve(w http.ResponseWriter, r *http.Request, spec string, leader
 	first, last, ok := videoInterval(spec, size)
 	if spec == "" {
 		first, last, ok = 0, size-1, true
+	}
+	if leader && ok && s.browserIntro(r, spec, size) {
+		last = p.limits.probe - 1
+		p.count("browser_intros", 1)
 	}
 	if !ok {
 		h.Set("Content-Range", fmt.Sprintf("bytes */%d", size))

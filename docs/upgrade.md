@@ -1,5 +1,7 @@
 # 升级及回退
 
+**仅升级完整版播放能力**　从已经运行 2.3.1 的向导站点升级，先备份，执行 `sudo ./meta upgrade --manual --adaptive on`，再检查 `sudo ./meta check`。如需改回原播放策略可指定 `--adaptive off`。使用 SOCKS5H 的站点请先阅读[权限、代理出口和停用](playback-routing.md)。
+
 **通过 `./meta` 安装的完整版**　按[向导维护手册](full-install.md)升级、备份、恢复或卸载。旧版手工安装保留原 Compose、挂载和入口，按下面的流程操作。
 
 ## 升级前

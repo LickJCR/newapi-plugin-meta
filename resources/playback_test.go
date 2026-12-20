@@ -194,7 +194,7 @@ func TestPlaybackProbeFanOutAndDisconnect(t *testing.T) {
 		t.Fatal("unsatisfied range")
 	}
 	s := f.playback.snapshot()
-	if f.gets.Load() != 1 || f.heads.Load() != 8 || f.models.Load() != 9 || f.tasks.Load() != 9 ||
+	if f.gets.Load() != 1 || f.heads.Load() != 8 || f.models.Load() != 9 || int64(f.tasks.Load()) != s["task_checks"].(int64) || s["task_checks"].(int64)+s["task_joins"].(int64) != 9 ||
 		s["media_gets"] != int64(1) || s["estimated_saved_bytes"] != int64(2+5*200100+10*3041) ||
 		s["origin_bytes"] != int64(len(f.data)) || s["served_bytes"] != int64(630) || s["hits"] != int64(2) {
 		t.Fatalf("unexpected origin traffic %v", s)
@@ -390,5 +390,52 @@ func TestPlaybackReservationAndStats(t *testing.T) {
 		} else if w.Code != 404 {
 			t.Fatal("public statistics")
 		}
+	}
+}
+
+func TestFirstBrowserOpenRange(t *testing.T) {
+	for _, test := range []struct {
+		name, agent, dest, spec string
+		off, limit              bool
+	}{
+		{"chrome", "Chrome/140.0", "video", "0-", false, true},
+		{"media-fetch", "Chrome/140.0", "empty", "0-", false, false},
+		{"download", "external-client", "video", "0-", false, false},
+		{"disabled", "Chrome/140.0", "video", "0-", true, false},
+		{"explicit", "Chrome/140.0", "video", "0-1572863", false, false},
+		{"resume", "Chrome/140.0", "video", "32-", false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := playbackFixture(t, defaultPlayLimits(), false)
+			f.data = bytes.Repeat(f.data, 2)
+			f.playback.noBoost = test.off
+			send := func(spec string) *httptest.ResponseRecorder {
+				return f.request(context.Background(), "a", "main.test", playURL, spec, "User-Agent", test.agent, "Sec-Fetch-Dest", test.dest)
+			}
+			got := send(test.spec)
+			start, last, _ := videoInterval(test.spec, int64(len(f.data)))
+			if test.limit {
+				last = (128 << 10) - 1
+			}
+			if got.Code != 206 || got.Header().Get("Content-Range") != fmt.Sprintf("bytes %d-%d/%d", start, last, len(f.data)) ||
+				got.Header().Get("Content-Length") != strconv.Itoa(got.Body.Len()) || !bytes.Equal(got.Body.Bytes(), f.data[start:last+1]) {
+				t.Fatal("invalid first range", got.Code, got.Body.Len())
+			}
+			if test.limit {
+				if v := f.playback.snapshot(); v["browser_intros"] != int64(1) || v["origin_bytes"] != int64(128<<10) {
+					t.Fatal(v)
+				}
+				rest := send("131072-")
+				if rest.Code != 206 || !bytes.Equal(append(got.Body.Bytes(), rest.Body.Bytes()...), f.data) {
+					t.Fatal("incomplete playback")
+				}
+				if again := send("0-"); !bytes.Equal(again.Body.Bytes(), f.data) {
+					t.Fatal("repeated short response")
+				}
+				if f.gets.Load() != 1 || f.heads.Load() != 2 {
+					t.Fatal("unnecessary second origin or missed check")
+				}
+			}
+		})
 	}
 }

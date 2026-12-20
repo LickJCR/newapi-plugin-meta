@@ -316,6 +316,41 @@ class Offline(unittest.TestCase):
         probe_mount(dict(cfg, playback="off"), {}, {})
         probe_mount(dict(cfg, probe_origin="off"), {}, {})
 
+    def test_automatic_route_mounts(self):
+        from edge import probe_mount
+        from manage import parser, proxy_token
+        self.seed()
+        cfg = dict(self.cfg, probe_origin="inherit", adaptive="on")
+        keys, auth = self.root / "credential", self.root / "management"
+        keys.mkdir()
+        auth.mkdir()
+        (keys / "channel-9.key").write_text("fixture-channel-9")
+        token = "nap_" + "x" * 43
+        with patch("manage.probe_folder", return_value=auth), patch("os.geteuid", return_value=0), \
+             patch("os.fchown"), patch("sys.stdin.isatty", return_value=True), \
+             patch("getpass.getpass", side_effect=["invalid-input", token]), patch("builtins.print") as out:
+            with self.assertRaises(ValueError):
+                proxy_token(cfg)
+            proxy_token(cfg)
+            self.assertNotIn(token, str(out.call_args))
+        self.assertEqual((auth / "access.token").stat().st_mode & 0o777, 0o440)
+        self.assertNotIn(token.encode(), snapshot(self.root, cfg, "test").read_bytes())
+        def folder(c, management=False):
+            return auth if management else keys
+        with patch("edge.probe_folder", side_effect=folder), \
+             patch("pathlib.Path.stat", return_value=Mock(st_mode=0o100440, st_uid=0, st_gid=65532)):
+            for mode, count in (("inherit", 2), ("inherit-ipv6", 2), ("manual", 1)):
+                opt = parser().parse_args(["upgrade", "--probe-origin", mode, "--adaptive", "off"])
+                self.assertEqual(opt.adaptive, "off")
+                res, networks = dict(volumes=[], environment={}, networks=[]), {}
+                probe_mount(dict(cfg, probe_origin=opt.probe_origin), res, networks)
+                self.assertEqual(len(res["volumes"]), count)
+                self.assertTrue(all(v["read_only"] for v in res["volumes"]))
+                self.assertEqual("probe6" in networks, mode == "inherit-ipv6")
+                self.assertNotIn(token, json.dumps(res))
+        with self.assertRaises(ValueError):
+            check_cfg(dict(cfg, adaptive="unsupported"))
+
     def test_release(self):
         version, digest = verify_release()
         self.assertRegex(version, r"^\d+\.\d+\.\d+$")

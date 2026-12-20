@@ -1,0 +1,8 @@
+entry,path_mode,http_version,matched_bytes,header_ms,body_ms,total_ms,memory_hits,origin_reads,related_cancellations,media_errors
+primary,prime,2,9182265,972,6995,7967,1,0,0,0
+primary,repeat,2,7710262,1801,6211,8012,1,0,0,0
+compat,repeat,2,7710262,1262,3065,4327,1,0,0,0
+compat,repeat,2,7710262,2379,3156,5535,1,0,0,0
+primary,repeat,2,7710262,962,7166,8128,1,0,0,0
+primary,pinned,2,7710262,1142,5323,6466,0,1,0,0
+compat,pinned,2,7710262,1956,12147,14103,1,0,0,0

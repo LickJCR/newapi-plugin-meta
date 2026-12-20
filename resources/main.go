@@ -407,18 +407,31 @@ func main() {
 	switch os.Getenv("META_PLAYBACK") {
 	case "", "on":
 		a.playback = newPlayPool(ctx, defaultPlayLimits())
+		a.playback.noBoost = os.Getenv("META_ADAPTIVE") == "off"
 		if mode := os.Getenv("META_PROBE_ORIGIN"); mode != "" && mode != "off" {
+			configured := mode
+			if mode == "inherit" || mode == "inherit-ipv6" || mode == "manual" {
+				mode = "direct"
+			}
 			a.playback.origin, err = newProbeOrigin(a.playback, mode)
 			if err != nil {
 				log.Fatal(err)
 			}
-			defer a.playback.origin.transport.CloseIdleConnections()
+			defer a.playback.origin.close()
+			if configured != mode {
+				a.playback.routes = &routeTable{pool: a.playback, mode: configured, folder: probeDirectory, authFile: "/run/meta-route/access.token"}
+				go a.playback.routes.run(ctx, a)
+			}
 		}
 	case "off":
 	default:
 		log.Fatal("invalid META_PLAYBACK")
 	}
-	server := http.Server{Addr: ":8080", Handler: a, ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 6 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: log.New(io.Discard, "", 0)}
+	addr := ":8080"
+	if os.Getenv("META_LOOPBACK_ONLY") == "1" {
+		addr = "127.0.0.1:8080"
+	}
+	server := http.Server{Addr: addr, Handler: a, ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 6 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	go func() {
 		t := time.NewTicker(10 * time.Minute)
 		defer t.Stop()

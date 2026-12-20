@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 )
 
 // This is a short-lived playback session, never a shared HTTP response cache.
@@ -40,6 +42,10 @@ type playPool struct {
 	fetching       map[int64]bool
 	reserved, peak int64
 	origin         *probeOrigin
+	routes         *routeTable
+	timings        map[string]*stageSamples
+	checks         singleflight.Group
+	noBoost        bool
 	stats          map[string]int64
 }
 
@@ -100,7 +106,19 @@ func (p *playPool) snapshot() dict {
 	} {
 		out[k] = p.stats[k]
 	}
+	for _, k := range []string{"route_failed_channels", "route_ready", "proxy_retries", "proxy_requests", "proxy_errors", "proxy_channels", "route_channels", "route_syncs", "route_sync_errors", "route_changes", "task_joins", "prefetch", "boosts", "boost_errors", "boost_replayed_bytes", "prefetch_continuations", "origin_reuse", "browser_intros"} {
+		out[k] = p.stats[k]
+	}
+	timings := dict{}
+	for name, samples := range p.timings {
+		timings[name] = samples.summary()
+	}
+	out["timing_ms"] = timings
 	out["probe_enabled"] = p.origin != nil
+	out["adaptive"] = !p.noBoost
+	if p.routes != nil {
+		out["proxy_mode"] = p.routes.mode
+	}
 	return out
 }
 
@@ -314,17 +332,27 @@ func (s *play) finish(ok bool) {
 	s.freeLocked()
 }
 
-func (s *play) fill(body io.ReadCloser) {
+func (s *play) fill(body io.ReadCloser) { s.readStream(body, nil) }
+func (s *play) readStream(body io.ReadCloser, boost upgradeStream) {
 	p := s.pool
 	offset := s.available
 	ok := false
-	defer func() { body.Close(); s.finish(ok) }()
+	var active time.Time
+	defer func() {
+		if body != nil {
+			body.Close()
+		}
+		s.finish(ok)
+	}()
 	for offset < s.size {
 		p.Lock()
 		limit := min(s.size, offset+(32<<10))
 		pauseAt := p.limits.probe
 		if s.probe {
 			pauseAt = 2
+			if !p.noBoost && s.want <= p.limits.probe {
+				pauseAt = s.want
+			}
 			if s.want > 2 && len(s.data) == 2 && !s.retired {
 				expanded := make([]byte, s.size)
 				copy(expanded, s.data)
@@ -335,6 +363,10 @@ func (s *play) fill(body io.ReadCloser) {
 		if s.retired {
 			p.Unlock()
 			return
+		}
+		if active.IsZero() && s.want > pauseAt {
+			active = time.Now()
+			p.stats["prefetch"]++
 		}
 		if s.want <= pauseAt {
 			limit = min(limit, pauseAt)
@@ -353,6 +385,26 @@ func (s *play) fill(body io.ReadCloser) {
 		p.Unlock()
 		if s.ctx.Err() != nil {
 			return
+		}
+		// Only replace a measured slow small-window stream. No overlapping
+		// downloads and at most one switch. Fast, short and probe-only reads
+		// keep the original stream and cost no extra GET.
+		if boost != nil && !active.IsZero() && !p.noBoost && offset >= 32768 && offset <= 262144 &&
+			s.size-offset >= 1<<20 && time.Since(active) >= 45*time.Millisecond &&
+			time.Since(active).Seconds()*float64(s.size-offset)/float64(offset) > 1 {
+			p.Lock()
+			need := s.want > 256<<10 && s.refs > 0 && !s.retired
+			p.Unlock()
+			if need {
+				body.Close()
+				body = boost(s.ctx, s.data[:offset])
+				boost = nil
+				if body == nil {
+					p.count("boost_errors", 1)
+					return
+				}
+				p.count("boosts", 1)
+			}
 		}
 		n, err := body.Read(s.data[offset:limit])
 		offset += int64(n)
@@ -377,10 +429,19 @@ func (s *play) write(ctx context.Context, w http.ResponseWriter, start, end int6
 	p := s.pool
 	p.Lock()
 	if end > s.want {
-		s.want = end
+		// A contiguous follow-up of at least 32 KiB proves actual playback.
+		// Never turn a lone HEAD, metadata request or two-byte probe into a download.
+		if !p.noBoost && start == s.want && start >= 2 && end-start >= 32<<10 && end <= p.limits.probe {
+			p.stats["prefetch_continuations"]++
+			s.want = s.size
+		} else {
+			s.want = end
+		}
 		s.notifyLocked()
 	}
 	p.Unlock()
+	before := time.Now()
+	first := true
 	var written int64
 	defer func() { p.count("served_bytes", written) }()
 	for start < end {
@@ -407,7 +468,18 @@ func (s *play) write(ctx context.Context, w http.ResponseWriter, start, end int6
 				return ctx.Err()
 			}
 		}
+		if first {
+			p.elapsed("seek_wait", before)
+			first = false
+		}
+		writeAt := time.Now()
 		n, err := w.Write(data[start:until])
+		if written == 0 && err == nil && end-start > 128<<10 {
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+		}
+		p.elapsed("client_write", writeAt)
 		written += int64(n)
 		if err != nil {
 			return err

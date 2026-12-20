@@ -105,10 +105,11 @@ def network(container, requested):
 PROBE_ROOT = Path("/etc/newapi-meta-probes")
 
 
-def probe_folder(cfg, create=False):
+def probe_folder(cfg, create=False, *, management=False):
     require(re.fullmatch("[0-9a-f]{20}", cfg["site"]), "站点标识错误")
-    folder = PROBE_ROOT / cfg["site"]
-    for parent in (PROBE_ROOT, folder):
+    root = Path("/etc/newapi-meta-route-auth") if management else PROBE_ROOT
+    folder = root / cfg["site"]
+    for parent in (root, folder):
         if create and not parent.exists():
             parent.mkdir(mode=0o700)
             if parent == folder:
@@ -117,6 +118,7 @@ def probe_folder(cfg, create=False):
         require(
             parent.is_dir() and not parent.is_symlink() and parent.stat().st_uid == 0
             and not (parent.stat().st_mode & 0o027),
+            "请先用 sudo ./meta proxy-token 保存受限管理令牌" if management else
             "请先在本机用 sudo ./meta probe-key --channel 渠道编号 保存独立凭据",
         )
     return folder
@@ -138,7 +140,16 @@ def probe_mount(cfg, res, networks):
     res["volumes"].append(dict(type="bind", source=str(directory), target="/run/meta-probes",
                                read_only=True, bind={"create_host_path": False}))
     res["environment"]["META_PROBE_ORIGIN"] = mode
-    if mode == "ipv6":
+    if mode in ("inherit", "inherit-ipv6"):
+        auth = probe_folder(cfg, management=True)
+        token = auth / "access.token"
+        require(list(auth.iterdir()) == [token] and not token.is_symlink() and token.is_file()
+                and token.stat().st_uid == 0 and token.stat().st_gid == 65532
+                and token.stat().st_mode & 0o777 == 0o440,
+                "请先用 sudo ./meta proxy-token 保存受限管理令牌")
+        res["volumes"].append(dict(type="bind", source=str(auth), target="/run/meta-route",
+                                   read_only=True, bind={"create_host_path": False}))
+    if mode in ("ipv6", "inherit-ipv6"):
         # Dedicated IPv6-only egress. Keep the existing IPv4 route and do not
         # attach Resources to the stock host's private database network.
         networks["probe6"] = dict(enable_ipv6=True, enable_ipv4=False)
@@ -149,7 +160,8 @@ def probe_mount(cfg, res, networks):
 
 
 def check_cfg(cfg):
-    require(cfg.get("probe_origin", "off") in ("direct", "ipv6", "off"), "探测出口无效")
+    require(cfg.get("probe_origin", "off") in ("direct", "ipv6", "inherit", "inherit-ipv6", "manual", "off"), "探测出口无效")
+    require(cfg.get("adaptive", "on") in ("on", "off"), "自适应播放开关无效")
     require(cfg.get("playback", "on") in ("on", "off"), "播放缓冲开关无效")
     require(re.fullmatch("[0-9a-f]{20}", cfg["site"]), "站点标识错误")
     for k in ("main", "compat"):
@@ -402,6 +414,7 @@ def artifacts(root, cfg, repo, image):
             "NEW_API_URL": "http://" + cfg["container"] + ":" + str(cfg["upstream_port"]),
             "META_DB_PATH": "/data/meta.db",
             "META_PLAYBACK": cfg.get("playback", "on"),
+            "META_ADAPTIVE": cfg.get("adaptive", "on"),
         },
     )
     ports = (

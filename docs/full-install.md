@@ -156,6 +156,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://meta.example.com/api/status
 | 本机检查 | `sudo ./meta check` | 检查数据、服务和双域路由 |
 | 拉最新主分支升级 | `sudo ./meta upgrade --latest` | 确认后临时克隆指定仓库 main，打印提交并升级 |
 | 按本地代码升级 | `sudo ./meta upgrade` | 校验本地包后升级，适合固定版本 |
+| [启用渠道代理继承](playback-routing.md) | `sudo ./meta proxy-token` | 保存专用管理令牌后，用 `upgrade --manual --probe-origin inherit` 选择出口。需先为对应渠道配置官方 Key |
 | [授权双字节探测](video-range.md#只取前两个字节) | `sudo ./meta probe-key --channel 7` | 可选。把 7 换成站长自己的 Meta 官方渠道编号，按提示输入同一官方 Key。存放在资源目录外，普通备份不包含它 |
 | 开启独立 IPv6 探测 | `sudo ./meta upgrade --manual --playback on --probe-origin ipv6` | 先授权并确认资源容器能走 IPv6。允许容器自行直连时可用 direct，关闭用 off。不会继承原版渠道代理 |
 | 看播放缓冲 | `sudo ./meta playback-stats` | 只读进程统计。重启后归零，详见[字段说明](video-range.md#查看效果) |
@@ -184,6 +185,8 @@ sudo ./meta upgrade
 **失败处理**　运行中的原服务在切换失败时会尝试恢复原部署文件和资源容器。原版后台操作独立生效，无法与 Docker 做同一笔事务。若已发生写入，核对插件版本、渠道启停和定价，按[回退说明](upgrade.md)在原版后台切换。原数据正常时不要用旧库覆盖新写入。证书未签发、外层反代未接好时，先处理 DNS、端口和反代再 `check`。
 
 ### 播放时的内存和隐私
+
+自适应播放在开启播放缓冲时默认生效。升级可用 `--adaptive off` 关闭，小窗口探测另由 `--probe-origin` 控制。用 `sudo ./meta playback-stats` 查看分阶段耗时。只切换配套服务时用 `upgrade --manual`，已有出口设置保留。
 
 完整版默认在现有 Resources 进程中短暂保留同一把站内令牌、同一任务的播放字节。单片最多 32 MiB，进程预留总额最多 128 MiB，空闲 30 秒回收，最迟 2 分钟停止复用。另需给文件上传、未知长度分段和进程本身留空间。视频缓冲不写入备份、SQLite 或挂载目录。每段仍核验身份。若本站不允许短时复用，在首次 `install` 或升级时加 `--playback off`。日后不带参数的升级沿用上次选择，恢复到已有站点保留该站选择，空目录恢复读取备份中的开关。早期未记录开关的备份默认开启。参阅[播放缓冲的适用范围和复测](video-range.md#播放缓冲)。
 
@@ -231,6 +234,8 @@ sudo ./meta check
 这个命令保留原版后台，使用本机代码构建新资源服务。重新接入反代，核对证书、站内令牌和原版插件。后续第一次自动管理原有渠道时带上 `sudo ./meta upgrade --channel 7`，编号换成自己的，也可继续手动维护。
 
 ### 专用探测授权
+
+只有 IPv4 时，先在 New API 官方渠道配置 SOCKS5H，再按[继承代理教程](playback-routing.md)给当前 Resources 授权。菜单 10 写入渠道官方 Key，11 写入管理令牌，4 选择出口 1。自动模式的 `proxy-token` 保存在单独的 `/etc/newapi-meta-route-auth/<站点标识>/`，通过只读目录挂载。凭据不随资源备份导出，停用后需核实已卸载挂载并在原版撤销专用令牌。
 
 `probe-key` 的文件保存在宿主机 `/etc/newapi-meta-probes/<站点标识>/`。仅当开启专用探测时才挂给 Resources。凭据不会随资源备份导出。原站升级沿用开关，空目录恢复需重新授权、指定出口和验证。要保留站点但移除授权，先执行 `sudo ./meta upgrade --manual --probe-origin off`，再检查该容器不再挂载 `/run/meta-probes`。卸载也会保留外部密钥文件。请从密钥管理器保管原件，按需单独清理这个站点的密钥。参见[启用、验证与停用步骤](video-range.md#只取前两个字节)。
 

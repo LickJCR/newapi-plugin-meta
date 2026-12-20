@@ -18,6 +18,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,8 +29,14 @@ const metaOrigin = "https://api.meta.ai/v1/videos/"
 const probeDirectory = "/run/meta-probes"
 
 type probeOrigin struct {
-	transport *http.Transport
-	folder    string
+	pool        *playPool
+	viaProxy    bool
+	retired     atomic.Bool
+	fingerprint [32]byte
+	fastOnce    sync.Once
+	fast        *http.Transport
+	transport   *http.Transport
+	folder      string
 }
 
 type probeConn struct {
@@ -67,6 +75,18 @@ func publicMediaIP(ip netip.Addr) bool {
 }
 
 func newProbeOrigin(p *playPool, mode string) (*probeOrigin, error) {
+	return makeOrigin(p, mode, nil)
+}
+func (o *probeOrigin) close() {
+	o.retired.Store(true)
+	o.transport.CloseIdleConnections()
+	o.fastOnce.Do(func() {})
+	if o.fast != nil {
+		o.fast.CloseIdleConnections()
+	}
+}
+
+func makeOrigin(p *playPool, mode string, proxy *url.URL) (*probeOrigin, error) {
 	if mode != "ipv6" && mode != "direct" {
 		return nil, errors.New("invalid META_PROBE_ORIGIN")
 	}
@@ -76,9 +96,12 @@ func newProbeOrigin(p *playPool, mode string) (*probeOrigin, error) {
 		DisableCompression: true, MaxIdleConns: 4, MaxConnsPerHost: 4, IdleConnTimeout: 30 * time.Second,
 		ResponseHeaderTimeout: 12 * time.Second, TLSHandshakeTimeout: 6 * time.Second, MaxResponseHeaderBytes: 32 << 10,
 	}
+	if proxy != nil {
+		transport.Proxy = http.ProxyURL(proxy)
+	}
 	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, port, e := net.SplitHostPort(addr)
-		if e != nil || port != "443" || (host != "api.meta.ai" && !mediaHost(host)) {
+		if e != nil || (proxy != nil && addr != proxy.Host) || (proxy == nil && (port != "443" || (host != "api.meta.ai" && !mediaHost(host)))) {
 			return nil, errors.New("unsafe probe target")
 		}
 		ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
@@ -96,21 +119,26 @@ func newProbeOrigin(p *playPool, mode string) (*probeOrigin, error) {
 			if !publicMediaIP(ip) || (mode == "ipv6" && !ip.Is6()) {
 				continue
 			}
-			conn, e := d.DialContext(ctx, "tcp", net.JoinHostPort(ip.String(), "443"))
+			conn, e := d.DialContext(ctx, "tcp", net.JoinHostPort(ip.String(), port))
 			if e == nil {
 				return probeConn{conn, p}, nil
+			}
+			if proxy != nil && errors.Is(e, context.DeadlineExceeded) {
+				return nil, context.DeadlineExceeded
 			}
 		}
 		return nil, errors.New("no reachable public origin")
 	}
-	return &probeOrigin{transport, probeDirectory}, nil
+	return &probeOrigin{pool: p, transport: transport, viaProxy: proxy != nil, folder: probeDirectory}, nil
 }
 
 func (o *probeOrigin) credential(channel int64) string {
 	if channel <= 0 {
 		return ""
 	}
-	file := filepath.Join(o.folder, fmt.Sprintf("channel-%d.key", channel))
+	return readCredential(filepath.Join(o.folder, fmt.Sprintf("channel-%d.key", channel)))
+}
+func readCredential(file string) string {
 	st, e := os.Lstat(file)
 	if e != nil || !st.Mode().IsRegular() || (st.Mode().Perm() != 0400 && st.Mode().Perm() != 0440) || st.Size() > 4096 {
 		return ""
@@ -167,6 +195,12 @@ func signedMediaURL(raw string) bool {
 }
 
 func (o *probeOrigin) request(ctx context.Context, id, key, cdn string, media bool) (*http.Response, error) {
+	return o.fetch(ctx, id, key, cdn, media, false)
+}
+func (o *probeOrigin) fetch(ctx context.Context, id, key, cdn string, media, fast bool) (*http.Response, error) {
+	if !officialFile.MatchString(id+".mp4") || o.retired.Load() || (o.viaProxy && cdn != "") {
+		return nil, invalidRoute
+	}
 	target := metaOrigin + id
 	if media {
 		target += "/content"
@@ -177,18 +211,46 @@ func (o *probeOrigin) request(ctx context.Context, id, key, cdn string, media bo
 		}
 		target = cdn
 	}
-	req, e := http.NewRequestWithContext(ctx, "GET", target, nil)
+	req, e := http.NewRequestWithContext(o.pool.trace(ctx, o.viaProxy), "GET", target, nil)
 	if e != nil {
 		return nil, e
 	}
 	if cdn == "" {
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
-	if media {
+	if media && !fast {
 		req.Header.Set("Range", "bytes=0-1")
 	}
 	req.Header.Set("Accept-Encoding", "identity")
-	return o.transport.RoundTrip(req)
+	tr := o.transport
+	if fast {
+		o.fastOnce.Do(func() {
+			o.fast = o.transport.Clone()
+			o.fast.HTTP2 = &http.HTTP2Config{MaxReceiveBufferPerStream: 2 << 20}
+		})
+		if o.retired.Load() || o.fast == nil {
+			return nil, invalidRoute
+		}
+		tr = o.fast
+	}
+	if o.viaProxy {
+		o.pool.count("proxy_requests", 1)
+	}
+	res, e := tr.RoundTrip(req)
+	if e != nil && o.viaProxy {
+		var ne net.Error
+		// Retry one timed-out idempotent request via the identical proxy.
+		// An authentication error, an HTTP response or cancellation is final.
+		if res == nil && errors.As(e, &ne) && ne.Timeout() && ctx.Err() == nil && !o.retired.Load() {
+			o.pool.count("proxy_retries", 1)
+			o.pool.count("proxy_requests", 1)
+			res, e = tr.RoundTrip(req.Clone(o.pool.trace(ctx, true)))
+		}
+		if e != nil {
+			o.pool.count("proxy_errors", 1)
+		}
+	}
+	return res, e
 }
 
 func (o *probeOrigin) metadata(ctx context.Context, id, key string, p *playPool) (string, int) {
@@ -211,7 +273,7 @@ func (o *probeOrigin) metadata(ctx context.Context, id, key string, p *playPool)
 	if e != nil || json.Unmarshal(b, &v) != nil || v.ID != id || v.Status != "completed" || v.Model != model {
 		return "", 502
 	}
-	if signedMediaURL(v.Data.URL) {
+	if !o.viaProxy && signedMediaURL(v.Data.URL) {
 		return v.Data.URL, 200
 	}
 	if v.Data.URL != "" {

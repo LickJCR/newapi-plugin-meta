@@ -33,6 +33,7 @@ from edge import (
     owned,
     preflight,
     probe_folder,
+    probe_mount,
     run,
     scan,
     verify_host_bridge,
@@ -45,7 +46,7 @@ REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "plugin.js"
 UPSTREAM = "https://github.com/LickJCR/newapi-plugin-meta.git"
 DEFAULT = "/opt/newapi-meta"
-ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall", "playback-stats", "probe-key")
+ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall", "playback-stats", "probe-key", "proxy-token")
 
 
 def parser():
@@ -67,8 +68,9 @@ def parser():
     )
     p.add_argument("--channel", type=int, help="已有官方 Meta 渠道的编号")
     p.add_argument("--playback", choices=("on", "off"), help="安装或升级时设置短时播放缓冲")
-    p.add_argument("--probe-origin", choices=("ipv6", "direct", "off"),
-                   help="授权后让 Resources 独立探测前两个字节，固定 IPv6、直连或关闭")
+    p.add_argument("--adaptive", choices=("on", "off"), help="正式播放自适应提速，默认开启")
+    p.add_argument("--probe-origin", choices=("ipv6", "direct", "off", "inherit", "inherit-ipv6", "manual"),
+                   help="探测出口。inherit 跟随 SOCKS5H，inherit-ipv6 无代理时允许 IPv6，manual 由站长同步")
     p.add_argument("--manual", action="store_true", help="只部署配套服务，原版后台由站长自行设置")
     p.add_argument("--credentials-stdin", action="store_true", help="从标准输入读取临时认证 JSON")
     p.add_argument("--latest", action="store_true", help="从固定官方项目的 main 拉取新安装包并升级")
@@ -108,13 +110,25 @@ def probe_key(cfg, channel):
         channel = int(number)
     require(channel > 0, "渠道编号应为正整数")
     folder = probe_folder(cfg, create=True)
-    target = folder / f"channel-{channel}.key"
+    save_credential(folder, f"channel-{channel}.key", f"输入渠道 {channel} 的 Meta 官方 Key（不回显） ")
+
+
+def proxy_token(cfg):
+    require(os.geteuid() == 0, "请使用 sudo 配置代理同步")
+    folder = probe_folder(cfg, create=True, management=True)
+    save_credential(folder, "access.token", "原版管理令牌（channel:read，自动识别新任务另需 log:read，不回显） ")
+
+
+def save_credential(folder, name, prompt):
+    target = folder / name
     require(not target.is_symlink(), "密钥文件不能是软链接")
     if sys.stdin.isatty():
-        secret = getpass.getpass(f"输入渠道 {channel} 的 Meta 官方 Key（不回显） ")
+        secret = getpass.getpass(prompt)
     else:
         secret = sys.stdin.buffer.read(4097).rstrip(b"\r\n").decode("ascii", "replace")
     require(12 <= len(secret) <= 4095 and all(33 <= ord(c) <= 126 for c in secret), "密钥格式无效")
+    if name == "access.token":
+        require(re.fullmatch("nap_[a-zA-Z0-9_-]{43}", secret), "请使用原版受限管理令牌，勿输入上游 Key、管理员密码或登录会话")
     with tempfile.NamedTemporaryFile(dir=folder, delete=False) as fp:
         temp = Path(fp.name)
         try:
@@ -290,6 +304,14 @@ def instructions(root, cfg):
     elif cfg["mode"] == "local":
         print("本机测试端口", cfg["port"], "内部 CA 仅供测试")
     print("主站", cfg["main"], "兼容域名", cfg["compat"])
+    mode = cfg.get("probe_origin", "off")
+    print("探测出口", mode, "自适应播放", cfg.get("adaptive", "on"))
+    if mode == "manual":
+        print("每次重启后请在主站资源管理页同步渠道与历史，代理仅在内存保留。")
+    elif mode in ("inherit", "inherit-ipv6"):
+        print("执行 sudo ./meta playback-stats 核对 route_ready 和 proxy_channels。授权失效请重新执行 proxy-token。")
+    elif mode == "off":
+        print("可选的代理继承请先用菜单 10 配置 Meta 渠道授权，11 配置只读令牌，再用 4 选择出口。")
     print("站长页面 /meta-admin/users 。请为站点备份整个专用目录，并另外备份原版 New API。")
 
 
@@ -317,6 +339,13 @@ def backup(root, cfg, reason, resume=True):
 
 
 def apply(root, cfg, args, restore=None):
+    # Validate external mounts before stopping a working service.
+    proposed = dict(cfg)
+    for field in ("adaptive", "probe_origin", "playback"):
+        if getattr(args, field, None):
+            proposed[field] = getattr(args, field)
+    check_cfg(proposed)
+    probe_mount(proposed, dict(volumes=[], environment={}, networks=[]), {})
     version, digest = verify_release()
     cid, _ = network(cfg["container"], cfg["network"])
     verify_host_bridge(cfg)
@@ -385,6 +414,8 @@ def apply(root, cfg, args, restore=None):
                 # Record the old playback policy in the pre-upgrade backup.
                 if args.playback:
                     cfg["playback"] = args.playback
+                if args.adaptive:
+                    cfg["adaptive"] = args.adaptive
                 if args.probe_origin:
                     cfg["probe_origin"] = args.probe_origin
                 if not (root / "site.json").exists():
@@ -495,10 +526,22 @@ def main():
     try:
         args = parser().parse_args()
         if not args.action:
-            print("1 检测  2 安装  3 检查  4 升级  5 备份  6 验证备份  7 恢复  8 卸载  9 播放统计  10 渠道探测授权")
+            print("1 检测  2 安装  3 检查  4 升级  5 备份  6 验证备份  7 恢复  8 卸载  9 播放统计  10 渠道探测授权  11 自动代理授权")
             num = int(ask("选择操作"))
             require(1 <= num <= len(ACTIONS), "无效选项")
             args.action = ACTIONS[num - 1]
+            if args.action == "upgrade":
+                print("1 自动继承 SOCKS5H  2 自动继承且空代理时走 IPv6  3 仅手动同步  4 固定 IPv6  5 直连  6 关闭")
+                choice = ask("探测出口，回车保留原设置", "0")
+                require(choice in tuple("0123456"), "无效选项")
+                if choice != "0":
+                    args.probe_origin = ("inherit", "inherit-ipv6", "manual", "ipv6", "direct", "off")[int(choice)-1]
+                    args.playback = "on" if choice != "6" else args.playback
+                adaptive = ask("自适应播放 1 开启 2 关闭，回车保留原设置", "0")
+                require(adaptive in ("0", "1", "2"), "无效选项")
+                if adaptive != "0":
+                    args.adaptive = "on" if adaptive == "1" else "off"
+                args.manual = ask("仅升级配套服务并保留原版后台？yes / no", "yes").lower() == "yes"
         action = args.action
         require(
             sys.version_info >= (3, 9) and sqlite3.sqlite_version_info >= (3, 31, 0),
@@ -515,6 +558,7 @@ def main():
         require(not args.manual or action in ("install", "upgrade"), "手动模式仅用于安装和升级")
         require(not args.manual or not args.credentials_stdin, "手动模式不接受凭据")
         require(not args.playback or action in ("install", "upgrade"), "播放开关仅用于安装或升级")
+        require(not args.adaptive or action == "upgrade", "请用 upgrade 调整播放提速")
         require(not args.probe_origin or action == "upgrade", "请在配置 probe-key 后用 upgrade 选择出口")
         if args.latest:
             require(action == "upgrade", "--latest 仅用于升级")
@@ -527,6 +571,8 @@ def main():
                     cmd.extend(["--channel", str(args.channel)])
                 if args.playback:
                     cmd.extend(["--playback", args.playback])
+                if args.adaptive:
+                    cmd.extend(["--adaptive", args.adaptive])
                 if args.probe_origin:
                     cmd.extend(["--probe-origin", args.probe_origin])
                 for flag in ("--manual", "--credentials-stdin"):
@@ -548,6 +594,10 @@ def main():
                 check_cfg(cfg)
                 owned(cfg)
                 require(not args.recover, "已有站点请直接 restore")
+                if action == "proxy-token":
+                    require(cfg.get("initialized"), "请先完成安装")
+                    proxy_token(cfg)
+                    return
                 if action == "probe-key":
                     require(cfg.get("initialized"), "请先完成安装")
                     probe_key(cfg, args.channel)

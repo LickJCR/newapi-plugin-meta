@@ -59,6 +59,12 @@ func (a *app) admin(w http.ResponseWriter, r *http.Request) {
 			fail(w, 503)
 			return
 		}
+		if a.playback != nil && a.playback.routes != nil {
+			if a.playback.routes.refresh(r.Context(), a, strings.TrimPrefix(auth, "Bearer ")) != nil {
+				fail(w, 503)
+				return
+			}
+		}
 		var count, unknown int
 		if a.db.QueryRowContext(r.Context(), "select count(*),count(*) filter(where token_id=0) from video").Scan(&count, &unknown) != nil {
 			fail(w, 503)

@@ -82,12 +82,26 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 		fail(w, code)
 		return probeSent
 	}
-	channel := a.probeChannel(s.ctx, s.key)
+	channel := s.key.channel
+	if p.routes == nil {
+		channel = a.probeChannel(s.ctx, s.key)
+	}
 	if channel == 0 {
 		p.count("probe_unknown_channel", 1)
 		return probeFallback
 	}
-	credential := p.origin.credential(channel)
+	origin := p.origin
+	if p.routes != nil {
+		var ok bool
+		origin, ok = p.routes.state(channel)
+		if !ok {
+			return reject(503)
+		}
+		if origin == nil {
+			return probeFallback
+		}
+	}
+	credential := origin.credential(channel)
 	if credential == "" {
 		p.count("probe_key_missing", 1)
 		return probeFallback
@@ -98,7 +112,9 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 	defer cancel()
 	p.count("head_checks", 1)
 	p.count("probe_heads", 1)
+	before := time.Now()
 	head, err := a.playOrigin(ctx, r, "HEAD", "")
+	p.elapsed("head", before)
 	if err != nil {
 		return reject(503)
 	}
@@ -114,7 +130,12 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 		p.count("probe_unknown_media", 1)
 		return probeFallback
 	}
-	cdn, status := p.origin.metadata(s.ctx, id, credential, p)
+	before = time.Now()
+	cdn, status := origin.metadata(s.ctx, id, credential, p)
+	p.elapsed("metadata", before)
+	if status == 0 && origin.viaProxy {
+		return reject(503)
+	}
 	if status == 0 || status == 405 || status == 501 {
 		return probeFallback
 	}
@@ -126,7 +147,7 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 		s.finish(false)
 		return probeSent
 	}
-	res, err := p.origin.media(s.ctx, p, id, credential, cdn)
+	res, err := origin.media(s.ctx, p, id, credential, cdn)
 	if err != nil {
 		return reject(503)
 	}
@@ -155,7 +176,11 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 	// window. Do not reserve a full allocation for the two-byte response.
 	if res.StatusCode == 200 && res.ProtoMajor == 2 && head.ContentLength > 2 && s.key.private == nil &&
 		s.begin(head.ContentLength, h, 2, prefix) {
-		go s.fill(res.Body)
+		var boost upgradeStream
+		if cdn == "" && head.ContentLength > 1<<20 && !p.noBoost {
+			boost = origin.upgrade(channel, id, sha256.Sum256([]byte(credential)), safeHeaders(head.Header), head.ContentLength)
+		}
+		go s.readStream(res.Body, boost)
 		return probeStarted
 	}
 	res.Body.Close()

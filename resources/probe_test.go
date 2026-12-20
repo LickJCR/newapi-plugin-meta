@@ -37,6 +37,9 @@ func probeFixtureFor(t *testing.T, mode string) *probeFixture {
 		l.grace = 250 * time.Millisecond
 	}
 	f := &probeFixture{playTest: playbackFixture(t, l, false)}
+	if strings.HasPrefix(mode, "slow") {
+		f.data = bytes.Repeat(f.data, 4)
+	}
 	f.disposition.Store(disposition)
 	if _, e := f.db.Exec("insert into sites values(7,'main.test','meta.test')"); e != nil {
 		t.Fatal(e)
@@ -93,7 +96,8 @@ func probeFixtureFor(t *testing.T, mode string) *probeFixture {
 		default:
 			t.Error("bad host")
 		}
-		if r.Header.Get("Range") != "bytes=0-1" {
+		fast := strings.HasPrefix(mode, "slow") && f.media.Load() == 2
+		if fast && r.Header.Get("Range") != "" || !fast && r.Header.Get("Range") != "bytes=0-1" {
 			t.Error("wrong range")
 		}
 		h := w.Header()
@@ -128,7 +132,16 @@ func probeFixtureFor(t *testing.T, mode string) *probeFixture {
 			return
 		}
 		for i := 0; i < len(f.data); i += 16384 {
-			n, e := w.Write(f.data[i:min(i+16384, len(f.data))])
+			if i == 32768 && strings.HasPrefix(mode, "slow") && !fast {
+				w.(http.Flusher).Flush()
+				time.Sleep(100 * time.Millisecond)
+			}
+			part := f.data[i:min(i+16384, len(f.data))]
+			if i == 0 && fast && mode == "slow-changed" {
+				part = bytes.Clone(part)
+				part[0] ^= 1
+			}
+			n, e := w.Write(part)
 			f.sent.Add(int64(n))
 			if e != nil {
 				return
@@ -164,7 +177,7 @@ func probeFixtureFor(t *testing.T, mode string) *probeFixture {
 			s.retireLocked(true)
 		}
 		f.playback.Unlock()
-		o.transport.CloseIdleConnections()
+		o.close()
 		ts.Close()
 	})
 	return f

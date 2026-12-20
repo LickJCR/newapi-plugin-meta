@@ -2,6 +2,25 @@
 
 隔离测试只用合成输入。`samples` 是通过测试画面和合成声音生成的 4 秒 H.264/AAC 视频、PNG 和 WAV，不能用于证明生成质量。不要把真实 Key 放进此目录。
 
+## 独立冷启动与渠道代理
+
+在已授权的安静站点选择一条本人可读取的已完成视频。先按[下载说明](../docs/video-range.md)设置任务编号与站内令牌。只用两个受信任的 HTTPS 域名。以下测试需要 requests、Node.js、Playwright 和安装在本机的 Google Chrome。按下文准备 `NODE_PATH`。复测会产生真实的下载流量，不创建视频任务。
+
+```bash
+python3 -B tests/video_cold.py gateway.example.com meta.example.com "$TASK" --rounds 4
+unset NEW_API_TOKEN
+```
+
+每轮每个域名各用一个全新的 Chrome 进程，交替访问。开始前等 35 秒，避开默认的 30 秒空闲复用。另用 `sudo ./meta playback-stats` 确认开始前的 `entries`、`loading` 均为 0。独立测一个域名可运行 `node tests/video_seek.cjs gateway.example.com --single "$TASK"`。保留失败轮次并排查原因，不能把超时当作 0 ms。
+
+输出区分元数据耗时、拖到 80% 直到目标帧实际呈现的时间、另外 9 次定位。最近秩 P95 使用排序后的第 ceil(0.95 × 样本数) 项，小样本时常等于最大值。`timeline` 记录浏览器请求顺序、到响应头的毫秒数与真实分段，包含 Chrome 的首段限制。结合[服务端阶段统计](../docs/playback-routing.md)检查首次慢在何处。拖动时间不能用服务端取到字节的时间代替。不要在同一次播放中把第二个入口当作冷样本。
+
+如要确认目标在定位前已经缓冲，用同一条授权视频单独执行 `node tests/video_seek.cjs gateway.example.com meta.example.com "$TASK" --buffered`。脚本等待 97% 位置可读，每次定位前检查目标处于浏览器的 `TimeRanges`，任何一处未就绪都判失败。这组成绩排除预载时间，不能合并进首次拖动统计。
+
+测代理时，使用隔离的 IPv4 主机和已授权的真实历史任务。仅允许测试进程连接本机原版和已有的公网代理。依照[授权步骤](../docs/playback-routing.md)选择 `inherit`，确认原版渠道设置未变。先取两个字节，再读 80% 位置。在同一会话里读完整文件，与原版下载逐字节对照。核对 `proxy_requests`、`probe_fallbacks`、`proxy_errors` 和 `boost_replayed_bytes` 的差值。在隔离进程暂时撤销授权、仅允许回环，分别检查已知渠道返回 503，禁止在共享环境修改防火墙或破坏正常的代理。恢复后等一轮刷新。完成后停用测试令牌、撤销管理授权并清理临时服务。
+
+离线的 `resources/routes_test.go` 模拟多渠道、权限撤回、代理密码变更、远端 DNS、代理拒绝、前缀变化、慢连接切换及关闭。浏览器首段、续读和普通 API 请求的差别见 `resources/playback_test.go`，两个域名的实测记录见[验收报告](../docs/history/40-首次拖动与渠道代理继承.md)。
+
 ## 已有视频的断点续传和浏览器拖动
 
 下列两个脚本仅在明确指定的两个 HTTPS 站点读取已有任务。它们会下载真实文件并产生网络流量，不会提交生成。按[客户端说明](../docs/video-range.md)在 Bash 设置临时的 `NEW_API_TOKEN` 和 `TASK`，只使用可信域名和本人的可下载任务。Python 需要 requests。浏览器检查需要下节的 Node.js 和 Playwright，以及安装了 H.264 解码器的 Google Chrome。
@@ -45,7 +64,7 @@ python3 -B tests/video_playback.py gateway.example.com meta.example.com "$TASK" 
 unset NEW_API_TOKEN
 ```
 
-顺序组先取前两个字节，再从两个域名交替请求 10 段各 64 KiB。并发组同时读 5 段。脚本检查状态、范围、no-store 和逐字节内容，输出各段耗时。对于忽略范围的完整 200 源且在同一次有效播放内，期望 `media_gets` 和 `starts` 各增加 1，后续每段都应有 `head_checks`。若探测后延迟超过 2 秒，第一次流可能已释放。真正支持 206 时以响应正确为准，允许多次 GET。
+顺序组先取前两个字节，再从两个域名交替请求 10 段各 64 KiB。并发组同时读 5 段。脚本检查状态、范围、no-store 和逐字节内容，输出各段耗时。对于忽略范围的完整 200 源且在同一次有效播放内，期望 `starts` 增加 1。常规 `media_gets` 增加 1，慢速独立流允许切换一次，此时增加 2 并记录重读字节。后续每段都应有 `head_checks`。若探测后延迟超过 2 秒，第一次流可能已释放。真正支持 206 时以响应正确为准，允许多次 GET。
 
 要比较链路实际收发量，选用只承载该上游的接口、空闲窗口或独立测试站。在每组前后读取同一接口 IPv6 接收计数。另按相同时间窗口将原版下载 GET 的请求编号与 `context canceled` 错误编号匹配。不要把整个站点的取消都算到视频上。无专用接口时请仅报告应用统计。`estimated_saved_bytes` 是按旧算法推算的正文差值，不代表网卡实测。[一次双域验收](../docs/history/38-双域播放缓冲与回源对照.md)
 

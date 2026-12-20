@@ -1,0 +1,7 @@
+entry,round,probe_ms,http_status,client_bytes_verified,stock_ipv6_rx_bytes,resources_ipv6_rx_bytes,total_ipv6_rx_bytes,body_in_bytes,fallbacks,boosts,related_cancellations,copy_errors
+primary,1,2463,206,2,5661,40483,46144,2,0,0,0,0
+compat,1,1924,206,2,5937,35023,40960,2,0,0,0,0
+primary,2,679,206,2,293,34611,34904,2,0,0,0,0
+compat,2,1284,206,2,293,34831,35124,2,0,0,0,0
+primary,3,941,206,2,293,34605,34898,2,0,0,0,0
+compat,3,1094,206,2,293,34736,35029,2,0,0,0,0
