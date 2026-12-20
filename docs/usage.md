@@ -1,6 +1,6 @@
 # 客户端调用
 
-原版 rc.47 仅使用[视频任务与检查接口](compatibility.md)。其他常规接口以 rc.53 为基线。
+以下按转发模式说明。若插件说明显示[图片与视频任务模式](compatibility.md)，两款图片使用相同的 Images 路径，仅支持同步生成和编辑。仅视频模式下请直接看视频调用。
 
 将客户端指向自己的 New API 站点。请求头使用 `Authorization: Bearer <本站令牌>`。OpenAI 风格 SDK 通常将 Base URL 设到 `https://你的站点/v1`，直接发 HTTP 时使用下表的完整路径，避免拼出两个 `/v1`。上游渠道单独填官方根地址。示例请求放在 [examples](../examples/README.md)。
 
@@ -36,12 +36,16 @@
 - 输出仅 `720p`。`ratio` 允许 `16:9`、`9:16`、`4:3`、`3:4`、`1:1`、`21:9`。若传 `size`，要与比例匹配。素材应符合 [Meta 视频约束](https://dev.meta.ai/docs/muse-video)。
 - 数组 `reference_images` 最多 20、`reference_audios` 最多 5、`reference_videos` 最多 5。每项只用一种来源，例如 `image_url`、`audio_url`、`video_url`、`file_id` 或视频的 `video_id`。提示词的 `@Image1`、`@Audio1`、`@Video1` 从 1 编号。
 - 编辑用 `reference_videos`。续写用 `previous_video` 单对象，建议用同账户已完成的本站视频 ID。续写的画幅需一致。历史任务不对其他用户开放。
-- 输入视频合计最多 30 秒。内联非分片单视频轨 MP4 按帧测时，站内已完成的 `video_id` 按任务记录测时。旧的视频表单和文件 ID 自报时长能力仍限 rc.53 的受控渠道。不能和 HTTPS 视频混用。图片和音频的外链不会附带官方认证头。
+- 输入视频合计最多 30 秒。内联非分片单视频轨 MP4 按帧测时，站内已完成的 `video_id` 按任务记录测时。旧的视频表单和文件 ID 自报时长能力仍限 rc.53 的受控渠道。不能和 HTTP(S) 外链视频混用。图片和音频的外链不会附带官方认证头。
 - 为代理服务的最终用户提供稳定、不可反推身份的 `safety_identifier`。视频接受 1 到 64 位字母、数字、下划线、短横线。插件不生成客户身份。原生 Responses 实验验证了客户端传入的该字段到达模拟端，其他客户端仍需按接口核对。
 
 ## HTTPS 视频编辑和续写
 
-把示例中的网址替换成可由 Meta 直接下载的 HTTPS 文件。使用站内令牌作 Bearer 认证。每个示例都会创建一个付费任务，请按需执行一次。客户不传 `input_video_seconds`。两种入口接受相同的官方 JSON，返回的站内任务号可以交叉查询。
+从 2.3.2 起也接受 HTTP。参考图 `reference_images[].image_url`、音频 `reference_audios[].audio_url`、视频 `reference_videos[].video_url` 和续写 `previous_video.video_url` 均适用。按 [Meta 视频输入规范](https://dev.meta.ai/docs/api-reference/videos/schemas)，由 Meta 拉取文件。请填不需要登录的公网域名文件直链，不要填分享页。插件按原样转交 URL，保留查询参数，不替客户请求素材，不向素材站发送渠道 Key。
+
+允许 HTTP 默认端口 80 和 HTTPS 默认端口 443，可省略端口。拒绝地址中的用户名或密码、IP 字面量、本地域名后缀、非默认端口、控制字符与片段。这里做格式检查，实际可达性由上游判断。HTTP 下载内容和查询参数可能被读取或改写，优先使用 HTTPS。站内 API 地址、Meta 官方地址和下载认证要求没有改变。
+
+把示例中的网址替换成可由 Meta 直接下载的素材文件。使用站内令牌作 Bearer 认证。每个示例都会创建一个付费任务，请按需执行一次。客户不传 `input_video_seconds`。两种入口接受相同的官方 JSON，返回的站内任务号可以交叉查询。
 
 ```sh
 # 外链编辑，原版标准入口

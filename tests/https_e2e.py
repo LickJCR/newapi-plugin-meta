@@ -69,7 +69,7 @@ for path in (standard, native):
     call(path, body("edit", reference_videos=[clip]), "t2", (403,))
     call(
         path,
-        body("edit", previous_video={"video_url": "http://media.example.org/no"}),
+        body("edit", previous_video={"video_url": "http://media.example.org:443/no"}),
         ok=(400,),
     )
     call(

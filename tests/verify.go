@@ -1,4 +1,4 @@
-// Local regression harness. Build from a clean New API rc.47 or rc.53 checkout.
+// Local regression harness. Build against a clean New API checkout.
 package main
 
 import (
@@ -29,6 +29,21 @@ func main() {
 				panic("sora route changed")
 			}
 			fmt.Println("sora-2 => sora")
+			for _, name := range []string{"muse-image-1.0", "muse-image-2.0", model} {
+				for _, path := range []string{"/v1/images/generations", "/v1/images/edits", "/v1/videos"} {
+					want := phase == "after" && ((name == model && path == "/v1/videos") ||
+						(name != model && path != "/v1/videos" && os.Getenv("EXPECT_META_MODE") == "images"))
+					found := 0
+					for _, e := range g.LookupEndpointCandidates("POST", path, name) {
+						if e.Plugin.Meta.Key == "meta-muse-video" {
+							found++
+						}
+					}
+					if found > 1 || (found == 1) != want {
+						panic("unexpected Meta binding " + path + " " + name)
+					}
+				}
+			}
 		}
 		for _, proto := range jsplugin.HostProtocols() {
 			if proto.Name == "openai_video" {
@@ -75,9 +90,16 @@ func checkMode(meta jsplugin.Meta, want string) {
 	}
 	version := os.Getenv("EXPECT_META_VERSION")
 	if version == "" {
-		version = "2.3.1"
+		version = "2.3.3"
 	}
-	if meta.Key != "meta-muse-video" || meta.Version != version || len(meta.Models) != 1 || meta.Models[0] != "muse-video-2.0" {
+	expected := []string{"muse-video-2.0"}
+	if want == "images" {
+		expected = append(expected, "muse-image-2.0", "muse-image-1.0")
+		if len(fields["usageProfiles"]) < 3 {
+			panic("missing image usage profile")
+		}
+	}
+	if meta.Key != "meta-muse-video" || meta.Version != version || fmt.Sprint(meta.Models) != fmt.Sprint(expected) {
 		panic("unexpected task metadata")
 	}
 	for _, field := range []string{"keyHint", "channelConfig", "relay"} {
@@ -91,7 +113,7 @@ func checkMode(meta jsplugin.Meta, want string) {
 		if err := json.Unmarshal(fields["relay"], &routes); err != nil || len(routes) != 7 {
 			panic("unexpected provider routes")
 		}
-	} else if want != "video" {
+	} else if want != "video" && want != "images" {
 		panic("unknown manifest mode")
 	}
 	fmt.Println("Verified manifest:", want)

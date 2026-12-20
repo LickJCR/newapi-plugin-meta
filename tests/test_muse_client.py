@@ -81,8 +81,13 @@ class Client(unittest.TestCase):
             muse.run()
         api.assert_not_called()
 
+    def test_http_media_preserves_url(self):
+        for value in ["http://media.example.org/clip?a=1&b=%2F", "HTTP://media.example.org:80/x", "https://media.example.org:443/x"]:
+            self.assertEqual(muse.public_media(value),value)
+            self.assertEqual(muse.clip(value),{"video_url":value})
+
     def test_invalid_external_link(self):
-        for value in ("http://media.example.org/x", "https://127.0.0.1/x",
+        for value in ("http://media.example.org:443/x","http://host.local/x","http://127.0.0.1/x","http://user@a.test/x","ftp://media.example.org/x", "https://127.0.0.1/x",
                       "https://test.local/x", "https://media.example.org:9000/x",
                       "https://media.example.org:bad/x", "https://user@media.example.org/x",
                       link + "#page", link + "\n", link + "\\", "https://media.example.org/"):

@@ -3,7 +3,7 @@ const MODEL = "muse-video-2.0";
 const BASE = "https://api.meta.ai";
 const RATIO = ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"];
 const SIZE = ["1280x720", "720x1280", "960x720", "720x960", "720x720", "1680x720"];
-const HTTPS_RESERVE = 30;
+const EXTERNAL_RESERVE = 30;
 const USAGE_RECHECKS = 2;
 const LIMIT = {image: 50000000, video: 52428800, audio: 134217728};
 const TYPES = {
@@ -16,8 +16,8 @@ const UPLOAD = "muse_upload";
 const INPUTS = ["model","prompt","duration","seconds","ratio","size","resolution","moderation","safety_identifier",
   "reference_images","reference_audios","reference_videos","previous_video","input_reference","input_video_seconds"];
 
-// Only video uses tasks. These standard endpoints are dispatched and billed
-// by New API's native handlers on the same type-61 channel.
+// On provider-capable hosts only video uses tasks. New API dispatches and
+// bills these standard endpoints on the same type-61 channel.
 const TEXT_MODELS = ["muse-spark-1.3","muse-spark-1.2","muse-spark-1.1","muse-ember-1.1","muse-ember-1.0","muse-wonder-1.0"];
 const IMAGE_MODELS = ["muse-image-2.0","muse-image-1.0"];
 // This name is only a channel test target. Never advertise it as a model.
@@ -34,11 +34,28 @@ const STANDARD = [
   [GENERATE,IMAGE_MODELS],
   [EDIT,IMAGE_MODELS]
 ];
-// Stock rc.47-49 reject provider metadata before a hook can run. The two
-// provider utilities arrived with the relay schema in rc.50. Do not call
-// either during module evaluation. Unknown hosts get the video-only manifest.
-const providerHost = typeof utils !== "undefined" &&
-  typeof utils.attachments === "function" && typeof utils.paramOverride === "function";
+// The host validates metadata before any request hook. Only inspect the local
+// v1 surface here. There is no version, route-schema or protocol-list query.
+// These markers cover the tested stock builds and partial provider backports.
+// An indistinguishable legacy runtime must still be able to load video tasks.
+function hostMode() {
+  if(typeof utils==="undefined" || !utils) return "video";
+  const attachments=typeof utils.attachments==="function";
+  const override=typeof utils.paramOverride==="function";
+  if(attachments && override) return "provider";
+  if(attachments || override || typeof utils.fetch==="function" ||
+    typeof utils.media==="function" || typeof utils.mediaText==="function") return "images";
+  if(typeof utils.hasCapability==="function") {
+    for(const name of ["json-order@1","duration-auto@1"]) {
+      try { if(utils.hasCapability(name)===true) return "images"; }
+      catch(_) { /* Older forks can reject unknown capability names. */ }
+    }
+  }
+  return "video";
+}
+const mode=hostMode();
+const providerHost=mode==="provider";
+const imageTasks=mode==="images";
 const providerMeta = providerHost ? {
   keyHint: {en:"One official Meta key. Fetch the live catalog, then choose priced models. Leave both voice models unselected.",zh:"仅填官方原始 Key。获取上游目录后按需勾选已定价的模型。请勿勾选两个语音模型。"},
   channelConfig: {type:"object",properties:{
@@ -50,7 +67,7 @@ const providerMeta = providerHost ? {
       enum:["any"].concat(TARGETS),enumTitles:[{en:"Any visible model",zh:"任意可见模型（渠道连通性）"}].concat(TARGETS.map(n=>({en:n,zh:n}))),
       description:{en:"For the muse-catalog-check test only. Never generates content.",zh:"仅对测试模型 muse-catalog-check 生效，仅查权限，不执行生成。"}},
     trusted_durations:{type:"boolean",default:false,title:{en:"Trust declared upload durations",zh:"仅限可信客户端申报外部视频时长"},
-      description:{en:"Only for multipart uploads and video file IDs. HTTPS always uses the 30s input reservation. Keep off on public channels.",zh:"仅用于表单和文件 ID 视频。HTTPS 外链固定预扣合计 30 秒输入。公开渠道请关闭。"}}
+      description:{en:"Only for multipart uploads and video file IDs. HTTP(S) always uses the 30s input reservation. Keep off on public channels.",zh:"仅用于表单和文件 ID 视频。HTTP(S) 外链固定预扣合计 30 秒输入。公开渠道请关闭。"}}
   }},
   relay:[{incoming_path:"/v1/models",upstream_path:"/v1/models",converter:"plugin"},
     {incoming_path:TEST_PATH,upstream_path:"/v1/models",models:[CATALOG_CHECK],converter:"plugin"}].concat(
@@ -58,17 +75,23 @@ const providerMeta = providerHost ? {
       [RESPONSES,GENERATE,EDIT].includes(path) ? {converter:"plugin"} : {converter:"none",pass_through_body_enabled:true}))),
 } : {};
 export const meta = {
-  apiVersion: 1, key: "meta-muse-video", version: "2.3.1",
+  apiVersion: 1, key: "meta-muse-video", version: "2.3.3",
   name: "Meta", author: {name: "Muse integration"},
-  description: providerHost ? {en:"Official Meta API. Select priced models. Voice models are catalog only.",zh:"Meta 官方。仅选择已定价的兼容模型，两个语音型号仅展示。"} :
-    {en:"Video only on this New API version. Save the video model manually.",zh:"当前宿主支持视频任务。仅添加 muse-video-2.0，保存后通过 /muse/v1/check 检查上游。"},
+  description: providerHost ? {en:"Meta relay and video tasks. Choose priced models from the live catalog. Voice models are catalog only.",zh:"自动识别为转发模式。支持动态目录、文字、图片和视频。语音仅展示。"} :
+    imageTasks ? {en:"Meta video and synchronous image tasks. Set per-model task prices.",zh:"自动识别为图片与视频任务模式。图片按张、视频按秒配置任务价格。"} :
+    {en:"Video tasks only. Save the video model manually.",zh:"自动识别为仅视频模式。只添加 muse-video-2.0，保存后通过 /muse/v1/check 检查上游。"},
   website: "https://dev.meta.ai/docs/models",
-  baseUrl: BASE, models: [MODEL], auth: "api_key", upstreams: ["vendor"],
+  baseUrl: BASE, models: imageTasks?[MODEL].concat(IMAGE_MODELS):[MODEL], auth: "api_key",
+  ...(providerHost?{upstreams:["vendor"]}:{}),
   ...providerMeta,
-  fetchMode: "per_task", protocols: ["openai_video"],
+  fetchMode: "per_task", protocols: imageTasks?
+    [{name:"openai_video",models:[MODEL]},{name:"openai_image",models:IMAGE_MODELS}]:["openai_video"],
+  ...(imageTasks ? {usageProfiles:[{models:IMAGE_MODELS,
+    schema:{image_count:{type:"number",unit:"count",description:{en:"Returned images",zh:"成功返回的图片张数"}}},
+    examples:[{label:"1 image",facts:{image_count:1}},{label:"2 images",facts:{image_count:2}}]}]}:{}),
   routes: [
-    {method:"POST",path:"/muse/v1/videos",type:"submit",decode:"createVideo",render:"showVideo",models:[MODEL],
-      ...(providerHost ? {upstreamError:"structured"} : {})},
+    // rc.50–52 reject the optional structured-error metadata at upload.
+    {method:"POST",path:"/muse/v1/videos",type:"submit",decode:"createVideo",render:"showVideo",models:[MODEL]},
     ...(providerHost ? [{method:"GET",path:"/muse/v1/videos/:task_id/content",type:"query",render:"redirectVideo"}] : []),
     {method:"GET",path:"/muse/v1/videos/:task_id",type:"query",render:"showVideo"},
     {method:"POST",path:"/muse/v1/files",type:"submit",decode:"upload",render:"fileCreated"},
@@ -130,6 +153,13 @@ function modelName(ctx) {
   check((!ctx.model || ctx.model===MODEL) && (!ctx.upstreamModel || ctx.upstreamModel===MODEL),"Unexpected model. Expected muse-video-2.0");
   return MODEL;
 }
+// New API rejects relay-only hooks without matching routes. An undefined
+// export is absent in the stock registry, including partial relay backports.
+export const prepareRequest = providerHost ? relayPrepareRequest : undefined;
+export const convertRequest = providerHost ? relayConvertRequest : undefined;
+export const convertResponse = providerHost ? relayConvertResponse : undefined;
+export const convertStreamEvent = providerHost ? relayConvertStreamEvent : undefined;
+
 export function checkKey(ctx,key) {
   base({baseUrl:ctx.baseUrl,apiKey:key});
 }
@@ -147,7 +177,7 @@ export function signRequest(ctx,req) {
 }
 // A shared upstream project has no per-customer file/response namespaces.
 // For stateless relays refuse private upstream handles rather than reusing them.
-export function prepareRequest(ctx,req) {
+function relayPrepareRequest(ctx,req) {
   if(!STANDARD.some(pair=>ctx.path===pair[0]) || !object(req.body) || req.model===CATALOG_CHECK) return {};
   const b=req.body;
   check(!b.previous_response_id && !b.conversation && !b.background && !b.store,"Use stateless requests with inline inputs");
@@ -227,7 +257,7 @@ function imageResponse(ctx,raw) {
   }).join("");
   return {body:body+"data: [DONE]\n\n",contentType:"text/event-stream"};
 }
-export function convertRequest(ctx,req) {
+function relayConvertRequest(ctx,req) {
   if(ctx.path===GENERATE || ctx.path===EDIT) return imageRequest(req);
   if(ctx.path===RESPONSES) {
     check(object(req.body),"Responses JSON expected");
@@ -250,7 +280,7 @@ export function convertRequest(ctx,req) {
     req.body.model===CATALOG_CHECK && !req.stream,"Use the non-streaming channel catalog check");
   return {method:"GET",path:LIST,stream:false,state:{testCatalog:true}};
 }
-export function convertStreamEvent(ctx,input) {
+function relayConvertStreamEvent(ctx,input) {
   if(!ctx || ctx.path!==RESPONSES || !ctx.state || !ctx.state.search)
     return {error:{status:400,message:"Channel catalog check does not stream"}};
   const state=ctx.state;
@@ -317,7 +347,7 @@ function recoverCatalog(state,newIDs) {
   return {next:{method:"GET",path:target===LIST?LIST:LIST+"/"+target,delayMs:target===LIST?500:80},
     state:{recovery:step+1,until:until,ids:ids}};
 }
-export function convertResponse(ctx,resp) {
+function relayConvertResponse(ctx,resp) {
   if(ctx && [RESPONSES,GENERATE,EDIT].includes(ctx.path)) {
     // Returning a body for non-2xx preserves the upstream status and error.
     if(resp.status<200 || resp.status>=300) return {body:resp.body||""};
@@ -417,12 +447,15 @@ function fileCheck(f, upload) {
   return type;
 }
 function urlCheck(s, type) {
-  check(typeof s === "string","Use HTTPS or a base64 data URL");
-  if (s.startsWith("https://")) {
-    const match = /^https:\/\/([a-zA-Z0-9.-]+)(?::443)?\/[^\s\\#]+$/.exec(s);
-    check(s.length <= 16384 && !/[\x00-\x1f\x7f]/.test(s) && match && match[1].length<=253 &&
+  check(typeof s === "string","Use HTTPS, HTTP or a base64 data URL");
+  if (/^https?:\/\//i.test(s)) {
+    // These are inert references for Meta to fetch. Never use the media
+    // origin as an API host or forward channel credentials to it.
+    const match = /^https?:\/\/([a-zA-Z0-9.-]+)(?::(\d+))?\/[^\s\\#]+$/i.exec(s);
+    check(s.length <= 16384 && !/[\x00-\x1f\x7f]/.test(s) && match &&
+      (!match[2] || match[2]===(/^https:/i.test(s)?"443":"80")) && match[1].length<=253 &&
       match[1].split(".").every(label=>label.length<=63 && !label.endsWith("-")) && /^([a-z0-9][a-z0-9-]*\.)+[a-z]{2,63}$/i.test(match[1]) &&
-      !/\.(local|internal|localhost|home|lan)$/i.test(match[1]), "Use a public HTTPS media URL");
+      !/\.(local|internal|localhost|home|lan)$/i.test(match[1]), "Use a public HTTPS or HTTP media URL with the default port");
     return 0;
   }
   const comma = s.indexOf(",");
@@ -607,7 +640,7 @@ function prepare(req,ctx) {
     check(typeof req.safety_identifier==="string" && /^[a-zA-Z0-9_-]{1,64}$/.test(req.safety_identifier),"Use an opaque safety_identifier");
     body.safety_identifier=req.safety_identifier;
   }
-  let total=0, opaque=0, httpsVideos=0, audioBytes=0;
+  let total=0, opaque=0, externalVideos=0, audioBytes=0;
   const ids=[], used=[];
   function reference(r,type,continuation) {
     const key=type+"_url", expected=continuation?SIZE[RATIO.indexOf(ratio)]:"";
@@ -631,7 +664,7 @@ function prepare(req,ctx) {
         if(type==="audio") audioBytes+=bytes;
         if(type==="video") {
           if(bytes) total+=inspectClip(v,bytes,expected);
-          else httpsVideos++;
+          else externalVideos++;
         }
       }
       out[key]=v;
@@ -670,13 +703,13 @@ function prepare(req,ctx) {
   while ((m=tags.exec(req.prompt))!==null) check(Number(m[2])>=1 && Number(m[2])<=counts[m[1]],"Prompt references missing media");
   check(audioBytes<=LIMIT.audio,"Audio exceeds 128 MiB");
   if(ctx) check(used.length===(ctx.files||[]).length,"Unreferenced multipart file");
-  if (httpsVideos) {
+  if (externalVideos) {
     check(opaque===0,"Do not combine external video with unmeasured uploads");
-    check(total+4*httpsVideos<=30.0000001,"Input clips exceed 30 seconds");
+    check(total+4*externalVideos<=30.0000001,"Input clips exceed 30 seconds");
     // Old declarations must never reduce the total or reach Meta.
-    total=HTTPS_RESERVE;
+    total=EXTERNAL_RESERVE;
   } else if (opaque) {
-    check(!ctx || (ctx.config && ctx.config.trusted_durations===true),"Use HTTPS, MP4 data URLs or completed gateway video IDs on this channel");
+    check(!ctx || (ctx.config && ctx.config.trusted_durations===true),"Use HTTPS or HTTP, MP4 data URLs or completed gateway video IDs on this channel");
     const declared=typeof req.input_video_seconds==="string" && /^\d{1,2}(\.\d{1,6})?$/.test(req.input_video_seconds)?Number(req.input_video_seconds):req.input_video_seconds;
     check(typeof declared==="number" && declared>=opaque*4 && declared<=30,"Declare seconds of uploaded videos as input_video_seconds");
     total+=declared;
@@ -684,7 +717,7 @@ function prepare(req,ctx) {
   } else check(req.input_video_seconds===undefined,"Input duration is measured automatically");
   check(total<=30.0000001,"Input clips exceed 30 seconds");
   const action=body.previous_video?"video_extension":body.reference_videos?"video_edit":body.reference_images?"image_to_video":body.reference_audios?"audio_to_video":"text_to_video";
-  return {body:body,ids:ids,input:total,external:httpsVideos>0,action:action};
+  return {body:body,ids:ids,input:total,external:externalVideos>0,action:action};
 }
 
 // Only allow known measurements from a completed Meta response. Never accept
@@ -739,7 +772,133 @@ function videoError(e,code) {
   return out;
 }
 
-export const protocols = {openai_video:{
+// Older hosts can put the upstream JSON into the public error message. Read
+// only a small, approved code. Never echo that body, a signed URL or a trace.
+function submitVideoError(e) {
+  let code=e.upstream && e.upstream.code;
+  if(!code && (e.httpStatus===400 || e.httpStatus===422) &&
+    typeof e.message==="string" && e.message.length<=65536 && /^\s*\{/.test(e.message)) {
+    try {
+      const d=JSON.parse(e.message);
+      const candidate=d.code || (object(d.error) && d.error.code);
+      if(["invalid_request","invalid_request_error","invalid_parameter","invalid_value",
+          "content_policy_violation"].includes(candidate)) code=candidate;
+    } catch(_) { /* The host may truncate or redact the upstream detail. */ }
+  }
+  if(code==="invalid_request_error" || code==="invalid_parameter") code="invalid_request";
+  if(SAFE_FAILURES.includes(code)) return videoError(e,code);
+  const messages={
+    authentication_error:"Authentication failed",permission_denied:"Access denied",
+    task_not_found:"Task not found",request_conflict:"Request conflict",
+    rate_limit_exceeded:"Too many requests",server_error:"Task request failed"
+  };
+  if(has(messages,e.code)) return {code:e.code,message:messages[e.code],retryable:e.retryable===true};
+  return videoError(e,e.httpStatus>=500?"server_error":"invalid_request");
+}
+
+// Task-only hosts cannot register provider relay rules. Scope the two protocols
+// separately: a video id, file endpoint or model override must never start an image.
+const IMG_FIELDS=["model","prompt","size","n","images","image","response_format","output_format","safety_identifier","stream",
+  "user","moderation","reasoning_strength","temperature","tool_enablement"];
+const IMAGE_BYTES=20*1024*1024;
+function taskImageAction(a) {return a==="image_generation" || a==="image_edit";}
+function imageTaskBody(ctx,raw,files,action,ingress) {
+  check(imageTasks && taskImageAction(action) && IMAGE_MODELS.includes(ctx.model),"Unexpected image task");
+  requireFields(raw,IMG_FIELDS);
+  check((!ctx.upstreamModel || ctx.upstreamModel===ctx.model) && (!has(raw,"model") || raw.model===ctx.model),"Image model mismatch");
+  const out=Object.assign({},raw,{model:ctx.model});
+  check(typeof out.prompt==="string" && out.prompt.trim(),"Image prompt required");
+  check(!has(out,"stream") || out.stream===false || out.stream==="false","Image task mode only supports non-streaming requests");
+  delete out.stream;
+  const n=out.n===undefined ? 1 : out.n;
+  check((typeof n==="number" || typeof n==="string") && /^([1-9]|10)$/.test(String(n)),"Use n from 1 to 10");
+  out.n=Number(n);
+  const second=ctx.model==="muse-image-2.0";
+  if(out.response_format===undefined) out.response_format=second?"b64_json":"url";
+  check(out.response_format==="b64_json" || (!second && out.response_format==="url"),"Use b64_json for Muse Image 2");
+  check(out.size===undefined || (typeof out.size==="string" && /^(auto|[1-9]\d{0,4}x[1-9]\d{0,4})$/.test(out.size)),"Invalid image size");
+  check(out.output_format===undefined || ["webp","png","jpeg"].includes(out.output_format),"Invalid output format");
+  check(out.safety_identifier===undefined || (typeof out.safety_identifier==="string" && /^[a-zA-Z0-9_-]{1,64}$/.test(out.safety_identifier)),"Invalid safety_identifier");
+  if(second) for(const k of ["temperature","tool_enablement","reasoning_strength","moderation","user"])
+    check(!has(out,k),"Unsupported Image 2 field: "+k);
+  if(out.tool_enablement!==undefined) {
+    requireFields(out.tool_enablement,["enable_image_search","enable_web_search","enable_shell"]);
+    for(const k of Object.keys(out.tool_enablement)) check(typeof out.tool_enablement[k]==="boolean","Expected boolean tool choice");
+  }
+  if(out.temperature!==undefined) check(typeof out.temperature==="number" && out.temperature>=0 && out.temperature<=2,"Invalid temperature");
+  const refs=[];
+  function input(x) {
+    if(typeof x==="string") x={image_url:x};
+    requireFields(x,["image_url"]);
+    const s=x.image_url;
+    if(typeof s==="string") {
+      check(urlCheck(s,"image")<=IMAGE_BYTES,"Input image too large");
+      return {image_url:s};
+    }
+    // File markers can only originate from the host's multipart file table.
+    check(!ingress && object(s),"Use a public image URL or an uploaded file");
+    requireFields(s,["__fileRef","encoding","mimeType","maxBytes"]);
+    const f=files.find(v=>v.ref===s.__fileRef);
+    check(f && !refs.includes(f.ref) && f.mimeType===s.mimeType && s.encoding==="dataUrl" && s.maxBytes===IMAGE_BYTES,"Invalid image file reference");
+    return fileItem(f);
+  }
+  function fileItem(f) {
+    check(/^image(s)?(\[(\d{0,2})\])?$/.test(f.field) && f.ref && !refs.includes(f.ref) &&
+      fileCheck(f,false)==="image" && f.size<=IMAGE_BYTES,"Invalid image upload");
+    refs.push(f.ref);
+    return {image_url:{__fileRef:f.ref,encoding:"dataUrl",mimeType:f.mimeType,maxBytes:IMAGE_BYTES}};
+  }
+  check(!(has(out,"image") && has(out,"images")),"Use image or images");
+  const src=has(out,"images")?out.images:out.image;
+  const images=src===undefined?[]:(Array.isArray(src)?src:[src]).map(input);
+  if(ingress && files.length) {
+    check(!images.length,"Use files or image URLs");
+    const order=files.slice();
+    if(order.some(f=>/\[\d+\]$/.test(f.field))) {
+      const number=f=>Number(f.field.slice(f.field.indexOf("[")+1,-1));
+      order.sort((a,b)=>number(a)-number(b));
+      check(order.every((f,i)=>f.field==="image["+i+"]"),"Use contiguous image indices starting at zero");
+    } else check(order.every(f=>f.field===order[0].field),"Use one repeated file field");
+    for(const f of order) images.push(fileItem(f));
+  }
+  check(refs.length===files.length,"Unreferenced image upload");
+  check(action==="image_edit"?images.length>=1 && images.length<=10:src===undefined && images.length===0,
+    "Use 1 to 10 inputs for edits only");
+  delete out.image;
+  if(images.length) out.images=images;
+  return out;
+}
+function imageTaskEntries(body) {
+  if(!object(body) || body.error) return [];
+  return (Array.isArray(body.data)?body.data:[body.data]).filter(x=>object(x) &&
+    ((typeof x.b64_json==="string" && x.b64_json.trim()) ||
+     (typeof x.url==="string" && /^https:\/\/[^\s]+$/.test(x.url))));
+}
+const imageProtocol={
+  decodeRequest(ctx) {
+    const b=ctx.body;
+    check(b && ["json","multipart"].includes(b.kind),"Use JSON or multipart");
+    check(ctx.operation==="generate" || ctx.operation==="edit","Unsupported image operation");
+    const action=ctx.operation==="edit"?"image_edit":"image_generation";
+    const raw=b.kind==="json"?b.value:{};
+    if(b.kind==="multipart") for(const k of Object.keys(b.fields||{})) {
+      const values=b.fields[k];
+      check(IMG_FIELDS.includes(k) && values.length===1,"Unsupported or repeated image field");
+      raw[k]=["temperature","tool_enablement","images"].includes(k)?parseJSON(values[0]):values[0];
+    }
+    return {kind:"submit",model:ctx.model,action,requestBody:imageTaskBody(ctx,raw,b.files||[],action,true)};
+  },
+  render(ctx,task) {
+    const d=task.data;
+    const rows=imageTaskEntries(d);
+    check(task.status==="SUCCESS" && rows.length,"No usable image");
+    const reply={created:d.created || task.created_at,data:rows};
+    for(const k of ["usage","output_format","background","size","quality","model"]) if(has(d,k)) reply[k]=d[k];
+    return reply;
+  }
+};
+
+export const protocols = {...(imageTasks?{openai_image:imageProtocol}:{}),openai_video:{
   decodeRequest(ctx) {
     check(ctx.model===MODEL,"Expected muse-video-2.0");
     const plan=prepare(clientBody(ctx.body),null);
@@ -813,9 +972,7 @@ export const native = {
   error(ctx,e) {
     if(!/\/muse\/v1\/videos(?:\/|$)/.test(ctx.path||""))
       return {code:e.code,message:e.message,status_code:e.httpStatus};
-    const code=e.upstream && e.upstream.code;
-    if(SAFE_FAILURES.includes(code)) return {error:videoError(e,code)};
-    return {error:{code:e.code||"invalid_request",message:e.message||"Video request failed",retryable:e.retryable===true}};
+    return {error:submitVideoError(e)};
   },
   probe(ctx) {
     check(ctx.body && ctx.body.kind==="json","JSON body required");
@@ -843,6 +1000,11 @@ export const native = {
 
 export function buildSubmitRequest(ctx) {
   const root=base(ctx), headers=auth(ctx);
+  if(taskImageAction(ctx.action)) {
+    const body=imageTaskBody(ctx,ctx.requestBody,ctx.files||[],ctx.action,false);
+    headers["Content-Type"]="application/json";
+    return {method:"POST",url:BASE+(ctx.action==="image_edit"?EDIT:GENERATE),headers,body};
+  }
   modelName(ctx);
   // rc.47 closes the request body unconditionally after a successful GET.
   // An explicit empty reader becomes http.NoBody and still sends zero bytes.
@@ -861,6 +1023,7 @@ export function buildSubmitRequest(ctx) {
 }
 export function extractUsage(ctx) {
   if(ctx.usagePurpose==="billing_ratios") return {};
+  if(taskImageAction(ctx.action)) return {image_count:imageTaskBody(ctx,ctx.requestBody,ctx.files||[],ctx.action,false).n};
   modelName(ctx);
   if(ctx.action===PROBE) return {seconds:0,input_video_seconds:0};
   if(ctx.action===UPLOAD) {
@@ -873,6 +1036,19 @@ export function extractUsage(ctx) {
 export function parseSubmitResponse(ctx,resp) {
   const d=resp.body;
   check(object(d),"Missing response");
+  if(imageTasks && taskImageAction(ctx.action)) {
+    const rows=imageTaskEntries(d);
+    const clean={media:"image",data:rows.map(x=>{
+      const entry={};
+      for(const k of ["b64_json","url","revised_prompt","size","output_format","background","quality"])
+        if(typeof x[k]==="string" && (k!=="url" || /^https:\/\/[^\s]+$/.test(x[k]))) entry[k]=x[k];
+      return entry;
+    })};
+    for(const k of ["created","usage","output_format","background","size","quality","model"])
+      if(has(d,k)) clean[k]=d[k];
+    return {taskId:id(ctx.publicTaskId),taskData:clean,immediate:rows.length?
+      {status:"SUCCESS",progress:"100%"}:{status:"FAILURE",reason:"No usable image"}};
+  }
   const name=modelName(ctx);
   if(ctx.action===PROBE) {
     check(Array.isArray(d.data),"Invalid model catalog");
@@ -892,11 +1068,17 @@ export function parseSubmitResponse(ctx,resp) {
   data.size=data.size||SIZE[RATIO.indexOf(plan.body.ratio)];
   const state={protocol:"meta",root:base(ctx),keyTag:boundKey(ctx,base(ctx),resource),model:name,outputSeconds:plan.body.duration};
   // Keep a ceiling separate from measured input. Pre-2.1 tasks have only inputSeconds.
-  if(plan.external) state.httpsReserveSeconds=HTTPS_RESERVE;
+  if(plan.external) state.httpsReserveSeconds=EXTERNAL_RESERVE;
   else state.inputSeconds=plan.input;
   return {taskId:resource,taskData:data,state};
 }
+export function extractUsageOnSubmit(ctx,data) {
+  if(!imageTasks || !taskImageAction(ctx.action)) return {};
+  const n=imageTaskEntries(data).length;
+  return n?{image_count:n}:{};
+}
 export function buildQueryRequest(ctx) {
+  check(!taskImageAction(ctx.action),"Synchronous image tasks cannot be polled");
   return {method:"GET",url:base(ctx)+"/videos/"+id(ctx.taskId),headers:auth(ctx)};
 }
 export function parseTaskResult(ctx,data) {
@@ -907,7 +1089,7 @@ export function parseTaskResult(ctx,data) {
     case "queued":return {status:"QUEUED"};
     case "in_progress":return {status:"IN_PROGRESS"};
     case "completed":{
-      if (ctx.state && ctx.state.httpsReserveSeconds===HTTPS_RESERVE) {
+      if (ctx.state && ctx.state.httpsReserveSeconds===EXTERNAL_RESERVE) {
         const u=measuredUsage(data);
         const n=ctx.state.usageRechecks||0;
         if(u.input_video_seconds===undefined || u.output_video_seconds===undefined) {
@@ -923,8 +1105,9 @@ export function parseTaskResult(ctx,data) {
 }
 export function extractUsageOnComplete(ctx,result,data) {
   if(!result || result.status!=="SUCCESS" || ctx.action===UPLOAD || ctx.action===PROBE) return {};
+  if(imageTasks && taskImageAction(ctx.action)) return {image_count:imageTaskEntries(data).length};
   const usage=measuredUsage(data);
-  if(ctx.state && ctx.state.httpsReserveSeconds===HTTPS_RESERVE) {
+  if(ctx.state && ctx.state.httpsReserveSeconds===EXTERNAL_RESERVE) {
     if(usage.input_video_seconds===undefined || usage.output_video_seconds===undefined) return {};
     return {seconds:usage.output_video_seconds,input_video_seconds:usage.input_video_seconds};
   }

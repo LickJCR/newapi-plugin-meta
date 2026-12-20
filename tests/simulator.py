@@ -37,7 +37,7 @@ def verify(d):
    ((k,v),)=item.items()
    if k=='file_id':assert get(v).get('object')=='file'
    elif k=='video_id':assert t=='video' and get(v).get('status')=='completed'
-   else:assert k==t+'_url' and (v.startswith('https://') or v.startswith('data:'+t+'/') and ';base64,' in v)
+   else:assert k==t+'_url' and (v.startswith(('https://','http://')) or v.startswith('data:'+t+'/') and ';base64,' in v)
    kinds.append(k)
  print('Verified schema',d['duration'],d['ratio'],kinds,flush=True)
 class API(BaseHTTPRequestHandler):
@@ -87,9 +87,17 @@ class API(BaseHTTPRequestHandler):
    if d['prompt'].startswith('https-'):
     mode=d['prompt']
     clips=d.get('reference_videos',[])+([d['previous_video']] if 'previous_video' in d else [])
-    assert any(x.get("video_url","").startswith("https://") for x in clips)
+    assert any(x.get("video_url","").startswith(("https://","http://")) for x in clips)
+    if mode.startswith("https-plain-"):
+     assert clips[0]["video_url"]=="http://media.example.org:80/test.mp4?a=1&sig=A%2B%2F%3D"
+     assert d["reference_images"]==[{"image_url":"http://media.example.org/still.png"}]
+     assert d["reference_audios"]==[{"audio_url":"http://media.example.org/input.wav"}]
     if mode=='https-signed':assert clips[0]['video_url'].endswith('?a=1&sig=A%2B%2F%3D')
     if mode=='https-rejected':return self.error(400,'invalid_request')
+    if mode=='https-billing-rejected':
+     return self.reply(402,dict(error=dict(type='billing_error',code='billing_not_configured',message='private-upstream-billing-message')))
+    if mode=='https-policy-rejected':
+     return self.reply(400,dict(error=dict(code='content_policy_violation',message='private-upstream-message')))
    data=dict(id='video_'+secrets.token_hex(10),object='video',type='video',model=M,seconds=str(d['duration']),size=SIZES[d['ratio']],created_at=now(),status='queued')
    put(dict(data,mode=mode,polls=0))
    return self.reply(200,data)

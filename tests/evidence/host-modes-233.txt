@@ -1,0 +1,147 @@
+New API Plugin for Meta 2.3.3 | Local QA 2026-12-21 UTC+8 | no production requests
+plugin.js sha256 d2fac990ecb06738afdd93d7791aaa13d56c04f450899a4bd44958312c7f4d04
+
+Official plugin runtime | pinned source | manifest | main cases | additional missing-helper checks
+rc.38 | 2906e4f779b715f282ae11203211dca77051d5af | video | 255 | -
+rc.39 | 9978ee1e25a647bfe004e96c8719a2cb62c24732 | video | 255 | -
+rc.40 | 0aec08fee811ec6136828fda790551b49e410301 | video | 255 | -
+rc.41 | 2035a82aeb5414253a728bd937d4b8f97aa99b9b | video | 255 | -
+rc.42 | 6370b29424168039e94d40d610191e7d2e65dbf4 | images | 334 | -
+rc.43 | c6741c36a9a1a729554ad94ee99f21602a214a23 | images | 334 | -
+rc.44 | 633b4c5b190dc1af99a2814391354d86948e7943 | images | 334 | -
+rc.45 | 6cf0d90b5ff27f901697dddd61e0c28aba8efefc | images | 334 | -
+rc.46 | 7d8b91268dab69d7150f345c448b5e250163146a | images | 334 | -
+rc.47 | e835b1bfc43b565d625537830dbfb19328925134 | images | 334 | -
+rc.48 | 706144769e5bed5a47b78721e3bb11da3cf4c0b9 | images | 334 | -
+rc.49 | 48a6c87f9e7757fdc58e5be9bcb4f8281ad0dfd0 | images | 334 | -
+rc.50 | f2aa91232ed3e5878a614762ace6736a2b74257f | provider | 406 | 3 x 79
+rc.51 | c9c6da2786b6a0912215127e78e28fbc6650c85f | provider | 406 | 3 x 79
+rc.52 | 04dfcbb7128982d78b63a2ecb15f6d20c7305f44 | provider | 406 | 3 x 79
+rc.53 | 0143253591179419b6a1a374ee8e350018dd6c66 | provider | 406 | 3 x 79
+
+Official Docker + simulated upstream | inputs, results, debit/reversal checks
+rc.47
+PASS fresh, stock v1.0.0-rc.47 isolated simulator
+PASS original upload d2fac990ecb06738afdd93d7791aaa13d56c04f450899a4bd44958312c7f4d04 tasks
+PASS muse-image-1.0 two 200 10000
+PASS muse-image-1.0 partial 200 5000
+PASS muse-image-1.0 inline 200 5000
+PASS muse-image-1.0 pair 200 5000
+PASS muse-image-1.0 empty 400 0
+PASS muse-image-1.0 bad-input 400 0
+PASS rejected locally muse-image-1.0
+PASS muse-image-2.0 two 200 10000
+PASS muse-image-2.0 partial 200 5000
+PASS muse-image-2.0 inline 200 5000
+PASS muse-image-2.0 pair 200 5000
+PASS muse-image-2.0 empty 400 0
+PASS muse-image-2.0 bad-input 400 0
+PASS rejected locally muse-image-2.0
+PASS rejected invalid_request no leaked upstream message, zero net
+PASS policy-rejected content_policy_violation no leaked upstream message, zero net
+PASS HTTP edit and extension, 2720000 reserved, 640000 settled
+PASS only disposable containers, volumes and per-site images removed
+rc.51
+PASS fresh, stock v1.0.0-rc.51 isolated simulator
+PASS original upload d2fac990ecb06738afdd93d7791aaa13d56c04f450899a4bd44958312c7f4d04 provider
+PASS dynamic catalog, 12 read, 4 selected
+PASS native chat relay and usage on same channel
+PASS muse-image-1.0 two 200 10000
+PASS muse-image-1.0 partial 200 5000
+PASS muse-image-1.0 inline 200 5000
+PASS muse-image-1.0 pair 200 5000
+PASS muse-image-1.0 empty 422 0
+PASS muse-image-1.0 bad-input 400 0
+PASS muse-image-2.0 two 200 10000
+PASS muse-image-2.0 partial 200 5000
+PASS muse-image-2.0 inline 200 5000
+PASS muse-image-2.0 pair 200 5000
+PASS muse-image-2.0 empty 422 0
+PASS muse-image-2.0 bad-input 400 0
+PASS rejected invalid_request no leaked upstream message, zero net
+PASS policy-rejected content_policy_violation no leaked upstream message, zero net
+PASS HTTP edit and extension, 2720000 reserved, 640000 settled
+PASS only disposable containers, volumes and per-site images removed
+rc.53
+PASS fresh, stock v1.0.0-rc.53 isolated simulator
+PASS original upload d2fac990ecb06738afdd93d7791aaa13d56c04f450899a4bd44958312c7f4d04 provider
+PASS dynamic catalog, 12 read, 4 selected
+PASS native chat relay and usage on same channel
+PASS muse-image-1.0 two 200 10000
+PASS muse-image-1.0 partial 200 5000
+PASS muse-image-1.0 inline 200 5000
+PASS muse-image-1.0 pair 200 5000
+PASS muse-image-1.0 empty 422 0
+PASS muse-image-1.0 bad-input 400 0
+PASS muse-image-2.0 two 200 10000
+PASS muse-image-2.0 partial 200 5000
+PASS muse-image-2.0 inline 200 5000
+PASS muse-image-2.0 pair 200 5000
+PASS muse-image-2.0 empty 422 0
+PASS muse-image-2.0 bad-input 400 0
+PASS rejected invalid_request no leaked upstream message, zero net
+PASS policy-rejected content_policy_violation no leaked upstream message, zero net
+PASS HTTP edit and extension, 2720000 reserved, 640000 settled
+PASS only disposable containers, volumes and per-site images removed
+rc.51-masked
+PASS fresh, stock v1.0.0-rc.51 isolated simulator
+PASS simulated missing 915ad4aca177d07c95e46cbc2cf533e05940f5ee6fbbe6e2d754a21d0ec6d2b0 tasks
+PASS muse-image-1.0 two 200 10000
+PASS muse-image-1.0 partial 200 5000
+PASS muse-image-1.0 inline 200 5000
+PASS muse-image-1.0 pair 200 5000
+PASS muse-image-1.0 empty 400 0
+PASS muse-image-1.0 bad-input 400 0
+PASS rejected locally muse-image-1.0
+PASS muse-image-2.0 two 200 10000
+PASS muse-image-2.0 partial 200 5000
+PASS muse-image-2.0 inline 200 5000
+PASS muse-image-2.0 pair 200 5000
+PASS muse-image-2.0 empty 400 0
+PASS muse-image-2.0 bad-input 400 0
+PASS rejected locally muse-image-2.0
+PASS rejected invalid_request no leaked upstream message, zero net
+PASS policy-rejected content_policy_violation no leaked upstream message, zero net
+PASS HTTP edit and extension, 2720000 reserved, 640000 settled
+PASS only disposable containers, volumes and per-site images removed
+rc.53-masked
+PASS fresh, stock v1.0.0-rc.53 isolated simulator
+PASS simulated missing 915ad4aca177d07c95e46cbc2cf533e05940f5ee6fbbe6e2d754a21d0ec6d2b0 tasks
+PASS muse-image-1.0 two 200 10000
+PASS muse-image-1.0 partial 200 5000
+PASS muse-image-1.0 inline 200 5000
+PASS muse-image-1.0 pair 200 5000
+PASS muse-image-1.0 empty 400 0
+PASS muse-image-1.0 bad-input 400 0
+PASS rejected locally muse-image-1.0
+PASS muse-image-2.0 two 200 10000
+PASS muse-image-2.0 partial 200 5000
+PASS muse-image-2.0 inline 200 5000
+PASS muse-image-2.0 pair 200 5000
+PASS muse-image-2.0 empty 400 0
+PASS muse-image-2.0 bad-input 400 0
+PASS rejected locally muse-image-2.0
+PASS rejected invalid_request no leaked upstream message, zero net
+PASS policy-rejected content_policy_violation no leaked upstream message, zero net
+PASS HTTP edit and extension, 2720000 reserved, 640000 settled
+PASS only disposable containers, volumes and per-site images removed
+
+2.3.2 -> 2.3.3 | isolated upgrade (synthetic data only)
+upgrade-47
+PASS retained channel, keys, pricing, prior task rows
+after upgrade with previous formula 200 None
+upgrade-51
+PASS retained channel, keys, pricing, prior task rows
+after upgrade with previous formula 400 model_price_error
+PASS switched to relay pricing on both images
+upgrade-53
+PASS retained channel, keys, pricing, prior task rows
+after upgrade with previous formula 200 None
+split-47
+PASS retained channel, keys, pricing, prior task rows
+after upgrade with previous formula 200 None
+PASS split pricing without repricing
+split-51
+PASS retained channel, keys, pricing, prior task rows
+after upgrade with previous formula 200 None
+PASS split pricing without repricing

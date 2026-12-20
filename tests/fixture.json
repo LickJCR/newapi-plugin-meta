@@ -1302,7 +1302,7 @@
             "value": {
               "model": "muse-video-2.0",
               "prompt": "Sailboat over a quiet sea",
-              "input_reference": "http://test.net/x"
+              "input_reference": "ftp://test.net/x"
             }
           }
         }

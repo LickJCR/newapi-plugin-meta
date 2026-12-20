@@ -97,3 +97,22 @@ for version in ('205', '210', 'caddy-210', 'resources-230'):
             assert (30 + 4) * 40000 - charge(r) == 1040000
     total = sum(charge(row) for row in rows)
     print('PASS', version, len(rows), 'sanitized successful receipts,', total, 'quota, USD', total/units)
+
+# A synchronous rejection does not prove that a job was created or refunded.
+# Keep this evidence out of the completed-request price calculations above.
+with (root / 'evidence/site-233-billing-errors.csv').open(encoding='utf-8') as f:
+    denied = list(csv.DictReader(f))
+expected = {(model, 'chat'): 'chat/completions' for model in rates}
+for model in images:
+    expected[model, 'generate'] = 'images/generations'
+    expected[model, 'inline_edit'] = 'images/edits'
+expected[video, 'http_edit'] = expected[video, 'http_extend'] = 'videos'
+assert len(denied) == len(expected) == 12
+assert {(r['model'], r['operation']): r['path'] for r in denied} == expected
+assert {r['entry'] for r in denied} == {'main', 'compat'}
+for r in denied:
+    code = {'http_edit': 'fail_to_fetch_task', 'http_extend': 'invalid_request'}.get(
+        r['operation'], 'billing_not_configured')
+    assert r['client_code'] == code
+    assert r['http_status'] == '402' and r['net_quota'] == '0'
+print('PASS 233 rejection log only, 9 models, 12 HTTP 402 responses, net quota 0')

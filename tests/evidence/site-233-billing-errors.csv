@@ -1,0 +1,13 @@
+entry,path,model,operation,http_status,client_code,net_quota
+main,chat/completions,muse-ember-1.0,chat,402,billing_not_configured,0
+compat,chat/completions,muse-ember-1.1,chat,402,billing_not_configured,0
+compat,images/generations,muse-image-1.0,generate,402,billing_not_configured,0
+main,images/edits,muse-image-1.0,inline_edit,402,billing_not_configured,0
+main,images/generations,muse-image-2.0,generate,402,billing_not_configured,0
+compat,images/edits,muse-image-2.0,inline_edit,402,billing_not_configured,0
+main,chat/completions,muse-spark-1.1,chat,402,billing_not_configured,0
+compat,chat/completions,muse-spark-1.2,chat,402,billing_not_configured,0
+main,chat/completions,muse-spark-1.3,chat,402,billing_not_configured,0
+main,videos,muse-video-2.0,http_edit,402,fail_to_fetch_task,0
+compat,videos,muse-video-2.0,http_extend,402,invalid_request,0
+compat,chat/completions,muse-wonder-1.0,chat,402,billing_not_configured,0

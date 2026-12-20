@@ -25,7 +25,7 @@ import (
 )
 
 const model = "muse-video-2.0"
-const version = "2.3.1"
+const version = "2.3.3"
 const maxReply = 3 << 20
 const maxRequest = 96 << 20
 

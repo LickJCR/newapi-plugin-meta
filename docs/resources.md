@@ -12,7 +12,7 @@
 
 | 可接受的安装步骤 | 能提供的功能 |
 |---|---|
-| 只上传 [plugin.js](../plugin.js) | 原版 rc.53 转发、异步视频、站内鉴权计费和已有任务。rc.47 仅用视频模式 |
+| 只上传 [plugin.js](../plugin.js) | 原版 rc.53 转发、异步视频、站内鉴权计费和已有任务。rc.47 支持视频与同步图片任务 |
 | 再配官方 Caddy | 客户从专用域名用标准路径获取增强回包。用[基础模板](../deploy/compatibility/caddy/Caddyfile.example) |
 | rc.53 使用资源容器和[完整模板](../deploy/resources/Caddyfile.example) | 本站文件、视频引用、历史、两个下载域名、逐用户隔离、显式项目授权 |
 

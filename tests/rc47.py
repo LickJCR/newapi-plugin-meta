@@ -7,7 +7,7 @@ channel = dict(type=61, base_url='https://api.meta.ai', key='fixture-ui-meta-13'
                name='Meta', models=M, group='default', status=1, auto_ban=0,
                setting=json.dumps({'task_plugin_key': K}))
 api('POST', 'channel/', {'mode': 'single', 'channel': channel})
-assert api('GET', 'channel/fetch_models/1') == [M]
+assert api('GET', 'channel/fetch_models/1') == [M, 'muse-image-2.0', 'muse-image-1.0']
 r = session.get(URL + '/api/channel/test/1', headers={'Host': 'qa.test', 'Origin': 'https://qa.test',
                                                        'X-Forwarded-Proto': 'https'}, timeout=20)
 assert not r.json()['success'] and 'not supported' in r.json()['message'], r.status_code

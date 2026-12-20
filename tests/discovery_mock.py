@@ -73,6 +73,20 @@ class Catalog(service):
    if self.path.startswith('/v1/images/'):
     assert b'muse-image-' in data and b'muse-video-2' not in data
     if self.path.endswith('/edits'):assert b'data:image/png;base64,' in data or b'PNG' in data
+    if b'qa-image-task' in data:
+     if 'multipart/form-data' in self.headers.get('Content-Type',''):
+      assert b'pair' in data and data.count(b'PNG')>=2
+     else:
+      req=json.loads(data)
+      assert req['model'] in ('muse-image-1.0','muse-image-2.0')
+      assert not req.get('stream') and req['n'] in (1,2)
+      if req['model']=='muse-image-2.0':assert req['response_format']=='b64_json'
+      if self.path.endswith('/edits'):
+       assert all(i['image_url'].startswith('data:image/png;base64,') for i in req['images'])
+       if b'pair' in data:assert len(req['images'])==2
+     if b'bad-input' in data:return self.error(400,'invalid_request')
+     rows=[] if b'empty' in data else [dict(b64_json='YQ==')]*(2 if b'two' in data else 1)
+     return self.reply(200,dict(created=now,data=rows,usage=dict(input_tokens=6,output_tokens=2,total_tokens=8)))
     if b'qa-bridge' in data:
      assert not json.loads(data).get('stream') and 'partial_images' not in json.loads(data)
      return self.reply(200,dict(created=now,data=[dict(b64_json='YQ==')],usage=dict(input_tokens=8,output_tokens=10,total_tokens=18)))

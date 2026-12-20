@@ -42,6 +42,8 @@ def isolated_prefix(project):
 
 
 class Customer:
+    stock = "v1.0.0-rc.53@sha256:23e75ce025da34f2cbb9e5f232fb5ee8db511e01d9ccc600771cf9e2e53cec3f"
+
     def __init__(self, folder):
         self.folder = Path(folder).resolve()
         self.home = self.folder / "site"
@@ -67,6 +69,7 @@ class Customer:
         self.authfile.write_text(json.dumps(q))
         self.authfile.chmod(0o600)
         src = (ROOT / "tests/docker-compose.yml").read_text().replace("newapi-meta-qa", self.project)
+        src = src.replace("calciumion/new-api:" + Customer.stock, "calciumion/new-api:" + self.stock)
         src = src.replace("https://qa.test", "https://" + self.main)
         src = src.replace("172.29.83.1/32", "172.29.83.0/24")
         src = src.replace(
@@ -141,7 +144,7 @@ class Customer:
                 ("fetch_setting.allow_private_ip", "true"),
             ):
                 c.api("PUT", "option/", dict(key=k, value=v))
-        print("PASS fresh, stock rc.53, no plugins or channels, isolated simulator", flush=True)
+        print("PASS fresh, stock", self.stock.split("@")[0], "isolated simulator", flush=True)
 
     def guard(self):
         assert json.loads(docker("network", "inspect", self.network))[0]["Internal"]
@@ -150,7 +153,7 @@ class Customer:
             set(c["NetworkSettings"]["Networks"]) == {self.network}
             and not c["HostConfig"]["PortBindings"]
         )
-        assert c["Config"]["Image"].startswith("calciumion/new-api:v1.0.0-rc.53@sha256:")
+        assert c["Config"]["Image"] == "calciumion/new-api:" + self.stock
         return c["Id"]
 
     def compose(self, *args):
@@ -264,7 +267,7 @@ class Customer:
         (self.folder / "state-meta/full").touch()
         with closing(self.admin()) as a:
             session = a.login(self.auth)
-            assert a.plugin()["meta"]["version"] == "2.3.1"
+            assert a.plugin()["meta"]["version"] == "2.3.3"
             (chan,) = a.channels()
             assert chan["models"] == MODEL and chan["test_model"] == "muse-catalog-check"
             models = a.api("GET", "channel/fetch_models/" + str(chan["id"]))

@@ -77,18 +77,19 @@ def media(path):
           ".mp4":"video/mp4",".mov":"video/quicktime"}.get(path.suffix.lower())
     if not mime or not path.is_file() or not 0<path.stat().st_size<=52428800:raise SystemExit("请检查媒体文件格式和大小")
     return "data:"+mime+";base64,"+base64.b64encode(path.read_bytes()).decode()
+def public_media(value):
+    match=re.fullmatch(r"https?://([a-zA-Z0-9.-]+)(?::(\d+))?/[^\s\\#]+",value,re.I|re.ASCII)
+    host=match.group(1).lower() if match else ""
+    if (not host or len(host)>253 or len(value)>16384 or re.search(r"[\s\x00-\x1f\x7f]",value)
+        or match.group(2) not in (None,"443" if value.lower().startswith("https:") else "80")
+        or not re.fullmatch(r"(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,63}",host)
+        or any(len(part)>63 or part.endswith("-") for part in host.split("."))
+        or host.endswith((".local",".internal",".localhost",".home",".lan"))):
+        raise SystemExit("请使用不含凭据、非默认端口及片段的公开 HTTPS 或 HTTP 素材直链")
+    return value
 def clip(value):
     if re.fullmatch(r"task_[a-zA-Z0-9_-]+",value):return {"video_id":value}
-    if value.startswith("https://"):
-        link=re.fullmatch(r"https://([a-zA-Z0-9.-]+)(?::443)?/[^\s\\#]+",value)
-        host=link.group(1).lower() if link else ""
-        if (not host or len(host)>253 or len(value)>16384 or re.search(r"[\x00-\x1f\x7f]",value)
-            or not re.fullmatch(r"(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,63}",host)
-            or any(len(part)>63 or part.endswith("-") for part in host.split("."))
-            or host.endswith((".local",".internal",".localhost",".home",".lan"))):
-            raise SystemExit("视频地址应为公开域名上的 HTTPS 直链，不含凭据或片段")
-        return {"video_url":value}
-    if "://" in value:raise SystemExit("视频外链仅接受 HTTPS")
+    if "://" in value:return {"video_url":public_media(value)}
     return {"video_url":media(Path(value))}
 def run():
     p=argparse.ArgumentParser(description="Muse Video 2 客户端，默认检查 Meta 模型目录")
@@ -99,10 +100,11 @@ def run():
     p.add_argument("--duration",type=int,default=4,choices=range(4,31))
     p.add_argument("--ratio",choices=["16:9","9:16","4:3","3:4","1:1","21:9"],default="16:9")
     p.add_argument("--image",action="append",type=Path,default=[])
-    p.add_argument("--image-url",action="append",default=[],help="可重复传入公开 HTTPS 图片链接")
+    p.add_argument("--image-url",action="append",default=[],help="可重复传入公开 HTTPS 或 HTTP 图片链接")
     p.add_argument("--audio",action="append",type=Path,default=[])
-    p.add_argument("--edit",action="append",default=[],help="HTTPS 视频直链、网关任务 ID 或 24 fps MP4 文件")
-    p.add_argument("--previous",help="HTTPS 视频直链、网关任务 ID 或 24 fps MP4 文件")
+    p.add_argument("--audio-url",action="append",default=[],help="可重复传入公开 HTTPS 或 HTTP 音频链接")
+    p.add_argument("--edit",action="append",default=[],help="HTTPS 或 HTTP 视频直链、网关任务 ID 或 24 fps MP4 文件")
+    p.add_argument("--previous",help="HTTPS 或 HTTP 视频直链、网关任务 ID 或 24 fps MP4 文件")
     p.add_argument("--out",type=Path)
     p.add_argument("--resume",action="store_true",help="仅用于 get，核对同一任务的本地片段后接续下载")
     p.add_argument("--safety-id",help="不含个人信息的稳定终端用户标识")
@@ -127,14 +129,14 @@ def run():
     if args.action=="create":
         b={"prompt":args.prompt,"model":M,"duration":args.duration,"ratio":args.ratio}
         if args.safety_id:b["safety_identifier"]=args.safety_id
-        if any(not url.startswith("https://") for url in args.image_url):raise SystemExit("请填写公开 HTTPS 图片链接")
+        if any(not url.startswith("https://") for url in args.image_url):raise SystemExit("请填写公开 HTTPS 或 HTTP 图片链接")
         if args.image or args.image_url:
-            b["reference_images"]=[{"image_url":media(path)} for path in args.image]+[{"image_url":url} for url in args.image_url]
-        if args.audio:b["reference_audios"]=[{"audio_url":media(path)} for path in args.audio]
+            b["reference_images"]=[{"image_url":media(path)} for path in args.image]+[{"image_url":public_media(url)} for url in args.image_url]
+        if args.audio or args.audio_url:b["reference_audios"]=[{"audio_url":media(path)} for path in args.audio]+[{"audio_url":public_media(url)} for url in args.audio_url]
         if args.edit:b["reference_videos"]=[clip(v) for v in args.edit]
         if args.previous:b["previous_video"]=clip(args.previous)
         if len(json.dumps(b))>=96000000:raise SystemExit("提交超过站点大小限制，请分次上传")
-        if any(v.startswith("https://") for v in args.edit+[args.previous or ""]):
+        if any(v.lower().startswith(("https://","http://")) for v in args.edit+[args.previous or ""]):
             print("本次整单预扣输入视频 30 秒，另加输出",args.duration,"秒。最终按官方有效用量结算。",flush=True)
         tid=api(endpoint,b)["id"]
         print("任务已提交",tid,flush=True)

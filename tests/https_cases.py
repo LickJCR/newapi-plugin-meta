@@ -1,4 +1,4 @@
-"""HTTPS fixtures shared by the two stock task plugin engines."""
+"""HTTP(S) and compatible native error fixtures for the stock task plugin engines."""
 
 import copy
 import json
@@ -113,7 +113,16 @@ for n in (8, 26, 27):
     )
 for n, url in enumerate(
     [
-        "http://example.org/a",
+        "ftp://example.org/a",
+        "http://media.example.org:443/a",
+        "http://user@media.example.org/a",
+        "http://10.0.0.1/a",
+        "http://[::1]/a",
+        "http://foo.internal/a",
+        "http://foo.local/a",
+        "http://foo.example.org:8080/a",
+        "http://host.example/a#b",
+        "http://host.example/a\nb",
         "https://127.0.0.1/a",
         "https://foo.internal/a",
         "https://user@media.example.org/a",
@@ -129,6 +138,29 @@ for n, url in enumerate(
         err="HTTPS" if n > 0 else "data URL",
     )
 
+
+for field,media_type,action in [
+    ("reference_images","image","image_to_video"),
+    ("reference_audios","audio","audio_to_video"),
+    ("reference_videos","video","video_edit"),
+    ("previous_video","video","video_extension"),
+]:
+    link="http://media.example.org:80/path/"+media_type+"?v=a%2Fb&x=1"
+    ref={media_type+"_url":link}
+    x=dict(model=model, duration=4, prompt="fixture", **{field:ref if field=="previous_video" else [ref]})
+    normalized=dict(x,ratio="16:9",resolution="720p")
+    for hook in ("protocols/openai_video/decodeRequest","native/createVideo"):
+        case("http "+field+" "+hook,hook,[dict(model=model,body=dict(kind="json",value=x))],intent(normalized,action))
+    payload=dict(ctx,requestBody=normalized)
+    case("http "+field+" forwarded","buildSubmitRequest",[payload],dict(
+        method="POST",url="https://api.meta.ai/v1/videos",
+        headers={"Content-Type":"application/json","Authorization":"Bearer "+ctx["apiKey"]},body=normalized))
+    case("http "+field+" usage","extractUsage",[payload],dict(seconds=4,input_video_seconds=30 if media_type=="video" else 0))
+mixed=dict(body,reference_videos=[media,dict(video_url="http://media.example.org/test.mp4")],input_video_seconds=1)
+case("HTTP and HTTPS share a single 30s reserve","extractUsage",[dict(ctx,requestBody=mixed)],facts)
+case("HTTP uses the original completion state","parseSubmitResponse",[dict(ctx,requestBody=mixed),
+    dict(body=dict(id="video_123", type="video", object="video", model=model))],
+    dict(taskId="video_123", taskData=dict(seconds="4", size="1280x720"), state=state))
 
 def result(u):
     return dict(id="video_123", status="completed", usage=u, seconds="4")
@@ -361,4 +393,21 @@ case(
         data=dict(url="/v1/videos/task_ABC/content"),
     ),
 )
+for label,status,message,code,public,retry in (
+    ("nested",400,'{"error":{"code":"content_policy_violation","message":"private"}}',
+     "content_policy_violation","Video blocked by content policy",False),
+    ("top",422,'{"code":"invalid_parameter","trace":"private"}',
+     "invalid_request","Invalid video request. Check source links, size, frame rate and duration.",False),
+    ("unknown",400,'{"error":{"code":"private","message":"private"}}',
+     "invalid_request","Invalid video request. Check source links, size, frame rate and duration.",False),
+    ("broken",400,'{"error":{"message":"private"',
+     "invalid_request","Invalid video request. Check source links, size, frame rate and duration.",False),
+    ("limited",429,'{"code":"content_policy_violation","message":"private"}',
+     "rate_limit_exceeded","Too many requests",True),
+    ("server",503,"private","server_error","Task request failed",True),
+):
+    case("portable error "+label, "native/error", [
+        dict(path="/muse/v1/videos"),
+        dict(httpStatus=status,code=code if retry else "invalid_request",message=message,retryable=retry),
+    ],dict(error=dict(code=code,message=public,retryable=retry)))
 print(json.dumps(dict(cases=new)))

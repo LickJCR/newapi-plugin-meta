@@ -1,0 +1,40 @@
+Meta 2.3.3 | 2026-12-21 UTC+8 | stock Docker with local simulator only
+plugin.js sha256 d2fac990ecb06738afdd93d7791aaa13d56c04f450899a4bd44958312c7f4d04
+
+rc.47
+PASS original upload d2fac990ecb06738afdd93d7791aaa13d56c04f450899a4bd44958312c7f4d04 tasks
+PASS muse-image-1.0 two 200 10000
+PASS muse-image-1.0 partial 200 5000
+PASS muse-image-1.0 inline 200 5000
+PASS muse-image-1.0 pair 200 5000
+PASS muse-image-1.0 empty 400 0
+PASS muse-image-1.0 bad-input 400 0
+PASS muse-image-2.0 two 200 10000
+PASS muse-image-2.0 partial 200 5000
+PASS muse-image-2.0 inline 200 5000
+PASS muse-image-2.0 pair 200 5000
+PASS muse-image-2.0 empty 400 0
+PASS muse-image-2.0 bad-input 400 0
+PASS HTTP edit and extension, 2720000 reserved, 640000 settled
+PASS HTTP submit billing rejection, 402, no task id, zero net
+PASS HTTP async failure, 1360000 reserved, 1360000 refunded, stable after replay
+PASS only disposable containers, volumes and per-site images removed
+
+rc.53
+PASS original upload d2fac990ecb06738afdd93d7791aaa13d56c04f450899a4bd44958312c7f4d04 provider
+PASS muse-image-1.0 two 200 10000
+PASS muse-image-1.0 partial 200 5000
+PASS muse-image-1.0 inline 200 5000
+PASS muse-image-1.0 pair 200 5000
+PASS muse-image-1.0 empty 422 0
+PASS muse-image-1.0 bad-input 400 0
+PASS muse-image-2.0 two 200 10000
+PASS muse-image-2.0 partial 200 5000
+PASS muse-image-2.0 inline 200 5000
+PASS muse-image-2.0 pair 200 5000
+PASS muse-image-2.0 empty 422 0
+PASS muse-image-2.0 bad-input 400 0
+PASS HTTP edit and extension, 2720000 reserved, 640000 settled
+PASS HTTP submit billing rejection, 402, no task id, zero net
+PASS HTTP async failure, 1360000 reserved, 1360000 refunded, stable after replay
+PASS only disposable containers, volumes and per-site images removed
