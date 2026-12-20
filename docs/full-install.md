@@ -156,6 +156,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://meta.example.com/api/status
 | 本机检查 | `sudo ./meta check` | 检查数据、服务和双域路由 |
 | 拉最新主分支升级 | `sudo ./meta upgrade --latest` | 确认后临时克隆指定仓库 main，打印提交并升级 |
 | 按本地代码升级 | `sudo ./meta upgrade` | 校验本地包后升级，适合固定版本 |
+| [授权双字节探测](video-range.md#只取前两个字节) | `sudo ./meta probe-key --channel 7` | 可选。把 7 换成站长自己的 Meta 官方渠道编号，按提示输入同一官方 Key。存放在资源目录外，普通备份不包含它 |
+| 开启独立 IPv6 探测 | `sudo ./meta upgrade --manual --playback on --probe-origin ipv6` | 先授权并确认资源容器能走 IPv6。允许容器自行直连时可用 direct，关闭用 off。不会继承原版渠道代理 |
 | 看播放缓冲 | `sudo ./meta playback-stats` | 只读进程统计。重启后归零，详见[字段说明](video-range.md#查看效果) |
 | 关闭播放缓冲 | `sudo ./meta upgrade --manual --playback off` | 沿用当前代码重建配套服务，保留后台和单段下载。重新开启把 `off` 换成 `on` |
 | 备份 | `sudo ./meta backup` | 打印新建的 .tar 绝对路径 |
@@ -227,6 +229,10 @@ sudo ./meta check
 ```
 
 这个命令保留原版后台，使用本机代码构建新资源服务。重新接入反代，核对证书、站内令牌和原版插件。后续第一次自动管理原有渠道时带上 `sudo ./meta upgrade --channel 7`，编号换成自己的，也可继续手动维护。
+
+### 专用探测授权
+
+`probe-key` 的文件保存在宿主机 `/etc/newapi-meta-probes/<站点标识>/`。仅当开启专用探测时才挂给 Resources。凭据不会随资源备份导出。原站升级沿用开关，空目录恢复需重新授权、指定出口和验证。要保留站点但移除授权，先执行 `sudo ./meta upgrade --manual --probe-origin off`，再检查该容器不再挂载 `/run/meta-probes`。卸载也会保留外部密钥文件。请从密钥管理器保管原件，按需单独清理这个站点的密钥。参见[启用、验证与停用步骤](video-range.md#只取前两个字节)。
 
 ### 卸载与装回
 

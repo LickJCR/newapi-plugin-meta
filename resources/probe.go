@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: MIT
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+)
+
+type probeResult int
+
+const (
+	probeFallback probeResult = iota
+	probeStarted
+	probeSent
+)
+
+func fullPlayback(r *http.Request) bool {
+	for _, name := range []string{"If-Range", "If-Match", "If-None-Match", "If-Modified-Since", "If-Unmodified-Since"} {
+		if len(r.Header.Values(name)) != 0 {
+			return false
+		}
+	}
+	for _, v := range r.Header.Values("Cache-Control") {
+		if strings.Contains(strings.ToLower(v), "no-store") {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *play) matchesOrigin(h http.Header) bool {
+	return !s.probe || s.originTag == sha256.Sum256([]byte(videoName(h)))
+}
+
+func (s *play) failedOnce() bool {
+	s.pool.Lock()
+	defer s.pool.Unlock()
+	return s.failed
+}
+
+// Channel zero is assigned by capture before management sync. No probing
+// other accounts to find a matching credential on a multi-channel site.
+func (a *app) probeChannel(ctx context.Context, k playKey) int64 {
+	if k.channel > 0 {
+		return k.channel
+	}
+	var n int64
+	if a.db.QueryRowContext(ctx, `select s.channel_id from sites s join sites zero
+      on zero.channel_id=0 and s.main=zero.main and s.compat=zero.compat
+      where s.channel_id>0 and (select count(*) from sites where channel_id>0)=1`).Scan(&n) != nil {
+		return 0
+	}
+	return n
+}
+
+func safeHeaders(src http.Header) http.Header {
+	h := make(http.Header)
+	for _, k := range []string{"Content-Type", "ETag", "Last-Modified", "Content-Disposition", "Content-Security-Policy", "Cross-Origin-Resource-Policy", "Referrer-Policy", "X-Content-Type-Options"} {
+		if val := src.Get(k); val != "" {
+			h.Set(k, val)
+		}
+	}
+	return h
+}
+
+func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *play) probeResult {
+	p := s.pool
+	reject := func(code int) probeResult {
+		switch code {
+		case 401, 403, 404, 410, 429:
+			p.count("probe_denied", 1)
+		default:
+			p.count("probe_errors", 1)
+			code = 503
+		}
+		s.invalidate("errors")
+		s.finish(false)
+		fail(w, code)
+		return probeSent
+	}
+	channel := a.probeChannel(s.ctx, s.key)
+	if channel == 0 {
+		p.count("probe_unknown_channel", 1)
+		return probeFallback
+	}
+	credential := p.origin.credential(channel)
+	if credential == "" {
+		p.count("probe_key_missing", 1)
+		return probeFallback
+	}
+	// Use only the server-supplied filename of the authenticated original
+	// artifact. Never take a provider ID or link from a caller or SQLite.
+	ctx, cancel := context.WithTimeout(s.ctx, 12*time.Second)
+	defer cancel()
+	p.count("head_checks", 1)
+	p.count("probe_heads", 1)
+	head, err := a.playOrigin(ctx, r, "HEAD", "")
+	if err != nil {
+		return reject(503)
+	}
+	head.Body.Close()
+	if head.StatusCode == 405 || head.StatusCode == 501 {
+		return probeFallback
+	}
+	if head.StatusCode != 200 {
+		return reject(head.StatusCode)
+	}
+	id := videoName(head.Header)
+	if id == "" || !videoRepresentation(head) || head.ContentLength < 2 {
+		p.count("probe_unknown_media", 1)
+		return probeFallback
+	}
+	cdn, status := p.origin.metadata(s.ctx, id, credential, p)
+	if status == 0 || status == 405 || status == 501 {
+		return probeFallback
+	}
+	if status != 200 {
+		return reject(status)
+	}
+	if r.Context().Err() != nil && !s.hasFollowers() {
+		p.count("client_stops", 1)
+		s.finish(false)
+		return probeSent
+	}
+	res, err := p.origin.media(s.ctx, p, id, credential, cdn)
+	if err != nil {
+		return reject(503)
+	}
+	if res.ProtoMajor == 2 {
+		p.count("probe_http2", 1)
+	} else {
+		p.count("probe_http1", 1)
+	}
+	if !validProbeBody(res, head) {
+		res.Body.Close()
+		return reject(res.StatusCode)
+	}
+	prefix, err := readPrefix(res.Body)
+	if err != nil {
+		res.Body.Close()
+		return reject(503)
+	}
+	p.count("origin_bytes", 2)
+	p.count("probe_body_bytes", 2)
+	// The authorized HEAD defines the representation. Never forward CDN
+	// response headers, Set-Cookie or a provider task identifier.
+	h := safeHeaders(head.Header)
+	h.Del("Content-Disposition")
+	s.originTag = sha256.Sum256([]byte(id))
+	// Only HTTP/2 can keep the stream open with a small per-stream receive
+	// window. Do not reserve a full allocation for the two-byte response.
+	if res.StatusCode == 200 && res.ProtoMajor == 2 && head.ContentLength > 2 && s.key.private == nil &&
+		s.begin(head.ContentLength, h, 2, prefix) {
+		go s.fill(res.Body)
+		return probeStarted
+	}
+	res.Body.Close()
+	if res.StatusCode == 206 {
+		p.count("native_206", 1)
+		p.count("probe_native", 1)
+	} else {
+		p.count("probe_stops", 1)
+		p.count("probe_unread_bytes", head.ContentLength-2)
+	}
+	if status := a.owns(r.Context(), c, s.key.task); status != 0 {
+		return reject(status)
+	}
+	s.handoff()
+	s.cancel()
+	for k := range h {
+		w.Header().Set(k, h.Get(k))
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Length", "2")
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-1/%d", head.ContentLength))
+	w.WriteHeader(206)
+	n, e := w.Write(prefix)
+	p.count("served_bytes", int64(n))
+	if e == nil && n == 2 {
+		p.count("old_prefix_bytes", 2)
+	} else {
+		p.count("client_stops", 1)
+	}
+	return probeSent
+}
+
+func (s *play) hasFollowers() bool {
+	s.pool.Lock()
+	defer s.pool.Unlock()
+	return s.refs > 1
+}

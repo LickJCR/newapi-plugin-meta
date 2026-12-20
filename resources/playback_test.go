@@ -20,6 +20,7 @@ const playURL = "/v1/videos/task_clip/content"
 const playAlt = "/v1/tasks/task_clip/artifacts/video/content"
 
 type playTest struct {
+	disposition atomic.Value
 	*app
 	data                                                                            []byte
 	gets, heads, models, tasks, rev, headStatus, taskStatus, revoked, native, short atomic.Int32
@@ -57,6 +58,9 @@ func playbackFixture(t *testing.T, l playLimits, stall bool) *playTest {
 		case playURL, playAlt:
 			h := w.Header()
 			h.Set("Content-Type", "video/mp4")
+			if v := f.disposition.Load(); v != nil {
+				h.Set("Content-Disposition", v.(string))
+			}
 			h.Set("ETag", fmt.Sprintf("\"v%d\"", f.rev.Load()))
 			h.Set("Content-Length", strconv.Itoa(len(f.data)))
 			h.Set("Set-Cookie", "forbidden")

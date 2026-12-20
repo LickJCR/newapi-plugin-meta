@@ -102,7 +102,54 @@ def network(container, requested):
     return cid, requested
 
 
+PROBE_ROOT = Path("/etc/newapi-meta-probes")
+
+
+def probe_folder(cfg, create=False):
+    require(re.fullmatch("[0-9a-f]{20}", cfg["site"]), "站点标识错误")
+    folder = PROBE_ROOT / cfg["site"]
+    for parent in (PROBE_ROOT, folder):
+        if create and not parent.exists():
+            parent.mkdir(mode=0o700)
+            if parent == folder:
+                os.chown(parent, 0, 65532)
+                parent.chmod(0o750)
+        require(
+            parent.is_dir() and not parent.is_symlink() and parent.stat().st_uid == 0
+            and not (parent.stat().st_mode & 0o027),
+            "请先在本机用 sudo ./meta probe-key --channel 渠道编号 保存独立凭据",
+        )
+    return folder
+
+
+def probe_mount(cfg, res, networks):
+    mode = cfg.get("probe_origin", "off")
+    if mode == "off" or cfg.get("playback", "on") == "off":
+        return
+    directory = probe_folder(cfg)
+    credential = False
+    for f in directory.iterdir():
+        require(re.fullmatch(r"channel-[1-9][0-9]*[.]key", f.name)
+                and not f.is_symlink() and f.is_file() and f.stat().st_uid == 0
+                and f.stat().st_gid == 65532 and f.stat().st_mode & 0o777 == 0o440,
+                "探测目录只能包含受限的渠道密钥文件")
+        credential = True
+    require(credential, "请先用 probe-key 配置渠道授权")
+    res["volumes"].append(dict(type="bind", source=str(directory), target="/run/meta-probes",
+                               read_only=True, bind={"create_host_path": False}))
+    res["environment"]["META_PROBE_ORIGIN"] = mode
+    if mode == "ipv6":
+        # Dedicated IPv6-only egress. Keep the existing IPv4 route and do not
+        # attach Resources to the stock host's private database network.
+        networks["probe6"] = dict(enable_ipv6=True, enable_ipv4=False)
+        if isinstance(res["networks"], list):
+            res["networks"].append("probe6")
+        else:
+            res["networks"]["probe6"] = {}
+
+
 def check_cfg(cfg):
+    require(cfg.get("probe_origin", "off") in ("direct", "ipv6", "off"), "探测出口无效")
     require(cfg.get("playback", "on") in ("on", "off"), "播放缓冲开关无效")
     require(re.fullmatch("[0-9a-f]{20}", cfg["site"]), "站点标识错误")
     for k in ("main", "compat"):
@@ -395,6 +442,7 @@ def artifacts(root, cfg, repo, image):
         )
         res["environment"].update(NEW_API_URL="http://newapi", NEW_API_SOCKET="/run/link/newapi.sock")
         res["volumes"].append(str(link) + ":/run/link:ro")
+    probe_mount(cfg, res, networks)
     dump(root / "compose.json", dict(services=dict(resources=res, edge=edge), networks=networks))
     compose(root, cfg, "config", "-q")
     docker(

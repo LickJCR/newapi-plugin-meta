@@ -13,7 +13,8 @@ import (
 
 // Only a single, unconditional byte range can start or join a playback.
 // Everything else retains the existing proxy semantics (including If-Range).
-func playSpec(r *http.Request) string {
+func playSpec(r *http.Request) string { return rangeSpec(r, false) }
+func rangeSpec(r *http.Request, allowNoStore bool) string {
 	if r.Method != "GET" || r.ContentLength != 0 || len(r.Header.Values("Range")) != 1 {
 		return ""
 	}
@@ -23,7 +24,7 @@ func playSpec(r *http.Request) string {
 		}
 	}
 	for _, v := range r.Header.Values("Cache-Control") {
-		if strings.Contains(strings.ToLower(v), "no-store") {
+		if !allowNoStore && strings.Contains(strings.ToLower(v), "no-store") {
 			return ""
 		}
 	}
@@ -68,7 +69,14 @@ func (a *app) playIdentity(r *http.Request, c caller, id string) (playKey, bool)
 func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id string) {
 	p := a.playback
 	spec := playSpec(r)
-	if p == nil || spec == "" {
+	// An unconditional full GET immediately following the probe may consume
+	// the same authorized stream. A cold full download remains a normal GET.
+	full := p != nil && p.origin != nil && r.Method == "GET" && r.ContentLength == 0 && len(r.Header.Values("Range")) == 0 && fullPlayback(r)
+	private := p != nil && p.origin != nil && spec == "" && rangeSpec(r, true) == "0-1"
+	if private {
+		spec = "0-1"
+	}
+	if p == nil || (spec == "" && !full) {
 		a.videoContent(w, r)
 		return
 	}
@@ -80,8 +88,17 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 	}
 	// Recheck the task every time. Reserve the reader first so origin
 	// validation can finish even during a short pause between requests.
-	s, leader := p.acquire(key)
+	if private {
+		key.private = new(byte)
+	}
+	if spec == "0-1" {
+		p.count("probe_requests", 1)
+	}
+	s, leader := p.attach(key, full)
 	if s == nil {
+		if spec == "0-1" && p.origin != nil {
+			p.count("probe_fallbacks", 1)
+		}
 		p.count("bypass", 1)
 		a.videoContent(w, r)
 		return
@@ -102,7 +119,23 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 		return
 	}
 	if leader {
-		if !a.openPlayback(w, r, s, spec) {
+		if spec == "0-1" && p.origin != nil {
+			switch a.openProbe(w, r, c, s) {
+			case probeSent:
+				return
+			case probeStarted: // The bounded origin reader is ready.
+			default:
+				p.count("probe_fallbacks", 1)
+				if private {
+					s.finish(false)
+					a.videoContent(w, r)
+					return
+				}
+				if !a.openPlayback(w, r, s, spec) {
+					return
+				}
+			}
+		} else if !a.openPlayback(w, r, s, spec) {
 			return
 		}
 	} else {
@@ -112,6 +145,10 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 			return
 		}
 		if s.headers == nil {
+			if s.failedOnce() {
+				fail(w, 503)
+				return
+			}
 			p.count("bypass", 1)
 			a.videoContent(w, r)
 			return
@@ -154,12 +191,7 @@ func (a *app) openPlayback(w http.ResponseWriter, r *http.Request, s *play, spec
 	_, last, valid := videoInterval(spec, res.ContentLength)
 	if valid && videoRepresentation(res) && res.ContentLength <= p.limits.clip {
 		// Do not retain the request, cookies, delegated URLs or origin IDs.
-		h := make(http.Header)
-		for _, name := range []string{"Content-Type", "ETag", "Last-Modified", "Content-Disposition", "Content-Security-Policy", "Cross-Origin-Resource-Policy", "Referrer-Policy", "X-Content-Type-Options"} {
-			if v := res.Header.Get(name); v != "" {
-				h.Set(name, v)
-			}
-		}
+		h := safeHeaders(res.Header)
 		if s.start(res.ContentLength, h, last+1) {
 			go s.fill(res.Body)
 			return true
@@ -203,7 +235,7 @@ func (a *app) confirmPlayback(w http.ResponseWriter, r *http.Request, s *play) b
 		}
 		return false
 	}
-	same := videoRepresentation(res) && res.ContentLength == int64(len(s.data))
+	same := videoRepresentation(res) && res.ContentLength == s.size && s.matchesOrigin(res.Header)
 	for _, name := range []string{"Content-Type", "Last-Modified", "ETag"} {
 		same = same && res.Header.Get(name) == s.headers.Get(name)
 	}
@@ -237,17 +269,24 @@ func (s *play) serve(w http.ResponseWriter, r *http.Request, spec string, leader
 	}
 	h.Set("Cache-Control", "private, no-store")
 	h.Set("Accept-Ranges", "bytes")
-	size := int64(len(s.data))
+	size := s.size
 	first, last, ok := videoInterval(spec, size)
+	if spec == "" {
+		first, last, ok = 0, size-1, true
+	}
 	if !ok {
 		h.Set("Content-Range", fmt.Sprintf("bytes */%d", size))
 		h.Set("Content-Length", "0")
 		w.WriteHeader(416)
 		return
 	}
-	h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", first, last, size))
 	h.Set("Content-Length", strconv.FormatInt(last-first+1, 10))
-	w.WriteHeader(206)
+	if spec == "" {
+		w.WriteHeader(200)
+	} else {
+		h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", first, last, size))
+		w.WriteHeader(206)
+	}
 	if err := s.write(r.Context(), w, first, last+1); err != nil {
 		if r.Context().Err() != nil {
 			p.count("client_stops", 1)

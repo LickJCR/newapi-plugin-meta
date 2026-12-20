@@ -16,6 +16,22 @@ unset NEW_API_TOKEN
 
 离线可执行 `(cd resources && go test -race ./...)` 和 `python3 -B -m unittest discover -s tests -p 'test_*.py'`。下文两套端到端回归都会将模拟源从原生 206 切换为整片 200，验证双域名分段、越界和跨 Key 拦截。
 
+### 复测两个字节
+
+`video_probe.py` 只读，不会下生成任务。使用自己的两个站点、合法站内 Key 和一条仍可下载的旧任务。先用 [get 命令](../docs/video-range.md#用现有任务继续下载) 下载一份同任务的基准 MP4，等 30 秒并检查 `sudo ./meta playback-stats` 的 entries 与 loading 均为 0。站长先确认 `probe_enabled` 为 true。以下例子需要 Python 3 与 requests，环境变量只在本机临时使用。
+
+```bash
+read -rsp "站内 Key " NEW_API_TOKEN
+export NEW_API_TOKEN
+read -rp "任务号 " TASK
+python3 -B tests/video_probe.py api.example.com meta.example.com "$TASK" ./reference.mp4 --rounds 20
+unset NEW_API_TOKEN
+```
+
+程序交替访问两域，验证 HTTP 206、范围、长度、私有策略和真实前两字节，间隔 2.5 秒。加 `--no-store` 可另测立即停止。前后读取聚合统计，排除并发背景访问。在测试窗口同时累计原版与 Resources 各自通往 Meta 的接口接收字节，区分应用正文和 TLS 读取量。避免将 CDN、代理和网关重复计数。检查 `probe_stops`、`probe_native`、`probe_fallbacks`、`probe_errors` 及原版认证 HEAD 对应的请求号。不能只看原版容器的流量。
+
+离线执行 `(cd resources && go test -race -count=3 ./...)`。新用例用受控 TLS 回环服务复现 CDN 206、忽略 Range、错位范围、鉴权失效、HTTP/1.1、HTTP/2、模糊渠道与密钥权限、跨 Key 隔离、八路探测和接续播放。不需要官方 Key 或关闭证书校验。
+
 ### 怎样比较播放前后的流量
 
 1. 选择一条还可下载的自有视频，大小在 1 至 32 MiB 之间。先用 [get](../docs/video-range.md#用现有任务继续下载) 将完整文件保存到受保护的临时目录。基准文件只下载一次，不计入测试窗口。指定两个真正受你控制的域名，使用同一把有读取权限的短期站内 Key，不要把 Key 放进命令行或仓库。
@@ -32,6 +48,27 @@ unset NEW_API_TOKEN
 顺序组先取前两个字节，再从两个域名交替请求 10 段各 64 KiB。并发组同时读 5 段。脚本检查状态、范围、no-store 和逐字节内容，输出各段耗时。对于忽略范围的完整 200 源且在同一次有效播放内，期望 `media_gets` 和 `starts` 各增加 1，后续每段都应有 `head_checks`。若探测后延迟超过 2 秒，第一次流可能已释放。真正支持 206 时以响应正确为准，允许多次 GET。
 
 要比较链路实际收发量，选用只承载该上游的接口、空闲窗口或独立测试站。在每组前后读取同一接口 IPv6 接收计数。另按相同时间窗口将原版下载 GET 的请求编号与 `context canceled` 错误编号匹配。不要把整个站点的取消都算到视频上。无专用接口时请仅报告应用统计。`estimated_saved_bytes` 是按旧算法推算的正文差值，不代表网卡实测。[一次双域验收](../docs/history/38-双域播放缓冲与回源对照.md)
+
+### 在 Linux Docker 主机复核 IPv6 接收量
+
+仅适用于两个容器各有独立网络命名空间、对 Meta 使用 IPv6 的站点。下面是只读命令，用 `sudo docker ps` 查到的原版容器名和 Resources 容器名替换两个示例名。只使用自己负责的主机。运行前先确认两个容器没有共享同一个网络命名空间，否则会重复计数。
+
+```bash
+sudo sh -s -- example-newapi example-newapi-meta-resources <<'MEASURE'
+set -eu
+stock="$1"
+resources="$2"
+for name in "$stock" "$resources"; do
+    pid=$(docker inspect -f '{{.State.Pid}}' "$name")
+    test "$pid" -gt 0
+    printf '%s pid=%s ' "$name" "$pid"
+    awk '$1=="Ip6InOctets" && FILENAME !~ /\/lo$/ {sum+=$2; seen++}
+         END {if (!seen) exit 1; printf "rx=%.0f B\n", sum}' /proc/"$pid"/net/dev_snmp6/*
+done
+MEASURE
+```
+
+在会话为空时抄下两个 rx。执行上面的客户端探测，等待 3 秒，确认会话再次为空后重复运行。两次的 PID 要一一对应，计数要递增或不变。将各自的差值相加，再除以独立探测的总次数。这个读数包括同一时间窗内所有非回环接口的 IPv6 接收开销。若还有其他业务、使用 IPv4 或流量从别处进入，不能用它单独算出 Meta 流量。出现异常时再按请求编号检查原版下载 HEAD 和 GET 的日志。不要公开令牌、签名地址或原始日志。[样本和完整口径](../docs/history/39-视频双字节探测与用量验证.md)
 
 ## 跟着首页从基础版升级到完整版
 

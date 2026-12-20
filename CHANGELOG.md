@@ -2,6 +2,8 @@
 
 2026-12-20，时间均按 UTC+8 记录。[详细开发记录](docs/history/README.md) 包含中间失败、环境操作和证据来源。
 
+**完整版双字节探测**　只更新现有 Resources 与管理工具。对授权渠道优先核对官方 CDN，必要时控制官方内容接口的接收窗口，并让后续播放接上原流。增加 CDN 与凭据隔离、按渠道只读挂载、主动结束和用量统计。默认关闭。保留 2.3.1 JS、Caddy、原版宿主与资源表。[站长操作](docs/video-range.md#只取前两个字节) · [真实双域验收](docs/history/39-视频双字节探测与用量验证.md)
+
 **完整版播放缓冲**　两个已配置域名共用一次授权播放，支持并发定位、前缀探测暂停、限额、超时回收、逐次校验和聚合统计。使用 `./meta playback-stats` 检查，通过 `upgrade --manual --playback off` 关闭。保留原版 New API、Caddy、2.3.1 插件及既有资源表。[使用与限制](docs/video-range.md#播放缓冲) · [测试记录](docs/history/38-双域播放缓冲与回源对照.md)
 
 **完整版视频分段下载**　更新 Meta Resources，在站内鉴权后为两域名补齐单段 Range、HEAD、If-Range 和 416。客户端 `get --resume` 校验重叠内容后续传。原版宿主、插件 2.3.1、表结构及价格不变。[升级与使用](docs/video-range.md)

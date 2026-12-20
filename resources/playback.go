@@ -14,6 +14,7 @@ import (
 type playKey struct {
 	user, token, channel int64
 	task, kind           string
+	private              *byte // One-shot no-store requests cannot join or be joined.
 }
 
 type playLimits struct {
@@ -38,10 +39,12 @@ type playPool struct {
 	sessions       map[playKey]*play
 	fetching       map[int64]bool
 	reserved, peak int64
+	origin         *probeOrigin
 	stats          map[string]int64
 }
 
 type play struct {
+	originTag                          [32]byte // identity check for an authenticated HEAD, without keeping the filename
 	pool                               *playPool
 	key                                playKey
 	ctx                                context.Context
@@ -49,7 +52,8 @@ type play struct {
 	ready, changed                     chan struct{}
 	headers                            http.Header
 	data                               []byte
-	available, want                    int64
+	available, want, size              int64
+	probe                              bool
 	refs                               int
 	loading, retired, failed           bool
 	idleTimer, hardTimer, timeoutTimer *time.Timer
@@ -89,9 +93,14 @@ func (p *playPool) snapshot() dict {
 		"invalidated", "errors", "timeouts", "denied", "bypass", "native_206",
 		"head_checks", "task_checks", "origin_bytes", "served_bytes", "client_stops",
 		"direct_bytes", "direct_early_closes",
+		"probe_requests", "probe_fallbacks", "probe_denied", "probe_errors", "probe_heads",
+		"probe_metadata", "probe_cdn", "probe_content", "probe_native", "probe_http2", "probe_http1",
+		"probe_resumes", "probe_stops", "probe_body_bytes", "probe_transport_bytes", "probe_unread_bytes",
+		"probe_cdn_skipped", "probe_key_missing", "probe_unknown_channel", "probe_unknown_media",
 	} {
 		out[k] = p.stats[k]
 	}
+	out["probe_enabled"] = p.origin != nil
 	return out
 }
 
@@ -99,12 +108,19 @@ func (p *playPool) snapshot() dict {
 // before we know whether the server honors Range. A waiter cannot read data
 // until its own authenticated origin checks have succeeded.
 func (p *playPool) acquire(k playKey) (*play, bool) {
+	return p.attach(k, false)
+}
+
+func (p *playPool) attach(k playKey, existingOnly bool) (*play, bool) {
 	p.Lock()
 	defer p.Unlock()
 	if p.ctx.Err() != nil {
 		return nil, false
 	}
 	if s := p.sessions[k]; s != nil {
+		if existingOnly && !s.probe {
+			return nil, false
+		}
 		s.refs++
 		if s.idleTimer != nil {
 			s.idleTimer.Stop()
@@ -112,7 +128,7 @@ func (p *playPool) acquire(k playKey) (*play, bool) {
 		}
 		return s, false
 	}
-	if len(p.sessions) >= p.limits.entries || len(p.fetching) >= p.limits.streams || p.fetching[k.user] || p.reserved >= p.limits.total {
+	if existingOnly || len(p.sessions) >= p.limits.entries || len(p.fetching) >= p.limits.streams || p.fetching[k.user] || p.reserved >= p.limits.total {
 		return nil, false
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
@@ -144,7 +160,7 @@ func (s *play) notifyLocked() {
 
 func (s *play) freeLocked() {
 	if s.retired && s.refs == 0 && !s.loading && s.data != nil {
-		s.pool.reserved -= int64(len(s.data))
+		s.pool.reserved -= s.size
 		s.data = nil
 	}
 }
@@ -213,7 +229,12 @@ func (s *play) scheduleLocked() {
 			return
 		}
 		if s.loading {
-			p.stats["abandoned"]++
+			if s.probe && s.available == 2 && s.want == 2 {
+				p.stats["probe_stops"]++
+				p.stats["probe_unread_bytes"] += s.size - 2
+			} else {
+				p.stats["abandoned"]++
+			}
 		} else {
 			p.stats["expired"]++
 		}
@@ -224,13 +245,25 @@ func (s *play) scheduleLocked() {
 // A non-bufferable response belongs to the original reader. Followers will
 // take the normal proxy path, including native partial responses and errors.
 func (s *play) start(size int64, h http.Header, end int64) bool {
+	return s.begin(size, h, end, nil)
+}
+
+// Reserve room for a subsequent seek, but keep only two bytes until it happens.
+func (s *play) begin(size int64, h http.Header, end int64, prefix []byte) bool {
 	p := s.pool
 	p.Lock()
 	defer p.Unlock()
 	if s.retired || size <= 0 || size > p.limits.clip || size > p.limits.total-p.reserved {
 		return false
 	}
-	s.data = make([]byte, size)
+	s.size = size
+	if prefix != nil {
+		s.probe = true
+		s.data = prefix
+		s.available = int64(len(prefix))
+	} else {
+		s.data = make([]byte, size)
+	}
 	p.reserved += size
 	p.peak = max(p.peak, p.reserved)
 	s.headers = h
@@ -283,14 +316,28 @@ func (s *play) finish(ok bool) {
 
 func (s *play) fill(body io.ReadCloser) {
 	p := s.pool
-	var offset int64
+	offset := s.available
 	ok := false
 	defer func() { body.Close(); s.finish(ok) }()
-	for offset < int64(len(s.data)) {
+	for offset < s.size {
 		p.Lock()
-		limit := min(int64(len(s.data)), offset+(32<<10))
-		if s.want <= p.limits.probe {
-			limit = min(limit, p.limits.probe)
+		limit := min(s.size, offset+(32<<10))
+		pauseAt := p.limits.probe
+		if s.probe {
+			pauseAt = 2
+			if s.want > 2 && len(s.data) == 2 && !s.retired {
+				expanded := make([]byte, s.size)
+				copy(expanded, s.data)
+				s.data = expanded
+				p.stats["probe_resumes"]++
+			}
+		}
+		if s.retired {
+			p.Unlock()
+			return
+		}
+		if s.want <= pauseAt {
+			limit = min(limit, pauseAt)
 			if offset >= limit {
 				ch := s.changed
 				p.stats["probe_pauses"]++
@@ -311,10 +358,13 @@ func (s *play) fill(body io.ReadCloser) {
 		offset += int64(n)
 		p.Lock()
 		p.stats["origin_bytes"] += int64(n)
+		if s.probe {
+			p.stats["probe_body_bytes"] += int64(n)
+		}
 		s.available = offset
 		s.notifyLocked()
 		p.Unlock()
-		if err != nil && (err != io.EOF || offset != int64(len(s.data))) {
+		if err != nil && (err != io.EOF || offset != s.size) {
 			return
 		}
 	}
@@ -341,9 +391,10 @@ func (s *play) write(ctx context.Context, w http.ResponseWriter, start, end int6
 		}
 		until := min(s.available, end, start+(32<<10))
 		if s.loading {
-			until = min(until, int64(len(s.data))-1)
+			until = min(until, s.size-1)
 		}
 		ch := s.changed
+		data := s.data
 		p.Unlock()
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -356,7 +407,7 @@ func (s *play) write(ctx context.Context, w http.ResponseWriter, start, end int6
 				return ctx.Err()
 			}
 		}
-		n, err := w.Write(s.data[start:until])
+		n, err := w.Write(data[start:until])
 		written += int64(n)
 		if err != nil {
 			return err

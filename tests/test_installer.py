@@ -260,6 +260,62 @@ class Offline(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_cfg(dict(cfg, **alt))
 
+    def test_probe_channel_prompt(self):
+        from manage import probe_key
+
+        directory = self.root / "probe"
+        directory.mkdir()
+        with patch("manage.probe_folder", return_value=directory), patch("os.geteuid", return_value=0), \
+             patch("os.fchown"), patch("sys.stdin.isatty", return_value=True), \
+             patch("getpass.getpass", return_value="fixture-test-key-only") as read_key, \
+             patch("builtins.input", side_effect=["", "-2", "invalid", "8"]), patch("builtins.print"):
+            for _ in range(3):
+                with self.assertRaises(ValueError):
+                    probe_key(self.cfg, None)
+            read_key.assert_not_called()
+            probe_key(self.cfg, None)
+            self.assertTrue((directory / "channel-8.key").is_file())
+            read_key.assert_called_once()
+        with patch("os.geteuid", return_value=0), patch("sys.stdin.isatty", return_value=False):
+            with self.assertRaisesRegex(ValueError, "--channel"):
+                probe_key(self.cfg, None)
+
+    def test_probe_config_and_backup(self):
+        from edge import probe_mount
+        from manage import probe_key
+        self.seed()
+        cfg = dict(self.cfg, probe_origin="ipv6")
+        check_cfg(cfg)
+        with self.assertRaises(ValueError):
+            check_cfg(dict(cfg, probe_origin="https://example.org"))
+        directory = self.root / "outside"
+        directory.mkdir()
+        fixture = "fixture-probe-credential-only"
+        with patch("manage.probe_folder", return_value=directory), patch("os.geteuid", return_value=0), \
+             patch("os.fchown"), patch("sys.stdin.isatty", return_value=True), \
+             patch("getpass.getpass", return_value=fixture), patch("builtins.print") as output:
+            probe_key(cfg, 7)
+            self.assertNotIn(fixture, str(output.call_args))
+        file = directory / "channel-7.key"
+        self.assertEqual(file.stat().st_mode & 0o777, 0o440)
+        self.assertEqual(file.read_text().strip(), fixture)
+        self.assertNotIn(fixture.encode(), snapshot(self.root, cfg, "test").read_bytes())
+        with patch("edge.probe_folder", return_value=directory):
+            for networks in (["resources"], {"gateway": {}}):
+                res = dict(volumes=[], environment={}, networks=networks)
+                net = {}
+                with patch("pathlib.Path.stat", return_value=Mock(st_mode=0o100440, st_uid=0, st_gid=65532)):
+                    probe_mount(cfg, res, net)
+                self.assertIn("probe6", res["networks"])
+                self.assertFalse(net["probe6"]["enable_ipv4"])
+                self.assertTrue(res["volumes"][0]["read_only"])
+                self.assertNotIn(fixture, json.dumps(res))
+            file.chmod(0o644)
+            with self.assertRaises(ValueError):
+                probe_mount(cfg, {}, {})
+        probe_mount(dict(cfg, playback="off"), {}, {})
+        probe_mount(dict(cfg, probe_origin="off"), {}, {})
+
     def test_release(self):
         version, digest = verify_release()
         self.assertRegex(version, r"^\d+\.\d+\.\d+$")

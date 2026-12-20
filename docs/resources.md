@@ -2,6 +2,8 @@
 
 **初次部署的站长**　推荐从[完整版安装和维护](full-install.md)开始。下文保留独立 Compose 和已有 Caddy 的手工做法。两套方式请选择一套管理同一站点。
 
+**只取前两个字节**　完整版可以额外启用[按渠道授权的探测](video-range.md#只取前两个字节)。这项功能默认关闭。启用后，资源服务会从宿主机只读目录读取对应的官方 Key，独立连接 Meta。原版渠道的代理设置不会自动应用到这条连接。该目录不属于 SQLite、资源备份和插件安装包。
+
 **视频分段与短时播放缓冲**　[同一份镜像](video-range.md#播放缓冲)在两个域名间合并同一把站内 Key 的分段请求。独立 Compose 部署在资源服务的 `environment` 下设置 `META_PLAYBACK: "on"` 或 `"off"`，按原编排重新构建和创建资源容器。查看统计请在同一 Compose 目录执行 `docker compose exec -T meta-resources /meta-resources playback-stats`。一键管理的站点请用 `./meta`，勿直接改生成的 Compose。
 
 **运行时只需一个独立的资源容器。** 内嵌 SQLite 放在挂载目录。New API 保留自己的用户、令牌、渠道、任务、价格和日志，资源容器不需要它的数据库地址、账号、表、视图或函数。资源服务按 [MIT](../resources/LICENSE) 提供。

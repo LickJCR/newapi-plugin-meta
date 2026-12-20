@@ -32,6 +32,7 @@ from edge import (
     network,
     owned,
     preflight,
+    probe_folder,
     run,
     scan,
     verify_host_bridge,
@@ -44,7 +45,7 @@ REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "plugin.js"
 UPSTREAM = "https://github.com/LickJCR/newapi-plugin-meta.git"
 DEFAULT = "/opt/newapi-meta"
-ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall", "playback-stats")
+ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall", "playback-stats", "probe-key")
 
 
 def parser():
@@ -66,6 +67,8 @@ def parser():
     )
     p.add_argument("--channel", type=int, help="已有官方 Meta 渠道的编号")
     p.add_argument("--playback", choices=("on", "off"), help="安装或升级时设置短时播放缓冲")
+    p.add_argument("--probe-origin", choices=("ipv6", "direct", "off"),
+                   help="授权后让 Resources 独立探测前两个字节，固定 IPv6、直连或关闭")
     p.add_argument("--manual", action="store_true", help="只部署配套服务，原版后台由站长自行设置")
     p.add_argument("--credentials-stdin", action="store_true", help="从标准输入读取临时认证 JSON")
     p.add_argument("--latest", action="store_true", help="从固定官方项目的 main 拉取新安装包并升级")
@@ -94,6 +97,36 @@ def credentials(args):
     user = ask("原版 New API 站长用户名")
     require(user, "用户名不能为空")
     return dict(username=user, password=getpass.getpass("站长密码（不回显） "))
+
+
+def probe_key(cfg, channel):
+    require(os.geteuid() == 0, "请使用 sudo 配置渠道探测授权")
+    if channel is None:
+        require(sys.stdin.isatty(), "请用 --channel 指定 Meta 官方渠道编号")
+        number = ask("Meta 官方渠道的数字编号")
+        require(number and re.fullmatch(r"[1-9][0-9]*", number), "渠道编号应为正整数")
+        channel = int(number)
+    require(channel > 0, "渠道编号应为正整数")
+    folder = probe_folder(cfg, create=True)
+    target = folder / f"channel-{channel}.key"
+    require(not target.is_symlink(), "密钥文件不能是软链接")
+    if sys.stdin.isatty():
+        secret = getpass.getpass(f"输入渠道 {channel} 的 Meta 官方 Key（不回显） ")
+    else:
+        secret = sys.stdin.buffer.read(4097).rstrip(b"\r\n").decode("ascii", "replace")
+    require(12 <= len(secret) <= 4095 and all(33 <= ord(c) <= 126 for c in secret), "密钥格式无效")
+    with tempfile.NamedTemporaryFile(dir=folder, delete=False) as fp:
+        temp = Path(fp.name)
+        try:
+            fp.write((secret + "\n").encode())
+            fp.flush()
+            os.fsync(fp.fileno())
+            os.fchown(fp.fileno(), 0, 65532)
+            os.fchmod(fp.fileno(), 0o440)
+            os.replace(temp, target)
+        finally:
+            temp.unlink(missing_ok=True)
+    print("已保存渠道只读凭据", target, "。该文件不随资源备份导出。")
 
 
 def verify_release():
@@ -352,6 +385,8 @@ def apply(root, cfg, args, restore=None):
                 # Record the old playback policy in the pre-upgrade backup.
                 if args.playback:
                     cfg["playback"] = args.playback
+                if args.probe_origin:
+                    cfg["probe_origin"] = args.probe_origin
                 if not (root / "site.json").exists():
                     persist()
                 if restore:
@@ -460,7 +495,7 @@ def main():
     try:
         args = parser().parse_args()
         if not args.action:
-            print("1 检测  2 安装  3 检查  4 升级  5 备份  6 验证备份  7 恢复  8 卸载")
+            print("1 检测  2 安装  3 检查  4 升级  5 备份  6 验证备份  7 恢复  8 卸载  9 播放统计  10 渠道探测授权")
             num = int(ask("选择操作"))
             require(1 <= num <= len(ACTIONS), "无效选项")
             args.action = ACTIONS[num - 1]
@@ -470,7 +505,7 @@ def main():
             "请使用 Python 3.9 和 SQLite 3.31 或更高版本",
         )
         require(
-            not args.channel or action in ("install", "upgrade") or args.recover,
+            args.channel is None or action in ("install", "upgrade", "probe-key") or args.recover,
             "本命令不接受 --channel",
         )
         require(not args.archive or action in ("verify", "restore"), "仅恢复和验证命令需要备份路径")
@@ -480,6 +515,7 @@ def main():
         require(not args.manual or action in ("install", "upgrade"), "手动模式仅用于安装和升级")
         require(not args.manual or not args.credentials_stdin, "手动模式不接受凭据")
         require(not args.playback or action in ("install", "upgrade"), "播放开关仅用于安装或升级")
+        require(not args.probe_origin or action == "upgrade", "请在配置 probe-key 后用 upgrade 选择出口")
         if args.latest:
             require(action == "upgrade", "--latest 仅用于升级")
             confirm(args, "从 " + UPSTREAM + " 下载并执行 main 最新版")
@@ -491,6 +527,8 @@ def main():
                     cmd.extend(["--channel", str(args.channel)])
                 if args.playback:
                     cmd.extend(["--playback", args.playback])
+                if args.probe_origin:
+                    cmd.extend(["--probe-origin", args.probe_origin])
                 for flag in ("--manual", "--credentials-stdin"):
                     if flag in sys.argv:
                         cmd.append(flag)
@@ -510,6 +548,10 @@ def main():
                 check_cfg(cfg)
                 owned(cfg)
                 require(not args.recover, "已有站点请直接 restore")
+                if action == "probe-key":
+                    require(cfg.get("initialized"), "请先完成安装")
+                    probe_key(cfg, args.channel)
+                    return
                 if args.channel and not cfg.get("channel") and action in ("install", "upgrade"):
                     cfg["channel"] = args.channel
                 for key in (

@@ -6,6 +6,7 @@ RUN go mod download && go mod verify
 COPY *.go ./
 RUN CGO_ENABLED=0 go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /meta-resources .
 FROM scratch
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /meta-resources /meta-resources
 USER 65532:65532
 EXPOSE 8080

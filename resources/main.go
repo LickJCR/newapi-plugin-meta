@@ -407,6 +407,13 @@ func main() {
 	switch os.Getenv("META_PLAYBACK") {
 	case "", "on":
 		a.playback = newPlayPool(ctx, defaultPlayLimits())
+		if mode := os.Getenv("META_PROBE_ORIGIN"); mode != "" && mode != "off" {
+			a.playback.origin, err = newProbeOrigin(a.playback, mode)
+			if err != nil {
+				log.Fatal(err)
+			}
+			defer a.playback.origin.transport.CloseIdleConnections()
+		}
 	case "off":
 	default:
 		log.Fatal("invalid META_PLAYBACK")
