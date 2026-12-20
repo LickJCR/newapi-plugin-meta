@@ -198,8 +198,8 @@ func patchLink(b []byte, host, id, primary, compat string) []byte {
 	}
 	return out
 }
-func (a *app) proxy(w http.ResponseWriter, r *http.Request, id string, creator *caller) {
-	rp := httputil.ReverseProxy{Transport: a.transport, FlushInterval: -1,
+func (a *app) reverseProxy() *httputil.ReverseProxy {
+	return &httputil.ReverseProxy{Transport: a.transport, FlushInterval: -1,
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.SetURL(a.base)
 			downstream(p.In, p.Out)
@@ -207,6 +207,9 @@ func (a *app) proxy(w http.ResponseWriter, r *http.Request, id string, creator *
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, e error) { fail(w, 503) },
 		ErrorLog:     log.New(io.Discard, "", 0),
 	}
+}
+func (a *app) proxy(w http.ResponseWriter, r *http.Request, id string, creator *caller) {
+	rp := a.reverseProxy()
 	if creator != nil || id != "" {
 		rp.ModifyResponse = func(resp *http.Response) error {
 			if resp.StatusCode/100 != 2 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") ||

@@ -30,6 +30,7 @@
 | 视频预扣、按有效用量结算、失败退款 | 支持 | 支持 | 支持 |
 | 创建即返回 `type`、`seconds` | 主站改用 `/muse/v1/videos` | 兼容域名用 `/v1/videos` | 兼容域名用 `/v1/videos` |
 | 用站内 Key 按任务号查进度和下载 | 主站 | 两个域名均可 | 两个域名均可 |
+| [成片断点续传与播放拖动](docs/video-range.md) | 取决于上游 | 取决于上游 | 两个域名都支持单段 Range，上游返回已知长度的整片时自动截取 |
 | 查询结果 `data.url` 自动跟随所用域名 | 不提供 | 不提供 | 配好双域名并同步后支持 |
 | 本站 `/v1/files` 上传、读取、删除和视频 `file_id` 引用 | 不提供 | 不提供 | 兼容域名支持 |
 | 本站 `GET /v1/videos` 分页历史 | 不提供 | 不提供 | 兼容域名支持 |
@@ -241,6 +242,12 @@ python3 scripts/muse.py create \
 
 ```bash
 python3 scripts/muse.py get --id 'task_示例' --out result.mp4
+```
+
+**下载中断时**，保留已有文件，使用同一任务号和文件名执行下面的命令。它检查已下载的内容，只续传剩余部分，不会再次提交生成。完整版站长需要[更新资源服务](docs/video-range.md)，插件仍为 2.3.1。播放器也要在每段请求上携带站内令牌。
+
+```bash
+python3 scripts/muse.py get --id 'task_示例' --out result.mp4 --resume
 ```
 
 测试结束后运行 `unset NEW_API_TOKEN` 清除本次终端中的令牌。

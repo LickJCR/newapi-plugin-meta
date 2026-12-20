@@ -19,6 +19,8 @@
 
 ## 入口对照
 
+已更新资源服务的完整版可在同一路径[恢复中断的下载、拖动播放](video-range.md)。每次读取都要携带站内令牌。
+
 | 查询 | 配齐后返回的 `data.url` |
 |---|---|
 | `GET https://gateway.example.com/v1/videos/task_demo` | `https://gateway.example.com/v1/videos/task_demo/content` |

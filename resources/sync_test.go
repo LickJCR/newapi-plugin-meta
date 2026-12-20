@@ -77,6 +77,9 @@ func TestOtherProvider(t *testing.T) {
 		case "/v1/tasks/task_other":
 			fmt.Fprint(w, `{"task_id":"task_other","platform":"other"}`)
 		case "/v1/videos/task_other/content":
+			if r.Header.Get("Range") != "bytes=2-3" {
+				t.Error("unrelated range changed")
+			}
 			fmt.Fprint(w, "other content")
 		case "/v1/videos":
 			b, e := bounded(r.Body, 4096)
@@ -102,10 +105,14 @@ func TestOtherProvider(t *testing.T) {
 	} {
 		r := httptest.NewRequest(tc.method, tc.path, strings.NewReader(payload))
 		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Range", "bytes=2-3")
 		w := httptest.NewRecorder()
 		a.ServeHTTP(w, r)
 		if w.Code != tc.code {
 			t.Fatalf("%s got %d", tc.path, w.Code)
+		}
+		if tc.path == "/v1/videos/task_other/content" && (w.Body.String() != "other content" || w.Header().Get("Accept-Ranges") != "") {
+			t.Error("unrelated response changed")
 		}
 	}
 	var n int

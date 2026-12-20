@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Small private client. It reads a New API token only."""
 import argparse, base64, json, os, re, sys, time
+from http.client import IncompleteRead
 from urllib.parse import urlsplit
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -10,25 +11,65 @@ M="muse-video-2.0"
 HOST=""
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args):return None
-def api(path, payload=None, output=None):
+def save_video(response, output, offset=None):
+    if not response.headers.get_content_type().startswith("video/"):
+        raise SystemExit("响应不是视频，已停止下载")
+    length = response.headers.get("Content-Length")
+    if length is not None and not re.fullmatch(r"[0-9]+", length):
+        raise SystemExit("视频长度无效")
+    expected = int(length) if length is not None else None
+    if offset is not None:
+        span = re.fullmatch(r"bytes ([0-9]+)-([0-9]+)/([0-9]+)", response.headers.get("Content-Range", ""))
+        if response.status != 206 or not span:
+            raise SystemExit("站点未返回有效分段，原文件保持不变。请检查完整版服务或换新文件名重新下载。")
+        first, last, total = map(int, span.groups())
+        if (first != max(0, offset - 65536) or last != total - 1 or total < offset
+                or expected != total - first):
+            raise SystemExit("分段范围或长度不匹配，已停止续传")
+        expected = total
+    elif response.status != 200:
+        raise SystemExit("未收到完整下载响应")
+    with output.open("xb" if offset is None else "r+b") as f:
+        if offset is not None:
+            if f.seek(0, os.SEEK_END) != offset:
+                raise SystemExit("本地文件正在变化，已停止续传")
+            f.seek(first)
+            # Some Meta responses have no validator. Verify up to 64 KiB of overlap.
+            existing = f.read(offset - first)
+            if len(existing) != offset - first or response.read(len(existing)) != existing:
+                raise SystemExit("已有文件和此任务不匹配，已停止续传")
+            f.seek(offset)
+        while True:
+            buf = response.read(262144)
+            if not buf:
+                break
+            if expected is not None and f.tell() + len(buf) > expected:
+                raise SystemExit("返回内容超过声明的长度，已停止下载")
+            f.write(buf)
+        if expected is not None and f.tell() != expected:
+            raise SystemExit("下载中断。用同一任务号和文件名执行 get --resume")
+    print("已下载", output, output.stat().st_size, "bytes")
+
+def api(path, payload=None, output=None, resume=False):
     req=Request(HOST+path, headers={"Authorization":"Bearer "+TOKEN,"Content-Type":"application/json","User-Agent":"NewAPIMeta/2.1"},
                 data=json.dumps(payload).encode() if payload is not None else None)
+    offset = None
+    if resume:
+        if output.is_symlink() or not output.is_file():
+            raise SystemExit("请用 --out 指定同一任务已下载的普通文件")
+        offset = output.stat().st_size
+        req.add_header("Range", f"bytes={max(0, offset - 65536)}-")
     try:
         with build_opener(NoRedirect()).open(req,timeout=180) as response:
             if output is None:return json.load(response)
-            if not response.headers.get_content_type().startswith("video/"):
-                raise SystemExit("响应不是视频，已停止下载")
-            with output.open("xb") as f:
-                while True:
-                    buf=response.read(262144)
-                    if not buf:break
-                    f.write(buf)
-            print("已下载",output,output.stat().st_size,"bytes")
+            save_video(response, output, offset)
     except HTTPError as e:
         print("网关 HTTP",e.code,file=sys.stderr)
         if e.code in (400,403,404,503):print("请检查渠道启用状态、上游密钥、模型权限、参数和网关额度。",file=sys.stderr)
         raise SystemExit(1)
-    except (URLError,TimeoutError) as e:
+    except (IncompleteRead, ConnectionError, URLError, TimeoutError):
+        if output is not None:
+            raise SystemExit("下载中断。保留已下载部分，用同一任务号和文件名执行 get --resume")
         raise SystemExit("网络异常。若刚提交，请先查看任务记录，避免重复计费。")
 def media(path):
     mime={".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp",".gif":"image/gif",
@@ -63,8 +104,11 @@ def run():
     p.add_argument("--edit",action="append",default=[],help="HTTPS 视频直链、网关任务 ID 或 24 fps MP4 文件")
     p.add_argument("--previous",help="HTTPS 视频直链、网关任务 ID 或 24 fps MP4 文件")
     p.add_argument("--out",type=Path)
+    p.add_argument("--resume",action="store_true",help="仅用于 get，核对同一任务的本地片段后接续下载")
     p.add_argument("--safety-id",help="不含个人信息的稳定终端用户标识")
     args=p.parse_args()
+    if args.resume and args.action != "get":
+        p.error("--resume 只能与 get 一起使用")
     global TOKEN,HOST
     target=os.environ.get("NEW_API_BASE_URL","").rstrip("/")
     parsed=urlsplit(target)
@@ -78,7 +122,7 @@ def run():
         print(json.dumps(res,ensure_ascii=False))
         if res.get("listed") is not True:raise SystemExit("上游模型列表未发现 Muse Video 2")
         return
-    if args.out and args.out.exists():raise SystemExit("指定文件已存在，请换一个输出路径")
+    if args.out and args.out.exists() and not args.resume:raise SystemExit("指定文件已存在，请换一个输出路径")
     endpoint="/muse/v1/videos" if args.meta else "/v1/videos"
     if args.action=="create":
         b={"prompt":args.prompt,"model":M,"duration":args.duration,"ratio":args.ratio}
@@ -108,7 +152,7 @@ def run():
             print("官方用量",json.dumps(usage,ensure_ascii=False))
             if "input_video_seconds" not in usage or "output_video_seconds" not in usage:
                 print("官方用量不完整，外链任务请核对余额与任务记录。",file=sys.stderr)
-            return api("/v1/videos/"+tid+"/content",output=args.out or Path(tid+".mp4"))
+            return api("/v1/videos/"+tid+"/content",output=args.out or Path(tid+".mp4"),resume=args.resume)
         if state=="failed":raise SystemExit(item.get("error",{}).get("code","视频生成失败"))
         time.sleep(5)
     raise SystemExit("本地等待超时，可用 get --id "+tid+" 继续查询")

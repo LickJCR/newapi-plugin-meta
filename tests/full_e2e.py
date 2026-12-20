@@ -209,7 +209,8 @@ class Customer:
         )
 
     def request(
-        self, path, key, method="GET", data=None, main=False, status=200, ctype="application/json"
+        self, path, key, method="GET", data=None, main=False, status=200, ctype="application/json",
+        byte_range=None,
     ):
         conf = json.loads((self.home / "site.json").read_text())
         host = self.main if main else self.compat
@@ -220,6 +221,8 @@ class Customer:
             "Content-Type": ctype,
             "X-Real-IP": "127.0.0.1",
         }
+        if byte_range is not None:
+            headers["Range"] = byte_range
         if conf["mode"] == "local":
             context = ssl.create_default_context(
                 cafile=str(self.home / "tls/caddy/pki/authorities/local/root.crt")
@@ -245,6 +248,8 @@ class Customer:
                 raise AssertionError((method, path[:15], status, r.status, reason))
             if "/key" in path:
                 assert r.headers.get("X-Meta-Binding") == "bound"
+            if byte_range is not None:
+                return r.headers, body
             if status != 200 or path.endswith("/content"):
                 return body
             return json.loads(body)
@@ -314,6 +319,14 @@ class Customer:
         return "/v1/files/" + result["id"]
 
     def generate(self, a):
+        # A new channel can take a cache sync to appear on the relay.
+        # Wait on a read, never retry the actual submission.
+        for _ in range(20):
+            if MODEL in {m["id"] for m in self.request("/v1/models", a)["data"]}:
+                break
+            time.sleep(0.5)
+        else:
+            raise AssertionError("video model not routed after provisioning")
         resp = self.request(
             "/v1/videos", a, "POST", dict(model=MODEL, prompt="usage-text", duration=4, ratio="16:9")
         )
@@ -344,6 +357,37 @@ class Customer:
             "PASS account sharing" if share else "PASS key isolation",
             "file, history, both download domains",
         )
+
+    def video_ranges(self, a, b, vp):
+        sample = (ROOT / "tests/samples/sample.mp4").read_bytes()
+        size = len(sample)
+        marker = self.folder / "state-meta/ignore-video-range"
+        path = vp + "/content"
+        for main in (True, False):
+            h, part = self.request(path, a, main=main, status=206, byte_range="bytes=7-26")
+            assert h.get("Content-Range") == f"bytes 7-26/{size}" and part == sample[7:27]
+        marker.touch()
+        try:
+            for main in (True, False):
+                def read(spec, status=206, key=a, method="GET"):
+                    return self.request(path, key, method, main=main, status=status, byte_range=spec)
+
+                h, body = read("bytes=0-1", 200, method="HEAD")
+                assert not body and h["Accept-Ranges"] == "bytes" and int(h["Content-Length"]) == size
+                h, first = read("bytes=0-8191")
+                assert h["Content-Range"] == f"bytes 0-8191/{size}" and len(first) == 8192
+                h, last = read("bytes=8192-")
+                assert h["Content-Range"] == f"bytes 8192-{size-1}/{size}" and first + last == sample
+                h, tail = read("bytes=-73")
+                assert tail == sample[-73:] and h["Content-Length"] == "73"
+                h, body = read(f"bytes={size}-", 416)
+                assert not body and h["Content-Range"] == f"bytes */{size}"
+                for method in ("GET", "HEAD"):
+                    h, _ = read("bytes=0-1", 404, b, method)
+                    assert not h.get("Content-Range")
+        finally:
+            marker.unlink()
+        print("PASS both hosts, native 206 and ignored Range, HEAD, resume, suffix, 416, key isolation")
 
     def ledger(self):
         with closing(self.admin()) as a:
@@ -436,6 +480,7 @@ class Customer:
         self.access(a, b, f, v, share=True)
         self.mode(uid, "token")
         self.access(a, b, f, v)
+        self.video_ranges(a, b, v)
         self.request(f, b, "DELETE", status=404)
         ledger = self.ledger()
         self.run("backup")

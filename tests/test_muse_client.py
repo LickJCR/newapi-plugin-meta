@@ -3,7 +3,9 @@ import contextlib
 import importlib.util
 import io
 import os
+from email.message import Message
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -17,6 +19,68 @@ env = {"NEW_API_BASE_URL": "https://gateway.example.org", "NEW_API_TOKEN": "mock
 
 
 class Client(unittest.TestCase):
+    @staticmethod
+    def video(body, status=206, span=None, length=None):
+        r = io.BytesIO(body)
+        r.status = status
+        r.headers = Message()
+        r.headers["Content-Type"] = "video/mp4"
+        r.headers["Content-Length"] = str(len(body) if length is None else length)
+        if span:
+            r.headers["Content-Range"] = span
+        return r
+
+    @patch.dict(os.environ, env)
+    @patch.object(muse, "build_opener")
+    def test_resume_verified_overlap_get_only(self, opener):
+        raw = b"abcdefghi" * 20000
+        offset = 112000
+        first = offset - 65536
+        with TemporaryDirectory() as folder:
+            dest = Path(folder) / "partial.mp4"
+            dest.write_bytes(raw[:offset])
+            opener.return_value.open.side_effect = [
+                io.BytesIO(b'{"status":"completed"}'),
+                self.video(raw[first:], span=f"bytes {first}-{len(raw)-1}/{len(raw)}"),
+            ]
+            args = ["muse.py", "get", "--id", "task_example", "--out", str(dest), "--resume"]
+            with patch("sys.argv", args), contextlib.redirect_stdout(io.StringIO()):
+                muse.run()
+            calls = [entry.args[0] for entry in opener.return_value.open.call_args_list]
+            self.assertEqual([req.get_method() for req in calls], ["GET", "GET"])
+            self.assertEqual(calls[-1].get_header("Range"), f"bytes={first}-")
+            self.assertEqual(dest.read_bytes(), raw)
+
+    def test_resume_refuses_unsafe_append(self):
+        with TemporaryDirectory() as folder:
+            dest = Path(folder) / "partial.mp4"
+            dest.write_bytes(b"abc")
+            for r in (self.video(b"abcdef", 200), self.video(b"abcdef"),
+                      self.video(b"ABCdef", span="bytes 0-5/6"),
+                      self.video(b"bcdef", span="bytes 1-5/6"),
+                      self.video(b"abcde", span="bytes 0-4/6"),
+                      self.video(b"abcdef", span="bytes 0-5/6", length=7)):
+                with self.assertRaises(SystemExit):
+                    muse.save_video(r, dest, 3)
+                self.assertEqual(dest.read_bytes(), b"abc")
+
+    def test_drop_then_resume_and_already_complete(self):
+        with TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            dest = Path(folder) / "partial.mp4"
+            with self.assertRaises(SystemExit):
+                muse.save_video(self.video(b"abc", 200, length=6), dest)
+            self.assertEqual(dest.read_bytes(), b"abc")
+            for offset in (3, 6):
+                muse.save_video(self.video(b"abcdef", span="bytes 0-5/6"), dest, offset)
+                self.assertEqual(dest.read_bytes(), b"abcdef")
+
+    @patch.object(muse, "api")
+    def test_resume_cannot_create(self, api):
+        with patch("sys.argv", ["muse.py", "create", "--resume"]), \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            muse.run()
+        api.assert_not_called()
+
     def test_invalid_external_link(self):
         for value in ("http://media.example.org/x", "https://127.0.0.1/x",
                       "https://test.local/x", "https://media.example.org:9000/x",

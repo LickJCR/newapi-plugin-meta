@@ -39,6 +39,7 @@ class Journey(Customer):
         main=False,
         status=200,
         ctype="application/json",
+        byte_range=None,
     ):
         host = self.main if main else self.compat
         ctx = ssl.create_default_context(
@@ -51,6 +52,8 @@ class Journey(Customer):
         headers = {"Content-Type": ctype, "Origin": "https://" + host}
         if key:
             headers["Authorization"] = "Bearer " + key
+        if byte_range is not None:
+            headers["Range"] = byte_range
         with closing(conn):
             if isinstance(data, dict):
                 data = json.dumps(data).encode()
@@ -63,6 +66,8 @@ class Journey(Customer):
                 except Exception:
                     reason = "no error code"
                 raise AssertionError((host, method, path[:12], status, r.status, reason))
+            if byte_range is not None:
+                return r.headers, body
             if status != 200 or path.endswith("/content"):
                 return body
             return json.loads(body)
@@ -526,6 +531,7 @@ for host, path in [(sys.argv[1], '/api/status'), (sys.argv[2], '/v1/files'), (sy
         self.ui("admin")
         self.mode(self.uid, "token")
         self.old_videos(a, b, paths, True)
+        self.video_ranges(a, b, paths[0])
         assert self.original_keys() == [a, b]
         self.delta(before)
         print("PASS five older jobs including one failure, same balances after reads", flush=True)

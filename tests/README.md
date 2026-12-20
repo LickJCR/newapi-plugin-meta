@@ -1,6 +1,20 @@
 # 复测说明
 
-所有测试只用合成输入。`samples` 是通过测试画面和合成声音生成的 4 秒 H.264/AAC 视频、PNG 和 WAV，不能用于证明生成质量。测试脚本不读取生产凭据。不要把真实 Key 放进此目录。
+隔离测试只用合成输入。`samples` 是通过测试画面和合成声音生成的 4 秒 H.264/AAC 视频、PNG 和 WAV，不能用于证明生成质量。不要把真实 Key 放进此目录。
+
+## 已有视频的断点续传和浏览器拖动
+
+下列两个脚本仅在明确指定的两个 HTTPS 站点读取已有任务。它们会下载真实文件并产生网络流量，不会提交生成。按[客户端说明](../docs/video-range.md)在 Bash 设置临时的 `NEW_API_TOKEN` 和 `TASK`，只使用可信域名和本人的可下载任务。Python 需要 requests。浏览器检查需要下节的 Node.js 和 Playwright，以及安装了 H.264 解码器的 Google Chrome。
+
+```bash
+python3 -B tests/video_range.py gateway.example.com meta.example.com "$TASK"
+node tests/video_seek.cjs gateway.example.com meta.example.com "$TASK"
+unset NEW_API_TOKEN
+```
+
+第一个脚本中断正常下载，随后从原偏移恢复，按 SHA-256 与整片及另一域名比对，另查 HEAD、首段、中段、尾段、越界、未认证与失效的 If-Range。第二个脚本使用临时浏览器上下文和本地测试页，媒体直接通过 HTTPS 加载。先跳到 80%，再回到 20%，用已解码画面的时间戳和网络响应验收。只给指定成片请求加站内 Key。浏览器可能复用已缓冲的内容，不要求每次拖动都有新请求。
+
+离线可执行 `(cd resources && go test -race ./...)` 和 `python3 -B -m unittest discover -s tests -p 'test_*.py'`。下文两套端到端回归都会将模拟源从原生 206 切换为整片 200，验证双域名分段、越界和跨 Key 拦截。
 
 ## 跟着首页从基础版升级到完整版
 

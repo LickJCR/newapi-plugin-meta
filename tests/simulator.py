@@ -140,6 +140,7 @@ class API(BaseHTTPRequestHandler):
     put(d)
     return self.reply(200,{k:v for k,v in d.items() if k not in ('mode','polls')})
   if d['status']!='completed':return self.error(409,'video_not_ready')
+  if (DIR/'ignore-video-range').exists():return self.reply(200,MOVIE)
   h={'Accept-Ranges':'bytes','ETag':'"'+hashlib.sha256(MOVIE).hexdigest()+'"'}
   if 'Range' in self.headers:
    m=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers['Range'])

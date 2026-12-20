@@ -210,6 +210,11 @@ func (a *app) videoRoute(w http.ResponseWriter, r *http.Request) bool {
 		}
 		return true
 	}
+	// A byte offset must never bypass the per-request owner and Key checks.
+	if path == "/v1/videos/"+id+"/content" || path == "/v1/tasks/"+id+"/artifacts/video/content" {
+		a.videoContent(w, r)
+		return true
+	}
 	if !taskPath.MatchString(path) {
 		id = ""
 	}
