@@ -1,0 +1,5 @@
+entry,case,model,input_tokens,cached_tokens,output_tokens,search_queries,images,input_seconds,output_seconds,debited_quota,refund_quota,net_quota
+main,generate,muse-video-2.0,0,0,0,0,0,0,4,160000,0,160000
+compat,extend,muse-video-2.0,0,0,0,0,0,4,4,1360000,1040000,320000
+main,chat,muse-ember-1.1,19,0,98,0,0,0,0,18,0,18
+compat,chat,muse-ember-1.1,19,0,110,0,0,0,0,20,0,20

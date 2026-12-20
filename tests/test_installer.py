@@ -15,7 +15,8 @@ from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "deploy/full"))
-from archive import DB, KEY, sha, snapshot, unpack, validate
+import edge
+from archive import DB, KEY, sha, snapshot, unpack, validate, write
 from edge import LABEL, check_cfg, check_name, network, owned, render, snippets, verify_host_bridge
 from manage import locked, preview_receipts, verify_release, playback_diagnosis
 from native import Client
@@ -377,6 +378,66 @@ class Offline(unittest.TestCase):
                 self.assertNotIn(token, json.dumps(res))
         with self.assertRaises(ValueError):
             check_cfg(dict(cfg, adaptive="unsupported"))
+
+    def test_noop_does_not_replace_file(self):
+        p = self.root / "a"
+        self.assertTrue(write(p, "same"))
+        before = p.stat()
+        self.assertFalse(write(p, b"same"))
+        self.assertEqual((before.st_ino, before.st_mtime_ns), (p.stat().st_ino, p.stat().st_mtime_ns))
+        self.assertTrue(write(p, "changed"))
+        self.assertNotEqual(before.st_ino, p.stat().st_ino)
+        link = self.root / "symlink"
+        link.symlink_to(p)
+        with self.assertRaises(ValueError):
+            write(link, "changed")
+
+    def test_directory_backup_uses_live_file(self):
+        self.seed()
+        conf = self.root / "edge-config"
+        conf.mkdir()
+        write(conf / "Caddyfile", "active")
+        tar = snapshot(self.root, self.cfg, "test")
+        unpack(tar, self.target)
+        self.assertEqual((self.target / "Caddyfile").read_text(), "active")
+
+    def test_drift_and_unrelated_files_fail_before_activation(self):
+        self.seed()
+        write(self.root / "compose.json", json.dumps(
+            {"services": {"edge": {"labels": {"io.newapi-meta.config": "0" * 64}}}}
+        ))
+        with self.assertRaisesRegex(ValueError, "人工修改"):
+            edge.candidate(self.root, self.cfg, ROOT)
+        folder = self.root / "edge-config"
+        folder.mkdir()
+        write(folder / "unrelated", "private")
+        with self.assertRaisesRegex(ValueError, "只能存放"):
+            edge.candidate(self.root, self.cfg, ROOT)
+
+    def test_signal_requires_known_pid_one(self):
+        cmd = "caddy\0run\0--config\0/etc/caddy/Caddyfile\0--adapter\0caddyfile\0"
+        for image, argv, ok in [(edge.CADDY, cmd, True), (edge.CADDY, cmd + "--resume", False),
+                                ("other", cmd, False), (edge.CADDY, "supervisor", False)]:
+            with patch("edge.docker", side_effect=[image, argv]):
+                self.assertEqual(edge.supports_reload("edge"), ok)
+
+    def test_unsupported_reload_recreates_only_gateway(self):
+        with patch("edge.owned", side_effect=[{"edge": "old"}, {"edge": "old"}, {"edge": "new"}]), \
+             patch("edge.verify_mount", return_value="revision"), \
+             patch("edge.loaded", side_effect=[False, True]), \
+             patch("edge.supports_reload", return_value=False), patch("edge.compose") as up:
+            edge.apply_gateway(self.root, self.cfg)
+            self.assertEqual(up.call_args.args[-2:], ("--force-recreate", "edge"))
+            self.assertIn("--no-deps", up.call_args.args)
+
+    def test_failed_signal_requires_rollback(self):
+        with patch("edge.owned", return_value={"edge": "only"}), \
+             patch("edge.verify_mount", return_value="new"), patch("edge.loaded", return_value=False), \
+             patch("edge.supports_reload", return_value=True), patch("edge.compose"), \
+             patch("edge.docker") as command:
+            with self.assertRaisesRegex(ValueError, "未加载"):
+                edge.apply_gateway(self.root, self.cfg)
+            command.assert_called_once_with("kill", "--signal=USR1", "only")
 
     def test_release(self):
         version, digest = verify_release()

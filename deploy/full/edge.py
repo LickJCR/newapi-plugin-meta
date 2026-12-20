@@ -1,17 +1,22 @@
 """Generate an independent Compose project. No edits to the customer's proxy."""
 
+import hashlib
 import json
 import os
 import re
 import socket
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
-from archive import dump, require, sha, write
+from archive import dump, gateway_file, require, sha, write
 
 CADDY = "caddy:2.11.9-alpine"
 LABEL = "io.newapi-meta.site"
+LAYOUT = "io.newapi-meta.gateway"
+MOUNT = "/etc/caddy"
+REVISION = "/_meta_config_revision"
 
 
 def run(*args, data=None, quiet=False, timeout=180):
@@ -376,17 +381,57 @@ def owned(cfg):
     return found
 
 
-def artifacts(root, cfg, repo, image):
+def guard_gateway(root, cfg):
+    """Do not expose extra files or overwrite untracked edits during a long build."""
+    folder = root / "edge-config"
+    require(not folder.is_symlink(), "入口目录不能是软链接")
+    if folder.exists():
+        require(folder.is_dir() and all(
+            p.name == "Caddyfile" and not p.is_symlink() and p.is_file() for p in folder.iterdir()
+        ), "入口目录只能存放受管 Caddyfile")
+    require(not (root / "runtime").is_symlink(), "运行目录不能是软链接")
+    if (root / "compose.json").is_file():
+        labels = json.loads((root / "compose.json").read_text())["services"]["edge"]["labels"]
+        expected = cfg.get("edge_sha256") or labels.get("io.newapi-meta.config")
+        if expected:
+            require(sha(gateway_file(root)) == expected,
+                    "入口文件与上次部署不一致，请备份人工修改，核对后再升级")
+    else:
+        require(not (folder / "Caddyfile").exists(), "新站目录已有未受管的入口配置")
+
+
+def candidate(root, cfg, repo):
+    """Validate staged files before touching a live bind mount or stopping services."""
     check_cfg(cfg)
-    folder = root / "runtime"
-    folder.mkdir(exist_ok=True)
-    conf = folder / "Caddyfile"
+    guard_gateway(root, cfg)
     template = (repo / "deploy/resources/Caddyfile.example").read_text()
     verify_host_bridge(cfg)
     bridge = (
         (repo / "deploy/resources/host-bridge.Caddyfile").read_text() if cfg.get("host_bridge") else None
     )
-    write(conf, render(template, cfg, bridge))
+    raw = render(template, cfg, bridge)
+    if not cfg.get("host_bridge"):
+        raw = "{\n    admin off\n}\n" + raw
+    # The revision is served only on the existing loopback health listener.
+    marker = hashlib.sha256(raw.encode()).hexdigest()
+    anchor = "http://:9080 {\n    bind 127.0.0.1\n"
+    require(raw.count(anchor) == 1, "缺少唯一的内部健康检查入口")
+    body = raw.replace(anchor, anchor + f"    respond {REVISION} {marker}\n")
+    with tempfile.TemporaryDirectory(dir=root) as stage:
+        write(Path(stage) / "Caddyfile", body)
+        docker("run", "--rm", "--network", "none", "-v", stage + ":" + MOUNT + ":ro",
+               CADDY, "caddy", "validate", "--config", MOUNT + "/Caddyfile", quiet=True)
+    return body
+
+
+def artifacts(root, cfg, repo, image, body):
+    folder = root / "runtime"
+    folder.mkdir(exist_ok=True)
+    gateway = root / "edge-config"
+    gateway.mkdir(mode=0o700, exist_ok=True)
+    changed = write(gateway / "Caddyfile", body)
+    cfg["edge_sha256"] = hashlib.sha256(body.encode()).hexdigest()
+    print("入口配置已更新" if changed else "入口配置未变，保留原文件")
     write(folder / "plugin.js", (repo / "plugin.js").read_bytes())
     if cfg["mode"] == "proxy":
         snippets(cfg, folder)
@@ -428,11 +473,13 @@ def artifacts(root, cfg, repo, image):
         networks=["gateway", "front"],
         ports=ports,
         volumes=[
-            str(folder) + "/Caddyfile:/etc/caddy/Caddyfile:ro",
+            dict(type="bind", source=str(gateway), target=MOUNT, read_only=True,
+                 bind={"create_host_path": False}),
             str(root / "tls") + ":/data",
             str(root / "config") + ":/config",
         ],
-        labels={LABEL: site, "io.newapi-meta.config": sha(conf)},
+        # Never put the content digest in Compose: it would force a restart on every reload.
+        labels={LABEL: site, LAYOUT: "directory-v1"},
     )
     networks = {"front": {}, "gateway": {"external": True, "name": cfg["network"]}}
     if cfg["mode"] == "proxy":
@@ -458,20 +505,6 @@ def artifacts(root, cfg, repo, image):
     probe_mount(cfg, res, networks)
     dump(root / "compose.json", dict(services=dict(resources=res, edge=edge), networks=networks))
     compose(root, cfg, "config", "-q")
-    docker(
-        "run",
-        "--rm",
-        "--network",
-        "none",
-        "-v",
-        str(conf) + ":/etc/caddy/Caddyfile:ro",
-        CADDY,
-        "caddy",
-        "validate",
-        "--config",
-        "/etc/caddy/Caddyfile",
-        quiet=True,
-    )
 
 
 def volume(folder, init=False):
@@ -524,10 +557,88 @@ def wait_resource(root, cfg):
     raise ValueError("资源服务没有就绪，请检查数据挂载和配对文件")
 
 
+def verify_mount(root, cfg, cid):
+    path = gateway_file(root)
+    legacy = path.parent == root / "runtime"
+    target = MOUNT + "/Caddyfile" if legacy else MOUNT
+    source = path if legacy else path.parent
+    mounts = json.loads(docker("inspect", "-f", "{{json .Mounts}}", cid))
+    bound = [m for m in mounts if m["Destination"] == MOUNT or m["Destination"].startswith(MOUNT + "/")]
+    require(len(bound) == 1 and bound[0]["Destination"] == target and bound[0]["Type"] == "bind"
+            and not bound[0]["RW"] and Path(bound[0]["Source"]).resolve() == source.resolve(),
+            "Caddy 配置挂载来源、目标或只读属性不符")
+    digest = sha(path)
+    require(digest == docker("exec", cid, "sha256sum", MOUNT + "/Caddyfile", quiet=True).split()[0],
+            "容器与宿主配置不一致")
+    if legacy:
+        require(not cfg.get("edge_sha256"), "缺少新版入口配置目录")
+        return None
+    require(cfg.get("edge_sha256") == digest, "宿主配置与已部署摘要不符")
+    body = path.read_bytes()
+    prefix = f"    respond {REVISION} ".encode()
+    matches = re.findall(rb"^" + prefix + rb"([0-9a-f]{64})\n", body, re.MULTILINE)
+    require(len(matches) == 1, "配置版本标记缺失")
+    raw = body.replace(prefix + matches[0] + b"\n", b"")
+    revision = hashlib.sha256(raw).hexdigest()
+    require(revision == matches[0].decode(), "配置版本标记不符")
+    return revision
+
+
+def loaded(cid, revision, attempts=1):
+    for i in range(attempts):
+        if i:
+            time.sleep(0.35)
+        try:
+            if docker("exec", cid, "wget", "-T", "2", "-qO-",
+                      "http://127.0.0.1:9080" + REVISION, quiet=True, timeout=5) == revision:
+                return True
+        except (ValueError, subprocess.TimeoutExpired):
+            pass
+    return False
+
+
+def supports_reload(cid):
+    # Only signal the pinned official image running our exact file-based command.
+    image = docker("inspect", "-f", "{{.Config.Image}}", cid)
+    argv = docker("exec", cid, "cat", "/proc/1/cmdline", quiet=True).rstrip("\0").split("\0")
+    return image == CADDY and argv == [
+        "caddy", "run", "--config", MOUNT + "/Caddyfile", "--adapter", "caddyfile"
+    ]
+
+
+def apply_gateway(root, cfg):
+    previous = owned(cfg).get("edge")
+    compose(root, cfg, "up", "-d", "--no-build", "--no-deps", "edge")
+    cid = owned(cfg)["edge"]
+    revision = verify_mount(root, cfg, cid)
+    if revision is None:  # Returning to a legacy deployment during rollback.
+        return
+    if previous != cid:
+        print("已创建或迁移 Caddy 入口")
+    elif loaded(cid, revision, 2):
+        print("运行配置一致，复用现有 Caddy")
+        return
+    elif supports_reload(cid):
+        docker("kill", "--signal=USR1", cid)
+        print("已请求 Caddy 热加载")
+    else:
+        print("当前启动方式不支持热加载，仅重建受管 Caddy")
+        compose(root, cfg, "up", "-d", "--no-build", "--no-deps", "--force-recreate", "edge")
+        cid = owned(cfg)["edge"]
+        require(verify_mount(root, cfg, cid) == revision, "重建后入口配置不一致")
+    require(loaded(cid, revision, 15), "Caddy 未加载目标版本")
+
+
 def check(root, cfg):
     check_cfg(cfg)
     found = owned(cfg)
     require(len(found) == 2, "配套容器未全部运行")
+    revision = verify_mount(root, cfg, found["edge"])
+    if revision is None:
+        print("旧版单文件挂载，请使用 upgrade 迁移，无法确认内存配置版本")
+    else:
+        require(loaded(found["edge"], revision), "Caddy 运行版本与磁盘配置不一致")
+        print("Caddy 目录挂载、文件摘要及运行版本通过", revision[:12])
     network(cfg["container"], cfg["network"])
     verify_host_bridge(cfg)
     wait_resource(root, cfg)

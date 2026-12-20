@@ -22,13 +22,16 @@ from pathlib import Path
 
 from archive import DB, KEY, dump, read_json, require, sha, snapshot, unpack, write
 from edge import (
+    apply_gateway,
     artifacts,
+    candidate,
     check,
     check_cfg,
     check_name,
     compose,
     docker,
     entry_alias,
+    guard_gateway,
     network,
     owned,
     preflight,
@@ -221,7 +224,7 @@ def locked(root):
         root.stat().st_uid == os.geteuid() and root.stat().st_mode & 0o077 == 0,
         "目录必须由当前用户独占，权限 0700",
     )
-    for name in ("site.json", "compose.json", "data", "previews", "runtime", "tls", "config", "backups", ".lock"):
+    for name in ("site.json", "compose.json", "data", "previews", "runtime", "edge-config", "tls", "config", "backups", ".lock"):
         require(not (root / name).is_symlink(), "站点路径不能是软链接")
     with (root / ".lock").open("a") as f:
         try:
@@ -319,8 +322,16 @@ def stop(root, cfg):
 
 
 def run_edge(root, cfg):
-    compose(root, cfg, "up", "-d", "--no-build", "--no-deps", "edge")
+    apply_gateway(root, cfg)
     check(root, cfg)
+    for attempt in range(12):
+        try:
+            probe(cfg, root)
+            return
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            if attempt == 11:
+                raise ValueError("双域名实测未通过，请核对端口、证书及路由") from exc
+            time.sleep(2)
 
 
 def probe(cfg, root):
@@ -411,6 +422,7 @@ def apply(root, cfg, args, restore=None):
     check_cfg(proposed)
     probe_mount(proposed, dict(volumes=[], environment={}, networks=[]), {})
     version, digest = verify_release()
+    body = candidate(root, proposed, REPO)
     cid, _ = network(cfg["container"], cfg["network"])
     verify_host_bridge(cfg)
     previous = owned(cfg)
@@ -446,13 +458,16 @@ def apply(root, cfg, args, restore=None):
             "完整版仅验收原版 v1.0.0-rc.53，请在测试站核实其他版本",
         )
         require(client.api("GET", "setup")["status"], "请先完成原版 New API 安装引导")
+        previous_plugin = None
         if not manual:
             credential = client.login(auth)
             client.prepare(cfg, auth)
+            previous_plugin = client.plugin()
         image = build(version, digest, cfg)
+        guard_gateway(root, proposed)
         with tempfile.TemporaryDirectory(dir=root) as work:
             rollback = Path(work)
-            for name in ("compose.json", "runtime", "site.json"):
+            for name in ("compose.json", "runtime", "edge-config", "site.json"):
                 src = root / name
                 if src.is_dir():
                     shutil.copytree(src, rollback / name)
@@ -462,6 +477,7 @@ def apply(root, cfg, args, restore=None):
             original = root / ("data.previous-" + secrets.token_hex(6))
             preserve_original = False
             stopped = False
+            provisioning = False
             try:
                 if not initial:
                     stop(root, cfg)
@@ -494,17 +510,19 @@ def apply(root, cfg, args, restore=None):
                     data.mkdir()
                 for folder in ("tls", "config"):
                     (root / folder).mkdir(exist_ok=True)
-                artifacts(root, cfg, REPO, image)
+                artifacts(root, cfg, REPO, image, body)
                 volume(data, initial and not restore)
                 if initial and not restore:
                     compose(root, cfg, "run", "--rm", "--no-deps", "-T", "resources", "init")
                 start(root, cfg)
                 cfg.update(version=version, initialized=True)
                 persist()
+                # Test the mounted file, live route revision and both hosts while
+                # the previous Compose and config snapshots can still be restored.
+                run_edge(root, cfg)
                 if not manual:
+                    provisioning = True
                     client.provision(cfg, auth, SOURCE.read_text(), version, persist)
-                    if cfg.get("host_bridge"):
-                        run_edge(root, cfg)
                     report = compose(
                         root,
                         cfg,
@@ -517,10 +535,10 @@ def apply(root, cfg, args, restore=None):
                         timeout=300,
                     )
                     print(report)
-                if manual or not cfg.get("host_bridge"):
-                    run_edge(root, cfg)
                 cfg["active"] = True
                 persist()
+                if (rollback / "compose.json").exists() and (rollback / "runtime/Caddyfile").is_file():
+                    (root / "runtime/Caddyfile").unlink(missing_ok=True)
             except BaseException:
                 print("安装或升级未完成，请核对原版后台插件、渠道和计费状态。", file=sys.stderr)
                 if (rollback / "compose.json").exists() and stopped:
@@ -533,14 +551,27 @@ def apply(root, cfg, args, restore=None):
                     for name in ("compose.json", "site.json"):
                         if (rollback / name).exists():
                             write(root / name, (rollback / name).read_bytes())
+                    cfg = read_json(root / "site.json")
+                    old_edge = rollback / "edge-config/Caddyfile"
+                    live_edge = root / "edge-config/Caddyfile"
+                    if old_edge.exists():
+                        # Keep the directory inode that the running gateway uses.
+                        write(live_edge, old_edge.read_bytes())
+                    elif live_edge.parent.is_dir():
+                        live_edge.unlink(missing_ok=True)
+                        live_edge.parent.rmdir()
                     if (rollback / "runtime").is_dir():
                         for p in (rollback / "runtime").iterdir():
-                            write(root / "runtime" / p.name, p.read_bytes())
+                            if p.is_file():
+                                write(root / "runtime" / p.name, p.read_bytes())
                     if was_running:
                         start(root, cfg)
                         run_edge(root, cfg)
                     elif not previous and owned(cfg):
                         compose(root, cfg, "down", "--timeout", "35")
+                    if provisioning and previous_plugin:
+                        client.restore_plugin(previous_plugin, sha(SOURCE))
+                    print("已恢复升级前的配置并完成回退检查", flush=True)
                 elif original.exists():
                     print("未能自动切回，请保留原始数据目录", original)
                 raise
@@ -549,14 +580,6 @@ def apply(root, cfg, args, restore=None):
     if manual:
         print("未写入 New API 后台。请核对插件、渠道、域名及价格，在站长页面同步渠道与历史。")
     instructions(root, cfg)
-    for attempt in range(12):
-        try:
-            probe(cfg, root)
-            return
-        except (OSError, ValueError) as e:
-            if attempt == 11:
-                raise ValueError("服务已启动，外层入口或证书尚未就绪。检查 DNS、端口后执行 check") from e
-            time.sleep(2)
 
 
 def uninstall(root, cfg, args):

@@ -74,7 +74,7 @@ const providerMeta = providerHost ? {
     STANDARD.map(([path,models])=>({incoming_path:path,upstream_path:path,models,converter:"plugin"}))),
 } : {};
 export const meta = {
-  apiVersion: 1, key: "meta-muse-video", version: "2.3.4",
+  apiVersion: 1, key: "meta-muse-video", version: "2.3.5",
   name: "Meta", author: {name: "Muse integration"},
   description: providerHost ? {en:"Meta relay and video tasks. Choose priced models from the live catalog. Voice models are catalog only.",zh:"自动识别为转发模式。支持动态目录、文字、图片和视频。语音仅展示。"} :
     imageTasks ? {en:"Meta video and synchronous image tasks. Set per-model task prices.",zh:"自动识别为图片与视频任务模式。图片按张、视频按秒配置任务价格。"} :

@@ -263,11 +263,11 @@ class Customer:
         a = Client(self.host, 3000, self.main)
         return a
 
-    def issue(self):
+    def issue(self, expected="2.3.5"):
         (self.folder / "state-meta/full").touch()
         with closing(self.admin()) as a:
             session = a.login(self.auth)
-            assert a.plugin()["meta"]["version"] == "2.3.4"
+            assert a.plugin()["meta"]["version"] == expected
             (chan,) = a.channels()
             assert chan["models"] == MODEL and chan["test_model"] == "muse-catalog-check"
             models = a.api("GET", "channel/fetch_models/" + str(chan["id"]))

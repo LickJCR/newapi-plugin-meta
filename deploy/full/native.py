@@ -172,6 +172,20 @@ class Client:
         )
         print("插件已注册", version)
 
+    def restore_plugin(self, previous, attempted_hash):
+        current = self.plugin()
+        require(current and current["source_hash"] in (attempted_hash, previous["source_hash"]),
+                "后台插件已被其他操作变更，请核实后手工回退")
+        base = "plugin/task/" + KEY
+        if current["source_hash"] != previous["source_hash"]:
+            require(not current["in_flight_count"], "已有在途任务，请待完成后切回旧插件")
+            self.api("POST", base + "/activate", {"version": previous["meta"]["version"]})
+        if self.plugin()["enabled"] != previous["enabled"]:
+            self.api("POST", base + "/status", {"enabled": previous["enabled"]})
+        restored = self.plugin()
+        require(restored["source_hash"] == previous["source_hash"]
+                and restored["enabled"] == previous["enabled"], "旧插件回退核对失败")
+
     def prices(self):
         changes = []
         for model, price in PRICES.items():

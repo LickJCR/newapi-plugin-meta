@@ -197,3 +197,23 @@ for job in jobs:
 net_total = sum(int(job['net_quota']) for job in jobs)
 assert net_total == 640000
 print('PASS 234 HTTP, 2 successes, 2 full refunds, 40 repeat reads, net', net_total, 'USD', net_total/units)
+
+# v2.3.5 used the normal site price and a group multiplier of 1.
+with (root / 'evidence/live-235.csv').open(encoding='utf-8') as f:
+    rows = list(csv.DictReader(f))
+assert len(rows) == 4
+assert {(r['entry'], r['case']) for r in rows} == {
+    ('main', 'generate'), ('compat', 'extend'), ('main', 'chat'), ('compat', 'chat')
+}
+for row in rows:
+    debit, refund, net = (int(row[k]) for k in ('debited_quota', 'refund_quota', 'net_quota'))
+    assert charge(row) == net == debit - refund
+    assert refund == (1040000 if row['case'] == 'extend' else 0)
+    if row['case'] != 'chat':
+        assert row['model'] == video and row['output_seconds'] == '4'
+        assert debit == (34 if row['case'] == 'extend' else 4) * 40000
+    else:
+        assert row['model'] == 'muse-ember-1.1'
+total = sum(charge(row) for row in rows)
+assert total == 480038
+print('PASS 235, both domains, 2 videos, 2 chats, 1 adjustment, net', total, 'USD', total/units)

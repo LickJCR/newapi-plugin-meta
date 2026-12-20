@@ -33,7 +33,7 @@ try {
     const provider = expected === 'provider';
     const tasks = expected === 'images';
     assert.equal(p.meta.key, 'meta-muse-video', name);
-    assert.equal(p.meta.version, '2.3.4', name);
+    assert.equal(p.meta.version, '2.3.5', name);
     assert.deepEqual(p.meta.models, tasks ? [model, ...images] : [model], name);
     assert.equal(p.meta.relay?.length ?? 0, provider ? 7 : 0, name);
     assert.equal(!!p.meta.channelConfig, provider, name);

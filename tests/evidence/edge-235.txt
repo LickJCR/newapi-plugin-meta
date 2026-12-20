@@ -1,0 +1,43 @@
+New API Plugin for Meta 2.3.5   2026-12-21 UTC+8
+plugin.js SHA256 fc7ae7a8838158e31fc21668ade3bf96fea20521b50528abad802b951d23ec9c
+Managed deployment and Resources input digest prefix 332d6f7a5856
+Legacy fixture 6e658541d88e0706136d3d57406ec924ec789a1c
+
+Offline and isolated runs
+test_installer.py    23 unit tests
+host_modes.mjs       11 registration profiles
+resources            go test ./...
+full_e2e.py          54 PASS lines, stock rc.53, fresh install through restore
+customer_path.py     43 PASS lines, stock rc.53, browser plus three tiers
+image_gateway.py     24 / 31 / 31 PASS lines on stock rc.47 / rc.51 / rc.53
+edge_upgrade.py      36 PASS lines, stock rc.53 with actual Caddy, synthetic upstream
+PASS counts are log checkpoints, including repeated checks and cleanup.
+All upstream generation in these runs uses isolated fixtures.
+
+Migration checks
+2.3.4 single-file mount read before replacement, unreadable after atomic replacement on Docker Desktop
+Manual host edit blocked before service changes, prior contents restored by the test operator
+Invalid candidate refused before cutover
+Valid syntax with wrong HTTP status rolled back to previous single-file configuration
+Failed sync after registration restored 2.3.4 and the old entry
+Directory migration changed Caddy container once on the successful upgrade path
+Two further upgrades kept gateway ID and Caddyfile inode
+Route change returned 204 on the same gateway without replacing its directory
+Bad route after reload rolled back, previous response still 204
+Legacy backup verified and restored into directory layout, test route back to 404
+Original New API container ID, file access, key isolation and video ledger verified
+
+Production, real Meta, no destructive recovery exercises
+Stock rc.53, 2.3.4 to 2.3.5, activation and Resources health verified
+Backup digests checked, legacy resource archive verified with new CLI
+Original channels, credentials, routing, pricing, previous tasks and resource ownership preserved
+Both domains: TLS and auth, expected nine models, anonymous catalog 401
+Main status 200, compatibility admin path 404, internal revision not exposed
+Previous videos from both enabled channels: query and first 2 bytes on both hosts
+Main: actual 4 s text-to-video. Compatibility: actual HTTPS input 4 s plus 4 s extension
+Both new videos: completed, same-origin download URL, listed, 206 first 2 and final 128 bytes
+Both new videos: anonymous content 401, H.264/AAC 1280x720, full decode passed
+Two Chat Completions calls with usage, one per domain
+Account debit, account usage, token debit, token usage, active-route usage each 480038
+Fallback usage unchanged, no test on disabled channels, temporary token disabled
+Accounting source: live-235.csv. Check with python3 -B tests/verify_receipts.py

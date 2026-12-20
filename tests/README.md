@@ -2,6 +2,19 @@
 
 隔离测试只用合成输入。`samples` 是通过测试画面和合成声音生成的 4 秒 H.264/AAC 视频、PNG 和 WAV，不能用于证明生成质量。不要把真实 Key 放进此目录。
 
+## 2.3.5 入口迁移回归
+
+在完整 Git 检出中使用下方完整版演练的隔离环境。不要在生产数据目录运行。需要能从本地 Git 读取 `6e65854`，浅克隆先补齐该提交。以下测试不会连接 Meta 官方。
+
+```bash
+python3 -B tests/test_installer.py
+python3 -B tests/verify_receipts.py
+QA_SIMULATOR=isolated python3 -Bu tests/full_e2e.py
+QA_SIMULATOR=isolated python3 -Bu tests/edge_upgrade.py
+```
+
+最后一项用固定的旧版发布树建站、生成合成任务、导出旧备份，再原子替换被挂载文件。旧容器可能读到之前的内容、报文件不可读，或在支持同步的共享文件系统上读到修改。测试记录实际响应并检查人工修改不会被升级覆盖。只在临时包内注入语法错误、错误 HTTP 路由和无效同步命令。验证首次回退、激活后的回退、正常迁移、两次连续升级、热加载、回退后实际路由和旧备份恢复。另用下方三阶段演练核对原生后台及兼容入口。见[记录](../docs/history/50-入口挂载升级与回退.md)。离线对账脚本用[四笔真实调用的脱敏记录](evidence/live-235.csv)重新计算扣费，不会提交新任务。
+
 ## 2.3.4 实际用量与错误复核
 
 在仓库根目录运行 `python3 -B tests/verify_receipts.py`。离线读取[逐笔计费](evidence/live-234.csv)和[错误记录](evidence/errors-live-234.csv)，核算文本 token、有效图片、视频输入输出秒数和差额。视频预扣和退款单列，其他请求未采样预扣，留空。第一笔短答没有达到正文要求，实际费用仍计入。两个入口使用 main、compat 代号。[完整范围](../docs/history/49-双域名计费提示与新渠道实测.md)
@@ -319,7 +332,7 @@ node tests/caddy-compatibility.mjs
 仅限一次性隔离栈。请先阅读[第 32 章](../docs/history/32-独立SQLite与逐用户隔离.md)和[安装与迁移](../docs/resources.md)。这里的账号、主机、站点和令牌全部为测试夹具。
 
 1. 在 `resources` 执行 `go mod verify`、`go test -race ./...` 和 `go vet ./...`。Go 用例覆盖单把和批量绑定、旧令牌补绑、并发去重、密钥配对、只读路由、丢失数据库、跨 Key 读取和引用、历史日志缺失与冲突、重跑同步、成员权限、无关模型透传及导入回滚。
-2. 在根目录执行 `docker build -t local/newapi-meta-resources:2.3.4 resources` 和 `docker compose -f deploy/resources/compose.yaml config -q`。用 `caddy adapt --config deploy/resources/Caddyfile.example --adapter caddyfile --validate` 校验入口。宿主网络模式另校验 `host-bridge.Caddyfile` 与覆盖文件。独立的测试 Docker 私网只连接资源服务、New API、测试入口，禁止解析生产上游。另让原版 rc.53 通过测试专用网络连接 PostgreSQL 和项目的 TLS 模拟上游。不要让资源服务获得 PostgreSQL 凭据。
+2. 在根目录执行 `docker build -t local/newapi-meta-resources:2.3.5 resources` 和 `docker compose -f deploy/resources/compose.yaml config -q`。用 `caddy adapt --config deploy/resources/Caddyfile.example --adapter caddyfile --validate` 校验入口。宿主网络模式另校验 `host-bridge.Caddyfile` 与覆盖文件。独立的测试 Docker 私网只连接资源服务、New API、测试入口，禁止解析生产上游。另让原版 rc.53 通过测试专用网络连接 PostgreSQL 和项目的 TLS 模拟上游。不要让资源服务获得 PostgreSQL 凭据。
 3. 建立两位测试用户，第一位创建两把可调用视频的令牌，第二位创建一把。为原版配置已定价的模拟 Meta 视频渠道、两个测试域名。可保留旧请求处理实例。第二位用户的令牌先经主站查看一次完成绑定。先用第一位用户两把令牌分别在原版提交一条合成的四秒文生视频，待成功后通过站长同步历史。
 4. 旧版测试表用[2.2 版本](https://github.com/LickJCR/newapi-plugin-meta/blob/v2.2.0/resources/schema.sql)的临时私有表结构。导入演练数据为第一位用户的文件 `file-123456789012345678901234`、两位成员都可复用文件的项目 `demo`、一条对该文件的分享。按[迁移手册](../docs/resource-migration.md)导出并导入。站内资源模式初始为账号级。
 5. 在隔离测试 Caddy 将主站 `gateway.example.com` 和兼容站 `meta.example.com` 绑定到同一回环 HTTP 端口，仅走本机测试。给 [resource_isolation.py](resource_isolation.py) 注入 `QA_SIMULATOR=isolated`、`QA_CADDY_PORT`、两把同账号令牌 `QA_OWNER` 和 `QA_ROTATED`、另一账号的 `QA_OTHER`、数字 ID `QA_UID` 和 `QA_OTHER_UID`、临时站长会话 `QA_DASHBOARD`。令牌含站内 Key 前缀，站长会话不含 Bearer。执行 `python3 -B tests/resource_isolation.py`。脚本会进行模拟编辑及续写、切换策略并清理本轮上传文件，不接触 SQL。

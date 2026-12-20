@@ -39,11 +39,25 @@ def read_json(p):
 
 
 def write(path, data):
+    data = data if isinstance(data, bytes) else data.encode()
+    require(not path.is_symlink(), "拒绝覆盖软链接 " + path.name)
+    if path.is_file() and path.stat().st_size == len(data) and path.read_bytes() == data:
+        return False
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-        tmp.write(data if isinstance(data, bytes) else data.encode())
+        tmp.write(data)
         tmp.flush()
         os.fsync(tmp.fileno())
     os.replace(tmp.name, path)
+    return True
+
+
+def gateway_file(root):
+    """Archive both layouts under the same format-1 Caddyfile member."""
+    folder = root / "edge-config"
+    require(not folder.is_symlink(), "入口目录不能是软链接")
+    path = (folder if folder.exists() else root / "runtime") / "Caddyfile"
+    require(not path.is_symlink() and path.is_file(), "缺少入口配置或路径异常")
+    return path
 
 
 def dump(path, value):
@@ -114,8 +128,8 @@ def snapshot(root, cfg, action):
             dst.execute("PRAGMA journal_mode=DELETE")
         counts = validate(folder)
         dump(folder / "site.json", cfg)
-        for name in ("Caddyfile", "plugin.js"):
-            shutil.copyfile(root / "runtime" / name, folder / name)
+        shutil.copyfile(gateway_file(root), folder / "Caddyfile")
+        shutil.copyfile(root / "runtime" / "plugin.js", folder / "plugin.js")
         manifest = dict(
             format=1,
             site=cfg["site"],
