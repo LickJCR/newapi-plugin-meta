@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "deploy/full"))
 from archive import DB, KEY, sha, snapshot, unpack, validate
 from edge import LABEL, check_cfg, check_name, network, owned, render, snippets, verify_host_bridge
-from manage import locked, verify_release
+from manage import locked, preview_receipts, verify_release
 from native import Client
 
 
@@ -151,6 +151,22 @@ class Offline(unittest.TestCase):
             self.assertIn("gateway-1:3000", text)
             self.assertNotIn("{$", text)
             self.assertEqual(mode == "local", "tls internal" in text)
+
+            self.assertIn("log_skip @skipPreviewLog", text)
+            self.assertIn("request delete", text)
+            self.assertIn("resp_headers delete", text)
+            self.assertEqual(text.count("import meta_preview_route preview_"), 2)
+            preview = text.split("handle @metaPreview {", 1)[1].split("\n}", 1)[0]
+            self.assertNotIn("flush_interval", preview)
+            self.assertIn("header_up X-Edge-IP", preview)
+
+    def test_edge_receipts(self):
+        row = {"logger": "http.log.access.preview_main", "size": 42, "status": 206}
+        lines = "\n".join(json.dumps(r) for r in (row, dict(row, size=-1), dict(row, size=1, status=499),
+                                               dict(row, size=True), dict(row, logger="other"), None))
+        self.assertEqual(preview_receipts(lines + '\n{"', "main"),
+                         {"responses": 2, "bytes_written": 43, "status_206": 1})
+        self.assertEqual(preview_receipts(lines, "compat")["responses"], 0)
 
     def test_front_locations(self):
         snippets(self.cfg, self.root)

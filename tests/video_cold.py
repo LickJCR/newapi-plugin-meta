@@ -33,6 +33,21 @@ def summarize(rows, first_only=False):
                   openToTargetMs=stats([m + s for m, s in zip(metadata, first)]))
     if repeat:
         result["repeatSeekMs"] = stats(repeat)
+        if all("bufferedBefore" in r for r in rows):
+            for r in rows:
+                flags = r["bufferedBefore"]
+                if len(flags) != len(r["seekMs"]) or any(type(v) is not bool for v in flags):
+                    raise ValueError("invalid buffer flags")
+            for covered, name in ((False, "unbufferedSeekMs"), (True, "bufferedSeekMs")):
+                subset = [ms for r in rows for ms, inside in
+                          zip(r["seekMs"][1:], r["bufferedBefore"][1:]) if inside == covered]
+                if subset:
+                    result[name] = stats(subset)
+    for key in ("receivedBytes", "browserCanceled"):
+        if all(key in r for r in rows):
+            if any(type(r[key]) is not int or r[key] < 0 for r in rows):
+                raise ValueError("invalid browser counters")
+            result[key] = stats([r[key] for r in rows])
     return result
 
 
@@ -55,6 +70,7 @@ def run(host, task, expected="any", first_only=False):
             raise ValueError("unexpected preview")
         row = {k: frame[k] for k in ("metadataMs", "seekMs", "bufferedBefore", "timeline",
                                      "previewReads", "redirects")}
+        row.update({k: frame[k] for k in ("receivedBytes", "browserCanceled", "offset") if k in frame})
         summarize([row], first_only)
         return row
     except (ValueError, KeyError, OSError, subprocess.TimeoutExpired):

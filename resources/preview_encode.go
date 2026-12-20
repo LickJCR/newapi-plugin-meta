@@ -57,6 +57,7 @@ func (c clipInfo) valid() (float64, error) {
 type encoder struct {
 	ffmpeg, ffprobe string
 	cpu, rss        int64
+	duration        float64
 }
 
 func (e *encoder) run(ctx context.Context, bin string, args ...string) ([]byte, error) {
@@ -120,6 +121,7 @@ func (e *encoder) encode(ctx context.Context, dir string, src []byte, quality in
 	if err != nil || st.Size() <= 0 || st.Size() > maxReplica {
 		return "", errClip
 	}
+	e.duration = actual
 	final := filepath.Join(dir, fmt.Sprintf("part-%s", filepath.Base(w)))
 	return final, os.Rename(out, final)
 }

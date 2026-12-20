@@ -233,6 +233,37 @@ def locked(root):
         yield
 
 
+def preview_receipts(lines, site):
+    """Aggregate only the active Caddy file, including interrupted writes."""
+    count = size = partial = 0
+    for line in lines.splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue  # A concurrent writer may still be completing the last line.
+        if not isinstance(row, dict) or row.get("logger") != "http.log.access.preview_" + site:
+            continue
+        if type(row.get("size")) is int and row["size"] >= 0:
+            count += 1
+            size += row["size"]
+            partial += int(row.get("status") == 206)
+    return {"responses": count, "bytes_written": size, "status_206": partial}
+
+
+def playback_stats(root, cfg):
+    data = json.loads(compose(root, cfg, "exec", "-T", "resources", "/meta-resources", "playback-stats"))
+    if not data.get("enabled"):
+        return json.dumps(data)
+    data["edge_current_file"] = {}
+    for site in ("main", "compat"):
+        try:
+            lines = compose(root, cfg, "exec", "-T", "edge", "cat", "/tmp/preview_" + site + ".jsonl", quiet=True)
+            data["edge_current_file"][site] = preview_receipts(lines, site)
+        except (ValueError, subprocess.TimeoutExpired):
+            data["edge_current_file"][site] = None
+    return json.dumps(data, separators=(",", ":"))
+
+
 def build(version, digest, cfg):
     name = "local/newapi-meta-" + cfg["site"] + ":" + version + "-" + digest
     print("构建并测试资源镜像", name, flush=True)
@@ -622,7 +653,7 @@ def main():
                     action == "install" or args.recover, "没有站点，请先 install 或 restore --recover"
                 )
             if action == "playback-stats":
-                print(compose(root, cfg, "exec", "-T", "resources", "/meta-resources", "playback-stats"))
+                print(playback_stats(root, cfg))
             elif action == "check":
                 check(root, cfg)
                 probe(cfg, root)

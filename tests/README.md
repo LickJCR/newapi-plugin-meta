@@ -2,6 +2,26 @@
 
 隔离测试只用合成输入。`samples` 是通过测试画面和合成声音生成的 4 秒 H.264/AAC 视频、PNG 和 WAV，不能用于证明生成质量。不要把真实 Key 放进此目录。
 
+## 播放副本连续拖动
+
+只核对已发布的数字时，在项目根目录运行 `python3 -B tests/verify_seek.py` 即可。它使用[脱敏的 48 轮实测数据](evidence/live-seek-comparison.csv)，不需要密钥或网络。[完整取样方法与局限](../docs/history/42-连续拖动与分段流量实测.md)
+
+准备好本机 Chrome、Node、Playwright 与一条自有的已完成视频。按下方说明在临时环境设置 `NEW_API_TOKEN` 与 `TASK`。同一个节点下比较两个入口。请先确认副本就绪并记录站点的 `sudo ./meta playback-stats`。下面的命令仅读取已有任务。每次测试应使用授权的站点和临时令牌，结束后停用测试令牌。
+
+```bash
+python3 -B tests/video_cold.py gateway.example.com meta.example.com "$TASK" --rounds 4 --expect preview
+META_SEEK_OFFSET=1 python3 -B tests/video_cold.py gateway.example.com meta.example.com "$TASK" --rounds 1 --expect preview
+META_SEEK_SCRUB=1 node tests/video_seek.cjs gateway.example.com meta.example.com "$TASK"
+node tests/video_seek.cjs gateway.example.com meta.example.com "$TASK" --buffered
+```
+
+- 第一组每次新开浏览器，加载元数据后立刻跳到 80%，再依次定位 20%、70%、30%、90%、10%、60%、40%、80%、20%。按时间位置到达且目标画面解码后才计成功。首次、后九次、后九次中落在已缓冲和未缓冲区间的子集分开。按 `bufferedBefore` 取样，处在浏览器覆盖区间内也可能补读。
+- 第二组改用非整秒位置，检查跨关键帧解码。第三组以 120 ms 间隔连续定位，只有最后一次等待画面，直接运行 Node，独立报告，不能与十张目标帧混算。最后一组单独等待 97% 预载。
+- `receivedBytes` 对媒体请求累加 Chrome DevTools Protocol 的 `Network.dataReceived.dataLength`。包含浏览器观测到的未完成响应正文，排除 TLS、响应头、播放器测试页。读数截至关页。`browserCanceled` 取标为取消的加载事件。播放器放弃请求很常见，统计服务错误时应另查三个容器的 `context canceled`、5xx 和异常重启。
+- 对照同一窗口内播放池的 `origin_bytes`、副本的 `served_bytes`、Caddy 的 `edge_current_file` 和浏览器计数。确认无其他播放流量、无进程重建和统计文件轮换。用单独的同一代理节点连接计数补充观测时，采样可能遗漏连接关闭前的字节。
+- 自动化脚本不保存 Authorization、视频链接或浏览器配置文件。若要提交结果，保留匿名入口、版本、时间和字节即可。
+- 同一部署的对照实验可给第一条命令加 `META_SEEK_CONTROL=1`，再取消这个变量重测。测试进程仅将非零起点的开放式、无条件 Range 请求的客户端标识改为 `Preview-Control`，用相同的首段、文件和授权比较不同分段策略。核对前一组 `jump_ranges` 和 `rapid_ranges` 增量均为零，后一组确实有跳转分段。两个入口交替调整先后顺序。这是定位影响因素的补充测试，不能替代升级前后的完整对比。
+
 ## 三种播放模式复测
 
 运行环境和凭据按下方「独立冷启动与渠道代理」准备。安装站点上的操作见[播放副本管理](../docs/playback-previews.md)。选择一条账号本人有权访问、未过期、H.264/AAC、大小在 128 KiB 到 32 MiB 之间的已完成素材。先在测试用户设置对应模式，切勿在有其他用户的站点全站清缓存。

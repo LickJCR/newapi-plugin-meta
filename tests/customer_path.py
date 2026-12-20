@@ -40,6 +40,7 @@ class Journey(Customer):
         status=200,
         ctype="application/json",
         byte_range=None,
+        video=False,
     ):
         host = self.main if main else self.compat
         ctx = ssl.create_default_context(
@@ -52,6 +53,8 @@ class Journey(Customer):
         headers = {"Content-Type": ctype, "Origin": "https://" + host}
         if key:
             headers["Authorization"] = "Bearer " + key
+        if video:
+            headers["Sec-Fetch-Dest"] = "video"
         if byte_range is not None:
             headers["Range"] = byte_range
         with closing(conn):

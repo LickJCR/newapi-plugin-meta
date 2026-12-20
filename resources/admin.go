@@ -86,7 +86,11 @@ func (a *app) admin(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400)
 			return
 		}
-		jsonReply(w, 200, v.summary(input.User))
+		stats := v.summary(input.User)
+		pool := a.playback.snapshot()
+		stats["origin_bytes"] = pool["origin_bytes"]
+		stats["timing_ms"] = pool["timing_ms"]
+		jsonReply(w, 200, stats)
 		return
 	}
 	if input.Sync && input.User == 0 && input.Mode == "" {
@@ -226,7 +230,19 @@ async function preview(action,personal){
  el('prefs').disabled=false;
  out.textContent=(action==='save'?'已保存':action==='clear'?'已清理，正在读取的文件将延后移除':'已读取')+(user?' · 用户 '+user:' · 站点');
  const mib=n=>(Number(n||0)/1048576).toFixed(2);
- el('summary').innerText=['缓存 '+d.entries+' 条，已用 '+mib(d.cached_bytes)+' / '+d.config.mib+' MiB','运行 '+Number(d.running)+'，排队 '+d.queue+'，预取 '+d.warming,'本次启动后生成 '+(d.generated||0)+' 条，失败 '+(d.errors||0)+' 条，命中 '+(d.hits||0)+' 次','累计 CPU '+((d.cpu_ms||0)/1000).toFixed(2)+' 核秒，峰值 '+((d.peak_rss_kib||0)/1024).toFixed(1)+' MiB','预取 '+mib(d.warm_body_bytes)+' MiB，副本输出 '+mib(d.served_bytes)+' MiB'].join(String.fromCharCode(10));
+ const ms=k=>d.timing_ms?.[k]?.p50==null?'—':d.timing_ms[k].p50.toFixed(1)+' ms';
+ el('summary').innerText=[
+  '缓存 '+d.entries+' 条，已用 '+mib(d.cached_bytes)+' / '+d.config.mib+' MiB',
+  '运行 '+Number(d.running)+'，排队 '+d.queue+'，预取 '+d.warming,
+  '本次启动后全站生成 '+(d.generated||0)+' 条，失败 '+(d.errors||0)+' 条，命中 '+(d.hits||0)+' 次',
+  '累计 CPU '+((d.cpu_ms||0)/1000).toFixed(2)+' 核秒，峰值 '+((d.peak_rss_kib||0)/1024).toFixed(1)+' MiB',
+  '副本分段 '+(d.range_requests||0)+' 次，首段 '+(d.intro_ranges||0)+'，跳转 '+(d.jump_ranges||0)+'，快速跳转 '+(d.rapid_ranges||0)+'，续读 '+(d.continuous_ranges||0),
+  '校验期间取消 '+(d.check_stops||0)+' 次，正文中止 '+(d.body_stops||0)+' 次',
+  '源文件 HEAD '+(d.head_checks||0)+' 次，并发合并 '+(d.head_joins||0)+' 次，失败 '+(d.head_failures||0)+' 次',
+  '最近 128 次各阶段中位数 · HEAD '+ms('preview_head')+'，任务 '+ms('preview_task')+'，副本校验 '+ms('preview_check'),
+  '播放池回源正文 '+mib(d.origin_bytes)+' MiB，提前预取 '+mib(d.warm_body_bytes)+' MiB',
+  'Resources 向代理写出副本 '+mib(d.served_bytes)+' MiB。浏览器收到的字节和目标画面耗时需在客户端测量。'
+ ].join(String.fromCharCode(10));
  }catch{forget();out.textContent='未能完成操作。请核对登录状态、用户编号及设置，再重新读取。'}
  finally{busy=false}
 }

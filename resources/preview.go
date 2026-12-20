@@ -29,6 +29,10 @@ func (c previewConfig) valid() bool {
 
 type previewEntry struct {
 	path, version, source string
+	duration              float64
+	checks                map[seekScope]*verifyFlight
+	cursors               [4]seekCursor
+	index                 int
 	size                  int64
 	created, used         time.Time
 	refs                  int
@@ -363,7 +367,7 @@ func (v *previews) process(j previewJob) {
 		v.stats["capacity_skips"]++
 		return
 	}
-	v.entries[j.key] = &previewEntry{path: file, version: sum, source: j.source, size: size, created: time.Now(), used: time.Now()}
+	v.entries[j.key] = &previewEntry{path: file, duration: enc.duration, version: sum, source: j.source, size: size, created: time.Now(), used: time.Now()}
 	v.bytes += size
 	v.stats["generated"]++
 	v.stats["input_bytes"] += int64(len(j.src))

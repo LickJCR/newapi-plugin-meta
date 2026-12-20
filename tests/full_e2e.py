@@ -210,7 +210,7 @@ class Customer:
 
     def request(
         self, path, key, method="GET", data=None, main=False, status=200, ctype="application/json",
-        byte_range=None,
+        byte_range=None, video=False,
     ):
         conf = json.loads((self.home / "site.json").read_text())
         host = self.main if main else self.compat
@@ -221,6 +221,8 @@ class Customer:
             "Content-Type": ctype,
             "X-Real-IP": "127.0.0.1",
         }
+        if video:
+            headers["Sec-Fetch-Dest"] = "video"
         if byte_range is not None:
             headers["Range"] = byte_range
         if conf["mode"] == "local":
@@ -370,6 +372,18 @@ class Customer:
             h, part = self.request(path, a, main=main, status=206, byte_range="bytes=7-26")
             assert h.get("Content-Range") == f"bytes 7-26/{size}" and part == sample[7:27]
         before = json.loads(self.run("playback-stats"))
+        # The test origin is synthetic. A nonexistent rendition must be denied,
+        # but its byte count should be visible without recording any request.
+        for side, main in (("main", True), ("compat", False)):
+            body = self.request(path + "?mvplay=" + "0" * 64, a, main=main, status=410, video=True)
+            receipt = json.loads(self.run("playback-stats"))["edge_current_file"][side]
+            assert receipt == {"responses": 1, "bytes_written": len(body), "status_206": 0}, receipt
+            name = "/tmp/preview_" + side + ".jsonl"
+            record = json.loads(compose(self.home, self.service(), "exec", "-T", "edge", "cat", name))
+            assert record["status"] == 410 and set(record) <= {
+                "ts", "level", "logger", "msg", "bytes_read", "duration", "size", "status"
+            }
+        print("PASS both Caddy edge receipts exclude headers, paths, addresses and non-preview traffic")
         assert before["enabled"] and before["native_206"] >= 2, before
         marker.touch()
         try:

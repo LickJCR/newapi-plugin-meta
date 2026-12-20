@@ -7,6 +7,18 @@ import video_cold
 
 
 class ColdPlayback(unittest.TestCase):
+    def test_buffered_and_missing_ranges(self):
+        row = dict(metadataMs=127, seekMs=[1000] + [23, 123, 23] * 3,
+                   bufferedBefore=[False] + [True, False, True] * 3,
+                   receivedBytes=13000, browserCanceled=2)
+        out = video_cold.summarize([row])
+        self.assertEqual(out["bufferedSeekMs"]["count"], 6)
+        self.assertEqual(out["unbufferedSeekMs"]["count"], 3)
+        self.assertEqual(out["unbufferedSeekMs"]["maximum"], 123)
+        self.assertEqual(out["receivedBytes"]["median"], 13000)
+        with self.assertRaises(ValueError):
+            video_cold.summarize([dict(row, bufferedBefore=[True])])
+
     def test_keep_first_separate(self):
         records = [dict(metadataMs=100*i, seekMs=[i*1000] + [i]*9) for i in range(1, 21)]
         stats = video_cold.summarize(records)

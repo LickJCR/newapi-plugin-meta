@@ -138,6 +138,8 @@ async function test(page) {
       await page.locator('#pApply:enabled').waitFor()
       assert.equal(await page.locator('#pOverride').inputValue(), flag)
     }
+    await page.locator('#summary').filter({hasText:'并发合并'}).waitFor()
+    await page.locator('#summary').filter({hasText:'播放池回源正文'}).waitFor()
     await page.locator('#pClear').click()
     await page.locator('#pResult').filter({hasText: '已清理'}).waitFor()
     console.log('PASS dashboard preview read, mode override, persistence, inherit and clear')

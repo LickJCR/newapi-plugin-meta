@@ -145,11 +145,20 @@ func (a *app) warm(r *http.Request, c caller, id string, b []byte) {
 type warmCaller struct{}
 type previewWriter struct {
 	http.ResponseWriter
-	sent int64
+	sent    int64
+	ctx     context.Context
+	stopped bool
 }
 
 func (w *previewWriter) Write(b []byte) (int, error) {
+	if err := w.ctx.Err(); err != nil {
+		w.stopped = true
+		return 0, err
+	}
 	n, err := w.ResponseWriter.Write(b)
+	if err != nil || n < len(b) {
+		w.stopped = true
+	}
 	w.sent += int64(n)
 	return n, err
 }
@@ -179,6 +188,8 @@ func (a *app) previewHead(ctx context.Context, r *http.Request, v *previews) hea
 		v.add("head_checks", 1)
 		began := time.Now()
 		res, err := a.playOrigin(call, r, "HEAD", "")
+		a.playback.elapsed("preview_head", began)
+		v.add("head_ms", time.Since(began).Milliseconds())
 		stopGrace()
 		if time.Since(began) > 3*time.Second {
 			v.add("slow_heads", 1)
@@ -251,14 +262,21 @@ func (a *app) previewContent(w http.ResponseWriter, r *http.Request, c caller, i
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(r.Context(), 44*time.Second)
 	defer cancel()
+	scope := previewScope(r)
+	v.add("requests", 1)
+	if rangeSpec(r, true) != "" {
+		v.add("range_requests", 1)
+	}
 	ch := make(chan headResult, 1)
-	go func() { ch <- a.previewHead(ctx, r, v) }()
+	go func() { ch <- a.joinPreviewHead(ctx, r, v, e, scope) }()
 	_, done, st := a.readVideo(r.Clone(ctx), id)
+	a.playback.elapsed("preview_task", start)
 	if st != 200 || !done {
 		cancel()
 	}
 	check := <-ch
 	if r.Context().Err() != nil {
+		v.add("check_stops", 1)
 		return true
 	}
 	if st != 200 || !done {
@@ -320,10 +338,14 @@ func (a *app) previewContent(w http.ResponseWriter, r *http.Request, c caller, i
 	w.Header().Add("Vary", "Sec-Fetch-Dest")
 	w.Header().Set("X-Meta-Playback", "preview")
 	a.playback.elapsed("preview_check", start)
-	if rangeSpec(r, true) == "0-" && e.size > 1<<20 && strings.Contains(r.UserAgent(), "Chrome/") {
-		r = r.Clone(r.Context())
-		r.Header.Set("Range", "bytes=0-131071")
+	v.Lock()
+	invalid := e.drop || v.policyLocked(k.user) == "off" || time.Since(e.created) >= time.Duration(v.cfg.Hours)*time.Hour
+	v.Unlock()
+	if invalid {
+		fail(w, 410)
+		return true
 	}
+	r, cursor := v.planRange(r, e, scope)
 	if val := r.Header.Get("Range"); val != "" {
 		if len(r.Header.Values("Range")) > 1 || strings.Contains(val, ",") || r.Method == "HEAD" {
 			r = r.Clone(r.Context())
@@ -337,9 +359,8 @@ func (a *app) previewContent(w http.ResponseWriter, r *http.Request, c caller, i
 			}
 		}
 	}
-	rw := &previewWriter{ResponseWriter: w}
+	rw := &previewWriter{ResponseWriter: w, ctx: r.Context()}
 	http.ServeContent(rw, r, "video.mp4", time.Time{}, file)
-	v.add("hits", 1)
-	v.add("served_bytes", rw.sent)
+	v.finishRange(e, cursor, rw)
 	return true
 }

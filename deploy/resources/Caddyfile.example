@@ -6,7 +6,49 @@
 	}
 }
 
+# Only the versioned browser rendition uses normal cancellation and
+# backpressure. Keep original downloads, identity handling and SSE separate.
+(meta_preview_match) {
+	method GET
+	path_regexp ^/v1/videos/task_[a-zA-Z0-9_-]+/content$
+	query mvplay=*
+	header Sec-Fetch-Dest video
+}
+
+(meta_preview_route) {
+	# Bounded numeric receipt in the Caddy container only. Do not log
+	# requests, URLs, remote addresses, headers, or any unrelated routes.
+	log {args[0]} {
+		output file /tmp/{args[0]}.jsonl {
+			mode 0600
+			roll_size 1MiB
+			roll_keep 1
+		}
+		format filter {
+			wrap json
+			fields {
+				request delete
+				resp_headers delete
+				user_id delete
+			}
+		}
+	}
+	@skipPreviewLog not {
+		import meta_preview_match
+	}
+	log_skip @skipPreviewLog
+	@metaPreview {
+		import meta_preview_match
+	}
+	handle @metaPreview {
+		reverse_proxy {$META_RESOURCES:meta-resources:8080} {
+			header_up X-Edge-IP {remote_host}
+		}
+	}
+}
+
 gateway.example.com {
+	import meta_preview_route preview_main
 	# Observe only successful key reveals on the first-party dashboard.
 	@metaKeyReveal {
 		method POST
@@ -44,6 +86,7 @@ meta.example.com {
 		Referrer-Policy no-referrer
 	}
 	@files path_regexp files ^/v1/files(/file-[0-9]{20,42}(/content)?)?$
+	import meta_preview_route preview_compat
 	@history {
 		method GET
 		path /v1/videos

@@ -11,6 +11,24 @@ async function play(browser, host, task, token, requireBuffer) {
     const chunks = [], timeline = [];
     const media = url => url === video || (url.startsWith(video + '?mvplay=') && /^[a-f0-9]{64}$/.test(url.slice(video.length+8)));
     const firstOnly = process.env.META_SEEK_FIRST_ONLY === '1';
+    const offset = process.env.META_SEEK_OFFSET === '1';
+    const scrub = process.env.META_SEEK_SCRUB === '1';
+    assert(!scrub || (!firstOnly && !requireBuffer && !offset));
+    // A canceled response may have no loadingFinished event. Count chunks
+    // observed by this page, including partial reads, without saving URLs.
+    const cdp = await ctx.newCDPSession(page);
+    const mediaIDs = new Set();
+    let receivedBytes = 0, browserCanceled = 0;
+    await cdp.send('Network.enable');
+    cdp.on('Network.requestWillBeSent', e => {
+      if (media(e.request.url)) mediaIDs.add(e.requestId);
+    });
+    cdp.on('Network.dataReceived', e => {
+      if (mediaIDs.has(e.requestId)) receivedBytes += e.dataLength;
+    });
+    cdp.on('Network.loadingFailed', e => {
+      if (mediaIDs.has(e.requestId) && e.canceled) browserCanceled++;
+    });
     let redirects = 0, previewReads = 0;
     const begin = Date.now();
     const starts = new Map();
@@ -28,7 +46,14 @@ async function play(browser, host, task, token, requireBuffer) {
         });
       }
       if (!media(req.url()) || req.method() !== 'GET') return route.abort();
-      return route.continue({ headers: { ...req.headers(), authorization: 'Bearer ' + token } });
+      const headers = { ...req.headers(), authorization: 'Bearer ' + token };
+      // Diagnostic control on the same running release. Leave the initial
+      // read and all conditional or explicitly bounded requests unchanged.
+      if (process.env.META_SEEK_CONTROL === '1' && /^bytes=[1-9]\d*-$/.test(headers.range || '') &&
+          !Object.keys(headers).some(key => key.startsWith('if-'))) {
+        headers['user-agent'] = 'Preview-Control';
+      }
+      return route.continue({ headers });
     });
     page.on('response', res => {
       if (media(res.url())) {
@@ -41,7 +66,7 @@ async function play(browser, host, task, token, requireBuffer) {
       }
     });
     await page.goto(start);
-    const frames = await page.evaluate(async ({ url, warm, firstOnly }) => {
+    const frames = await page.evaluate(async ({ url, warm, firstOnly, offset, scrub }) => {
       const v = document.querySelector('video');
       const wait = (event, action) => new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('timeout ' + event)), 60000);
@@ -74,7 +99,17 @@ async function play(browser, host, task, token, requireBuffer) {
         v.pause();
       }
       const positions = [], seekMs = [], bufferedBefore = [];
-      for (const ratio of firstOnly ? [0.8] : [0.8, 0.2, 0.7, 0.3, 0.9, 0.1, 0.6, 0.4, 0.8, 0.2]) {
+      const tests = offset ? [0.855, 0.265, 0.78, 0.353, 0.92, 0.18, 0.649, 0.459, 0.855, 0.265]
+        : [0.8, 0.2, 0.7, 0.3, 0.9, 0.1, 0.6, 0.4, 0.8, 0.2];
+      // Separate stress run. Don't count intermediate, intentionally superseded
+      // positions as displayed. Measure only the last release to a decoded frame.
+      if (scrub) {
+        for (const ratio of tests.slice(0, -1)) {
+          v.currentTime = duration * ratio;
+          await new Promise(resolve => setTimeout(resolve, 120));
+        }
+      }
+      for (const ratio of scrub ? tests.slice(-1) : firstOnly ? tests.slice(0, 1) : tests) {
         bufferedBefore.push(covered(duration * ratio));
         const t = performance.now();
         await wait('seeked', () => { v.currentTime = duration * ratio; });
@@ -97,14 +132,16 @@ async function play(browser, host, task, token, requireBuffer) {
       }
       return { duration, positions, metadataMs: firstMs, seekMs, bufferedBefore,
         width: v.videoWidth, height: v.videoHeight, seekable: v.seekable.length };
-    }, { url: video, warm: requireBuffer, firstOnly });
+    }, { url: video, warm: requireBuffer, firstOnly, offset, scrub });
     if (requireBuffer) assert(frames.bufferedBefore.every(Boolean), 'target outside buffered ranges');
     assert(frames.duration > 0 && frames.width && frames.height && frames.seekable);
-    assert.equal(frames.positions.length, firstOnly ? 1 : 10);
-    if (!firstOnly) assert(frames.positions[0] > frames.positions[1]);
+    assert.equal(frames.positions.length, firstOnly || scrub ? 1 : 10);
+    if (!firstOnly && !scrub) assert(frames.positions[0] > frames.positions[1]);
     assert(chunks.length > 0 && chunks.every(([code, range]) =>
       code === 206 && /^bytes \d+-\d+\/\d+$/.test(range)));
-    console.log('PASS', host, JSON.stringify({ ...frames, timeline, redirects, previewReads }), '206 responses', chunks.length);
+    await page.close();
+    console.log('PASS', host, JSON.stringify({ ...frames, timeline, redirects, previewReads,
+      receivedBytes, browserCanceled, offset, scrub }), '206 responses', chunks.length);
   } finally {
     await ctx.close();
   }
