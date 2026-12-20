@@ -90,7 +90,7 @@ func checkMode(meta jsplugin.Meta, want string) {
 	}
 	version := os.Getenv("EXPECT_META_VERSION")
 	if version == "" {
-		version = "2.3.3"
+		version = "2.3.4"
 	}
 	expected := []string{"muse-video-2.0"}
 	if want == "images" {

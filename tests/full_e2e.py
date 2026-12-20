@@ -267,7 +267,7 @@ class Customer:
         (self.folder / "state-meta/full").touch()
         with closing(self.admin()) as a:
             session = a.login(self.auth)
-            assert a.plugin()["meta"]["version"] == "2.3.3"
+            assert a.plugin()["meta"]["version"] == "2.3.4"
             (chan,) = a.channels()
             assert chan["models"] == MODEL and chan["test_model"] == "muse-catalog-check"
             models = a.api("GET", "channel/fetch_models/" + str(chan["id"]))
@@ -322,6 +322,22 @@ class Customer:
         )
         result = self.request("/v1/files", key, "POST", body, ctype="multipart/form-data; boundary=" + b)
         return "/v1/files/" + result["id"]
+
+    def billing_errors(self, key):
+        # Same request through both public Caddy routes. Do not replay it.
+        payload = dict(model=MODEL, duration=4, prompt="https-billing-rejected",
+                       previous_video={"video_url": "http://media.example.org/test.mp4"})
+        for main in (True, False):
+            raw = self.request("/v1/videos", key, "POST", payload, main=main, status=402)
+            body = json.loads(raw)
+            err = body if main else body["error"]
+            assert "private-" not in str(body) and "http" not in str(body)
+            assert err["code"] == "billing_not_configured", (main, sorted(body), err.get("code"))
+            assert err["type"] == "billing_error" and err["retryable"] is False
+            assert "账单" in err["message"]
+            if main:
+                assert "data" in body and body["data"] is None
+        print("PASS both Caddy routes return billing errors without upstream private messages")
 
     def generate(self, a):
         # The catalog can see the DB update ahead of the relay's in-memory
@@ -515,6 +531,7 @@ class Customer:
         self.access(a, b, f, v)
         self.video_ranges(a, b, v)
         self.request(f, b, "DELETE", status=404)
+        self.billing_errors(a)
         ledger = self.ledger()
         self.run("backup")
         (p,) = (self.home / "backups").glob("*-manual-*.tar")

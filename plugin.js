@@ -71,11 +71,10 @@ const providerMeta = providerHost ? {
   }},
   relay:[{incoming_path:"/v1/models",upstream_path:"/v1/models",converter:"plugin"},
     {incoming_path:TEST_PATH,upstream_path:"/v1/models",models:[CATALOG_CHECK],converter:"plugin"}].concat(
-    STANDARD.map(([path,models])=>Object.assign({incoming_path:path,upstream_path:path,models},
-      [RESPONSES,GENERATE,EDIT].includes(path) ? {converter:"plugin"} : {converter:"none",pass_through_body_enabled:true}))),
+    STANDARD.map(([path,models])=>({incoming_path:path,upstream_path:path,models,converter:"plugin"}))),
 } : {};
 export const meta = {
-  apiVersion: 1, key: "meta-muse-video", version: "2.3.3",
+  apiVersion: 1, key: "meta-muse-video", version: "2.3.4",
   name: "Meta", author: {name: "Muse integration"},
   description: providerHost ? {en:"Meta relay and video tasks. Choose priced models from the live catalog. Voice models are catalog only.",zh:"自动识别为转发模式。支持动态目录、文字、图片和视频。语音仅展示。"} :
     imageTasks ? {en:"Meta video and synchronous image tasks. Set per-model task prices.",zh:"自动识别为图片与视频任务模式。图片按张、视频按秒配置任务价格。"} :
@@ -127,7 +126,8 @@ function duration(n) {
 }
 const SAFE_FAILURES=["bad_request","content_policy_violation","processing_unavailable",
   "processing_timeout","processing_failed","result_transfer_failed","task_cancelled",
-  "video_generation_failed","user_blocked","invalid_request","unsupported_parameter","invalid_value","server_error","unsupported_value"];
+  "video_generation_failed","user_blocked","invalid_request","unsupported_parameter","invalid_value","server_error","unsupported_value",
+  "billing_not_configured","rate_limit_exceeded","service_overloaded","backend_unavailable","gateway_timeout"];
 function has(o,k) {return o!==null && o!==undefined && Object.prototype.hasOwnProperty.call(o,k);}
 function boundKey(ctx,root,tid) {
   return utils.hmacSHA256("muse:channel:"+root+":"+tid,ctx.apiKey);
@@ -238,7 +238,7 @@ function imageRequest(req) {
 }
 function imageResponse(ctx,raw) {
   const data=JSON.parse(raw);
-  if(data.error) return {body:raw};
+  if(data.error) return embeddedFailure(data.error);
   const images=(Array.isArray(data.data)?data.data:[data.data]).filter(x=>object(x) &&
     [x.b64_json,x.url].some(v=>typeof v==="string" && v.trim().length>0));
   // The stock zero-count fallback retains n. Never charge a successful
@@ -258,6 +258,12 @@ function imageResponse(ctx,raw) {
   return {body:body+"data: [DONE]\n\n",contentType:"text/event-stream"};
 }
 function relayConvertRequest(ctx,req) {
+  // Native 2xx and SSE handling stays with New API. On non-2xx the converter
+  // can replace upstream error text (including billing links) before relay.
+  if((ctx.path===TEST_PATH || ctx.path==="/v1/messages") && TEXT_MODELS.includes(req.model)) {
+    check(object(req.body) && (!req.body.model || req.body.model===req.model),"Use the original Meta model name");
+    return {body:req.body,nativeResponse:true};
+  }
   if(ctx.path===GENERATE || ctx.path===EDIT) return imageRequest(req);
   if(ctx.path===RESPONSES) {
     check(object(req.body),"Responses JSON expected");
@@ -348,18 +354,19 @@ function recoverCatalog(state,newIDs) {
     state:{recovery:step+1,until:until,ids:ids}};
 }
 function relayConvertResponse(ctx,resp) {
-  if(ctx && [RESPONSES,GENERATE,EDIT].includes(ctx.path)) {
-    // Returning a body for non-2xx preserves the upstream status and error.
-    if(resp.status<200 || resp.status>=300) return {body:resp.body||""};
+  const test=ctx && ctx.path===TEST_PATH && ctx.state && ctx.state.testCatalog===true;
+  if(ctx && !test && [TEST_PATH,"/v1/messages",RESPONSES,GENERATE,EDIT].includes(ctx.path)) {
+    if(resp.status<200 || resp.status>=300) return relayFailure(resp.status,resp.body);
     if(ctx.path!==RESPONSES && ctx.state && ctx.state.image) return imageResponse(ctx,resp.body);
     if(ctx.state && ctx.state.search) {
       const data=JSON.parse(resp.body);
+      if(data.error) return embeddedFailure(data.error);
       return {body:resp.body,tools:searchTools(searchCount(data.output||[]),ctx.state.preview)};
     }
     return {body:resp.body};
   }
-  const test=ctx && ctx.path===TEST_PATH && ctx.state && ctx.state.testCatalog===true;
   check(ctx && (test || ctx.path===LIST) && resp,"Unexpected model list response");
+  if(resp.status===402) return relayFailure(402);
   if(resp.status===401 || resp.status===403) return catalogError("上游拒绝读取模型目录，请检查已保存的密钥和权限。",resp.status);
   if(resp.status===429) return catalogError("上游限制了模型目录的请求频率，请稍后重试。",429);
   const state=ctx.state||{}, expected=(ctx.config && ctx.config.catalog_target)||MODEL;
@@ -368,9 +375,11 @@ function relayConvertResponse(ctx,resp) {
   const lookup=!test && state.recovery && RECOVERY[state.recovery-1];
   if(detail && resp.status===404) return lastCheck();
   if(lookup && lookup!==LIST && resp.status===404) return recoverCatalog(state,[]);
+  if(resp.status>=400 && resp.status<=599) return relayFailure(resp.status,resp.body);
   if(resp.status!==200 || typeof resp.body!=="string") return catalogError("暂时无法读取上游模型目录。");
   let page;
   try {page=JSON.parse(resp.body);} catch(e) {return catalogError("上游模型目录不是有效的 JSON。");}
+  if(object(page) && object(page.error) && isBillingError(page.error)) return relayFailure(402);
   if(detail || (lookup && lookup!==LIST)) {
     const target=detail?expected:lookup;
     if(!validDetail(page,target)) return catalogError("上游单模型查询没有返回指定模型 "+target+"。");
@@ -752,17 +761,21 @@ function cleanFields(data) {
 }
 function failure(d) {
   const c=d && d.error && d.error.code;
-  return SAFE_FAILURES.includes(c)?c:"video_generation_failed";
+  return isBillingError(d && d.error)?"billing_not_configured":SAFE_FAILURES.includes(c)?c:"video_generation_failed";
 }
 
 // Use a public gateway task ID only. Neither the upstream URL nor a signed
 // artifact grant is suitable for inclusion in ordinary video responses.
 function contentPath(task) {return "/v1/videos/"+id(task.task_id)+"/content";}
 function videoError(e,code) {
-  const message=code==="content_policy_violation"?"Video blocked by content policy":
+  const message=code==="billing_not_configured"?BILLING_MESSAGE:
+    code==="rate_limit_exceeded"?"Too many requests":
+    code==="gateway_timeout"?"Gateway timed out":
+    has(DETAILS,code) && code!=="content_policy_violation"?DETAILS[code]:
+    code==="content_policy_violation"?"Video blocked by content policy":
     code==="invalid_request"?"Invalid video request. Check source links, size, frame rate and duration.":
     code==="user_blocked"?"Video request blocked for this user":"Video generation failed";
-  const out={code,message,retryable:!!(e && e.retryable===true)};
+  const out={code,message,retryable:code!=="billing_not_configured" && !!(e && e.retryable===true)};
   if(code==="content_policy_violation" && e && Array.isArray(e.block_reasons)) {
     const label=v=>typeof v==="string" && /^[a-z0-9_]{1,80}$/.test(v);
     const clean=e.block_reasons.filter(r=>r && label(r.rule) && label(r.content_type)).slice(0,32)
@@ -772,28 +785,85 @@ function videoError(e,code) {
   return out;
 }
 
-// Older hosts can put the upstream JSON into the public error message. Read
-// only a small, approved code. Never echo that body, a signed URL or a trace.
-function submitVideoError(e) {
-  let code=e.upstream && e.upstream.code;
-  if(!code && (e.httpStatus===400 || e.httpStatus===422) &&
-    typeof e.message==="string" && e.message.length<=65536 && /^\s*\{/.test(e.message)) {
-    try {
-      const d=JSON.parse(e.message);
-      const candidate=d.code || (object(d.error) && d.error.code);
-      if(["invalid_request","invalid_request_error","invalid_parameter","invalid_value",
-          "content_policy_violation"].includes(candidate)) code=candidate;
-    } catch(_) { /* The host may truncate or redact the upstream detail. */ }
-  }
-  if(code==="invalid_request_error" || code==="invalid_parameter") code="invalid_request";
-  if(SAFE_FAILURES.includes(code)) return videoError(e,code);
-  const messages={
-    authentication_error:"Authentication failed",permission_denied:"Access denied",
-    task_not_found:"Task not found",request_conflict:"Request conflict",
-    rate_limit_exceeded:"Too many requests",server_error:"Task request failed"
-  };
-  if(has(messages,e.code)) return {code:e.code,message:messages[e.code],retryable:e.retryable===true};
-  return videoError(e,e.httpStatus>=500?"server_error":"invalid_request");
+// Fixed public messages only. Native hooks also see host-generated errors.
+// A 402 is a billing failure, not evidence of a bad URL or a declined card.
+const BILLING_MESSAGE="Meta 上游计费校验未通过，请联系站点管理员检查 Meta 团队账单。请勿重复提交。";
+const HTTP_ERRORS={
+  400:["invalid_request","Invalid request. Check the parameters and inputs."],
+  401:["authentication_error","Authentication failed"],
+  402:["billing_not_configured",BILLING_MESSAGE],
+  403:["permission_denied","Access denied"],
+  404:["not_found","Resource not found"],
+  405:["method_not_allowed","Method not allowed"],
+  408:["request_timeout","Request timed out. Check for an existing task before resubmitting."],
+  409:["request_conflict","Request conflict"],
+  410:["resource_expired","Resource expired"],
+  413:["payload_too_large","Request exceeds the allowed size"],
+  415:["unsupported_media_type","Unsupported media type"],
+  422:["invalid_request","Request validation failed. Check the parameters and inputs."],
+  429:["rate_limit_exceeded","Too many requests"],
+  500:["server_error","Upstream service error"],
+  502:["bad_gateway","Invalid response from the upstream service"],
+  503:["service_unavailable","Service temporarily unavailable"],
+  504:["gateway_timeout","Gateway timed out. Check for an existing task before resubmitting."]
+};
+// The HTTP status always wins. A detail can only refine its own error family.
+const DETAILS={
+  invalid_value:"Invalid parameter value",
+  unsupported_parameter:"Unsupported request parameter",
+  unsupported_value:"Unsupported parameter value",
+  content_policy_violation:"Request blocked by content policy",
+  user_blocked:"Request blocked for this user",
+  invalid_api_key:"API key authentication failed",
+  model_not_found:"Model not found or unavailable",
+  file_not_found:"File not found",
+  task_not_found:"Task not found",
+  server_shutting_down:"Service shutting down",
+  service_overloaded:"Service temporarily overloaded",
+  backend_unavailable:"Upstream temporarily unavailable"
+};
+const REFINEMENTS={
+  400:["invalid_value","unsupported_parameter","unsupported_value","content_policy_violation","user_blocked"],
+  401:["invalid_api_key"],403:["user_blocked","content_policy_violation"],
+  404:["model_not_found","file_not_found","task_not_found"],
+  503:["server_shutting_down","service_overloaded","backend_unavailable"]
+};
+function isBillingError(e) {
+  return object(e) && (e.code==="billing_not_configured" || e.type==="billing_error");
+}
+function publicDetail(raw) {
+  if(typeof raw!=="string" || raw.length>65536 || !/^\s*\{/.test(raw)) return "";
+  try {
+    const d=JSON.parse(raw);
+    return object(d.error) && typeof d.error.code==="string" ? d.error.code : d.code;
+  } catch(_) {return "";}
+}
+function publicFailure(status,detail) {
+  const allowed=REFINEMENTS[status===422?400:status];
+  const pair=allowed && allowed.includes(detail) ? [detail,DETAILS[detail]] :
+    HTTP_ERRORS[status] || (status>=500 ? HTTP_ERRORS[500] : ["request_rejected","Request rejected"]);
+  const out={code:pair[0],message:pair[1],retryable:[408,429,500,502,503,504].includes(status)};
+  if(status===402) out.type="billing_error";
+  return out;
+}
+function relayFailure(status,raw) {
+  if(!Number.isInteger(status) || status<400 || status>599) status=502;
+  const d=publicFailure(status,publicDetail(raw));
+  const type=d.type || (status===401?"authentication_error":status===403?"permission_error":
+    status===429?"rate_limit_error":status>=500?"server_error":"invalid_request_error");
+  return {error:{status,code:d.code,type,message:d.message}};
+}
+function embeddedFailure(e) {
+  return relayFailure(isBillingError(e)?402:502);
+}
+function submitError(ctx,e) {
+  const status=Number.isInteger(e.httpStatus) && e.httpStatus>=400 && e.httpStatus<=599 ? e.httpStatus : 500;
+  const detail=e.upstream && (!e.upstream.status || e.upstream.status===status) && e.upstream.code ||
+    publicDetail(e.message) || (status===404 && ctx.method==="GET" && /\/videos\//.test(ctx.path) ? "task_not_found" : e.code);
+  const out=publicFailure(status,detail);
+  if(out.code==="content_policy_violation" && /\/videos/.test(ctx.path||""))
+    out.message="Video blocked by content policy";
+  return out;
 }
 
 // Task-only hosts cannot register provider relay rules. Scope the two protocols
@@ -970,9 +1040,10 @@ export const native = {
     return {__status:307,__headers:{Location:contentPath(task)}};
   },
   error(ctx,e) {
+    const out=submitError(ctx,e);
     if(!/\/muse\/v1\/videos(?:\/|$)/.test(ctx.path||""))
-      return {code:e.code,message:e.message,status_code:e.httpStatus};
-    return {error:submitVideoError(e)};
+      return {code:out.code,message:out.message,status_code:e.httpStatus};
+    return {error:out};
   },
   probe(ctx) {
     check(ctx.body && ctx.body.kind==="json","JSON body required");

@@ -25,7 +25,7 @@ import (
 )
 
 const model = "muse-video-2.0"
-const version = "2.3.3"
+const version = "2.3.4"
 const maxReply = 3 << 20
 const maxRequest = 96 << 20
 
@@ -213,17 +213,27 @@ func (a *app) proxy(w http.ResponseWriter, r *http.Request, id string, creator *
 	rp := a.reverseProxy()
 	if creator != nil || id != "" {
 		rp.ModifyResponse = func(resp *http.Response) error {
-			if resp.StatusCode/100 != 2 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") ||
+			standardError := creator != nil && r.Method == http.MethodPost && standardSubmit(r.URL.Path) &&
+				resp.StatusCode >= 400 && resp.StatusCode <= 599
+			if (!standardError && resp.StatusCode/100 != 2) || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") ||
 				resp.ContentLength > maxReply || resp.Header.Get("Content-Encoding") != "" {
 				return nil
 			}
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 6*time.Second)
-			defer cancel()
 			b, err := bounded(resp.Body, maxReply)
 			resp.Body.Close()
 			if err != nil {
 				return err
 			}
+			if standardError {
+				replacement, changed := translateSubmitError(resp.StatusCode, b)
+				resp.Body = io.NopCloser(bytes.NewReader(replacement))
+				if changed {
+					setBodyLength(resp, len(replacement))
+				}
+				return nil
+			}
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 6*time.Second)
+			defer cancel()
 			if creator != nil {
 				// Preserve a successful task id even if SQLite ran out of space after submission.
 				// An operator can backfill from the task and consumption APIs. Never replay a POST.
@@ -243,10 +253,7 @@ func (a *app) proxy(w http.ResponseWriter, r *http.Request, id string, creator *
 				}
 			}
 			resp.Body = io.NopCloser(bytes.NewReader(b))
-			resp.ContentLength = int64(len(b))
-			resp.Header.Set("Content-Length", strconv.Itoa(len(b)))
-			resp.Header.Del("ETag")
-			resp.Header.Set("Cache-Control", "private, no-store")
+			setBodyLength(resp, len(b))
 			return nil
 		}
 	}

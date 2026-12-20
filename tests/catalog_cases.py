@@ -124,7 +124,24 @@ add('no duplicate count','convertStreamEvent',dict(sc,state=pending),frame,dict(
 add('no duplicate on EOF','convertStreamEvent',dict(sc,state=settled),dict(done=True),{})
 add('EOF fallback','convertStreamEvent',dict(sc,state=pending),dict(done=True),dict(tools=dict(web_search=1,web_search_preview=0)))
 add('preview name','convertResponse',dict(sc,state=dict(state,preview=True)),dict(status=200,body=json.dumps(dict(output=[one]))),dict(body=json.dumps(dict(output=[one])),tools=dict(web_search=0,web_search_preview=1)))
-add('keep vendor rejection','convertResponse',sc,dict(status=400,body='{}'),dict(body='{}'))
+add('sanitize vendor rejection','convertResponse',sc,dict(status=400,body='{}'),
+    dict(error=dict(status=400,code='invalid_request',type='invalid_request_error',message='Invalid request. Check the parameters and inputs.')))
+bill=dict(error=dict(status=402,code='billing_not_configured',type='billing_error',message='Meta 上游计费校验未通过，请联系站点管理员检查 Meta 团队账单。请勿重复提交。'))
+raw='{"error":{"code":"billing_not_configured","message":"private-upstream-billing-message"}}'
+for p in [chat,'/v1/messages','/v1/responses','/v1/images/generations','/v1/images/edits',modelpath]:
+ add('billing rejection '+p,'convertResponse',dict(path=p),dict(status=402,body=raw),bill)
+for p in [chat,'/v1/messages']:
+ for stream in (True,False):
+  text=dict(model='muse-spark-1.3',messages=[dict(role='user',content='ok')],stream=stream)
+  add('native text '+p+str(stream),'convertRequest',dict(path=p),dict(model=text['model'],body=text,stream=stream),dict(body=text,nativeResponse=True))
+add('billing interrupts discovery','convertResponse',dict(cat,state=rec(2,[m])),dict(status=402,body='truncated'),bill)
+add('billing interrupts free check','convertResponse',diag,dict(status=402,body=''),bill)
+add('embedded billing','convertResponse',dict(path='/v1/images/generations',state=dict(image=True)),dict(status=200,body=raw),bill)
+add('billing type in 200','convertResponse',cat,dict(status=200,body=raw),bill)
+add('invalid key','convertResponse',dict(path=chat),dict(status=401,body='{"error":{"code":"invalid_api_key"}}'),
+    dict(error=dict(status=401,code="invalid_api_key",type="authentication_error",message="API key authentication failed")))
+add('mismatched code','convertResponse',dict(path='/v1/messages'),dict(status=429,body=raw),
+    dict(error=dict(status=429,code='rate_limit_exceeded',type='rate_limit_error',message='Too many requests')))
 ip=dict(path='/v1/images/generations')
 im='muse-image-2.0'
 v=dict(model=im,prompt='qa',stream=True,partial_images=1)

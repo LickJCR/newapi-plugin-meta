@@ -70,6 +70,8 @@ class Catalog(service):
    assert 0<n<500000
    data=self.rfile.read(n)
    now=int(time.time())
+   if b'qa-team-billing' in data:
+    return self.reply(402,dict(error=dict(type='billing_error',code='billing_not_configured',message='private-billing-link https://example.invalid/billing/?team_id=fixture')))
    if self.path.startswith('/v1/images/'):
     assert b'muse-image-' in data and b'muse-video-2' not in data
     if self.path.endswith('/edits'):assert b'data:image/png;base64,' in data or b'PNG' in data

@@ -61,7 +61,10 @@ class ImageGateway(Customer):
     def provision_images(self, simulate_missing, previous=None):
         self.split_prices = os.getenv("QA_SPLIT_IMAGE_PRICES") == "1"
         source = (previous or (ROOT / "plugin.js")).read_text()
-        if previous:
+        old_233 = previous and hashlib.sha256(source.encode()).hexdigest() == (
+            "d2fac990ecb06738afdd93d7791aaa13d56c04f450899a4bd44958312c7f4d04"
+        )
+        if previous and not old_233:
             assert not simulate_missing
             assert hashlib.sha256(source.encode()).hexdigest() == (
                 "68e474a49225d59b463b151ed1221b7bf39ac78e63624906e091cad39a6c844d"
@@ -72,7 +75,7 @@ class ImageGateway(Customer):
             source = masked(source)
         with closing(self.admin()) as client:
             client.login(self.auth)
-            client.activate(source, "2.3.2" if previous else "2.3.3")
+            client.activate(source, ("2.3.3" if old_233 else "2.3.2") if previous else "2.3.4")
             record = client.plugin()
             digest = hashlib.sha256(source.encode()).hexdigest()
             assert record["source_hash"] == digest
@@ -81,7 +84,7 @@ class ImageGateway(Customer):
             assert tasks == (
                 simulate_missing
                 or self.stock == STOCK["47"]
-                or (bool(previous) and self.stock == STOCK["51"])
+                or (bool(previous) and not old_233 and self.stock == STOCK["51"])
             )
             self.tasks = tasks
             selected = [MODEL] + IMAGES + ([] if tasks else [CHAT])
@@ -200,7 +203,7 @@ class ImageGateway(Customer):
         source = (ROOT / "plugin.js").read_text()
         with closing(self.admin()) as c:
             c.login(self.auth)
-            c.activate(source, "2.3.3")
+            c.activate(source, "2.3.4")
             self.tasks = not c.plugin()["meta"].get("relay")
             assert self.tasks == (self.stock == STOCK["47"])
             assert saved == snapshot()
@@ -280,6 +283,43 @@ class ImageGateway(Customer):
         status, resp = json.loads(r.stdout)
         assert self.token not in r.stdout and self.auth["meta_key"] not in r.stdout
         return status, resp
+
+    def error_routes(self):
+        before = self.balance()
+        req = dict(model=MODEL, duration=4, prompt="https-billing-rejected",
+                   previous_video={"video_url": "http://media.example.org/test.mp4"})
+        status, out = self.post("/muse/v1/videos", req)
+        err = out.get("error") or {}
+        assert status == 402 and err.get("code") == "billing_not_configured", (status, err)
+        assert err["type"] == "billing_error" and err["retryable"] is False
+        assert "账单" in err["message"] and "private-" not in str(out)
+        self.assert_cost(before, 0)
+        print("PASS 402 video native, billing_not_configured, retryable false, net zero")
+        if self.tasks:
+            return
+        chat = dict(model=CHAT, messages=[dict(role="user", content="qa-team-billing")])
+        image = dict(model=IMAGES[1], prompt="qa-team-billing", response_format="b64_json")
+        for path, body in [
+            ("chat/completions", chat),
+            ("messages", dict(chat, max_tokens=30)),
+            ("responses", dict(model=CHAT, input="qa-team-billing")),
+            ("images/generations", image),
+            ("images/edits", dict(image, model=IMAGES[0], images=[{"image_url":"data:image/png;base64,YQ=="}])),
+        ]:
+            for stream in [False, True]:
+                status, result = self.post("/v1/" + path, dict(body, stream=stream))
+                raw = json.dumps(result,ensure_ascii=False)
+                assert status == 402 and "账单" in raw, (path, stream, status, raw[:256])
+                assert not any(x in raw for x in ("private-", "team_id", "example.invalid"))
+                self.assert_cost(before, 0)
+            print("PASS 402", path, "stream and plain, no billing link, net zero")
+        for path, expected in [("chat/completions","mock stream"), ("messages","mock messages")]:
+            before = self.balance()
+            status, result = self.post("/v1/"+path, dict(chat, stream=True, max_tokens=30,
+                messages=[dict(role="user",content="Hello")]))
+            assert status == 200 and expected in str(result), (path, status, str(result)[:220])
+            self.assert_cost(before, 5000)
+            print("PASS successful SSE",path, "charged once")
 
     def images(self):
         if not self.tasks:
@@ -475,7 +515,8 @@ if __name__ == "__main__":
             q.provision_images(sys.argv[2:] == ["--simulate-missing"], previous)
             if previous:
                 q.upgrade()
-            else:
+            q.error_routes()
+            if not previous:
                 q.images()
                 q.videos()
                 q.refund()

@@ -1,0 +1,76 @@
+New API Plugin for Meta 2.3.4 | 2026-12-21 UTC+8 | isolated simulated Meta
+plugin.js sha256 066deadffbf83f6cebd4890ccee58fd19253b8cee80ac4089e72a93cfbd43872
+
+Stock runtime | New API source | base, usage, media and errors, mode, additional helper cases
+rc.38 | 2906e4f779b715f282ae11203211dca77051d5af | 125, 39, 112
+rc.39 | 9978ee1e25a647bfe004e96c8719a2cb62c24732 | 125, 39, 112
+rc.40 | 0aec08fee811ec6136828fda790551b49e410301 | 125, 39, 112
+rc.41 | 2035a82aeb5414253a728bd937d4b8f97aa99b9b | 125, 39, 112
+rc.42 | 6370b29424168039e94d40d610191e7d2e65dbf4 | 125, 39, 112, 79
+rc.43 | c6741c36a9a1a729554ad94ee99f21602a214a23 | 125, 39, 112, 79
+rc.44 | 633b4c5b190dc1af99a2814391354d86948e7943 | 125, 39, 112, 79
+rc.45 | 6cf0d90b5ff27f901697dddd61e0c28aba8efefc | 125, 39, 112, 79
+rc.46 | 7d8b91268dab69d7150f345c448b5e250163146a | 125, 39, 112, 79
+rc.47 | e835b1bfc43b565d625537830dbfb19328925134 | 125, 39, 112, 79
+rc.48 | 706144769e5bed5a47b78721e3bb11da3cf4c0b9 | 125, 39, 112, 79
+rc.49 | 48a6c87f9e7757fdc58e5be9bcb4f8281ad0dfd0 | 125, 39, 112, 79
+rc.50 | f2aa91232ed3e5878a614762ace6736a2b74257f | 125, 39, 112, 167, 79, 79, 79
+rc.51 | c9c6da2786b6a0912215127e78e28fbc6650c85f | 125, 39, 112, 167, 79, 79, 79
+rc.52 | 04dfcbb7128982d78b63a2ecb15f6d20c7305f44 | 125, 39, 112, 167, 79, 79, 79
+rc.53 | 0143253591179419b6a1a374ee8e350018dd6c66 | 125, 39, 112, 167, 79, 79, 79
+
+Eleven host feature profiles passed in Node.
+Upgrade from 2.3.3 in stock Docker rc.47, rc.51, rc.53 retained channel, keys, prices and prior tasks.
+All three passed the enhanced video rejection test. Provider rc.51 and rc.53 also passed the five relay rejection pairs and successful Chat and Messages SSE.
+
+qa-47
+PASS fresh, stock v1.0.0-rc.47 isolated simulator
+PASS original upload 066deadffbf83f6cebd4890ccee58fd19253b8cee80ac4089e72a93cfbd43872 tasks
+PASS 402 video native, billing_not_configured, retryable false, net zero
+PASS HTTP edit and extension, 2720000 reserved, 640000 settled
+PASS HTTP submit billing rejection, 402, no task id, zero net
+PASS HTTP async failure, 1360000 reserved, 1360000 refunded, stable after replay
+PASS only disposable containers, volumes and per-site images removed
+
+qa-53
+PASS fresh, stock v1.0.0-rc.53 isolated simulator
+PASS original upload 066deadffbf83f6cebd4890ccee58fd19253b8cee80ac4089e72a93cfbd43872 provider
+PASS 402 video native, billing_not_configured, retryable false, net zero
+PASS 402 chat/completions stream and plain, no billing link, net zero
+PASS 402 messages stream and plain, no billing link, net zero
+PASS 402 responses stream and plain, no billing link, net zero
+PASS 402 images/generations stream and plain, no billing link, net zero
+PASS 402 images/edits stream and plain, no billing link, net zero
+PASS successful SSE chat/completions charged once
+PASS successful SSE messages charged once
+PASS HTTP edit and extension, 2720000 reserved, 640000 settled
+PASS HTTP submit billing rejection, 402, no task id, zero net
+PASS HTTP async failure, 1360000 reserved, 1360000 refunded, stable after replay
+PASS only disposable containers, volumes and per-site images removed
+
+full
+PASS fresh, stock v1.0.0-rc.53 isolated simulator
+PASS account sharing file, history, both download domains
+PASS key isolation file, history, both download domains
+PASS both hosts, native 206 and ignored Range, HEAD, resume, suffix, 416, key isolation
+PASS both Caddy routes return billing errors without upstream private messages
+PASS simulator, 4s, user / keys / channel / logs 160000 quota, no duplicate charges
+PASS upgrade OK
+PASS upgrade OK
+PASS simulator, 4s, user / keys / channel / logs 160000 quota, no duplicate charges
+PASS key isolation file, history, both download domains
+PASS key isolation file, history, both download domains
+PASS key isolation file, history, both download domains
+PASS simulator, 4s, user / keys / channel / logs 160000 quota, no duplicate charges
+PASS key isolation file, history, both download domains
+PASS key isolation file, history, both download domains
+PASS simulator, 4s, user / keys / channel / logs 160000 quota, no duplicate charges
+PASS upgrade OK
+PASS simulator, 4s, user / keys / channel / logs 160000 quota, no duplicate charges
+PASS key isolation file, history, both download domains
+PASS simulator, 4s, user / keys / channel / logs 160000 quota, no duplicate charges
+PASS restore to blank directory on the same identity store, proxy mode
+PASS only disposable containers, volumes and per-site images removed
+
+Go Resources tests passed. Offline Python suite passed 68 tests.
+Historical site-233-billing-errors.csv checked as prior evidence only. No new paid request in these tests.

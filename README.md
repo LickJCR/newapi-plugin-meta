@@ -1,6 +1,6 @@
 # New API Plugin for Meta
 
-**New API Meta 接入插件 · v2.3.3**　[唯一安装文件 plugin.js](plugin.js) · [查看识别结果](docs/compatibility.md) · [完整版安装教程](docs/full-install.md) · [升级与回退](docs/upgrade.md) · [验收记录](docs/verification.md)
+**New API Meta 接入插件 · v2.3.4**　[唯一安装文件 plugin.js](plugin.js) · [查看识别结果](docs/compatibility.md) · [完整版安装教程](docs/full-install.md) · [升级与回退](docs/upgrade.md) · [验收记录](docs/verification.md)
 
 原版 rc.53 的三种方案共用一个 `plugin.js`，都保留原版 New API 的账号、令牌、渠道、分组、计费和日志，无需改源码或定制镜像。部署由站长完成。**如果你只拿到了站内 Key，直接看[客户端怎么填](#选择客户端地址)**。
 
@@ -75,7 +75,7 @@
 ### 安装与配置
 
 1. **保存插件。** 打开当前版本的 [plugin.js](plugin.js)。在 GitHub 可点右上角「Download raw file」。如果浏览器显示代码，选择「另存为」，文件名用 `plugin.js`。核对[文件摘要](SHA256SUMS)。无需把文件放进 Docker。
-2. **上传并启用。** 用超级管理员登录，进入「插件」`/task-plugins`，确认「启用插件」已打开，点「已安装 → 上传插件」，选择文件并上传。若未自动激活，启用并激活 **Meta 2.3.3**，确认标识为 `meta-muse-video`，状态已注册。
+2. **上传并启用。** 用超级管理员登录，进入「插件」`/task-plugins`，确认「启用插件」已打开，点「已安装 → 上传插件」，选择文件并上传。若未自动激活，启用并激活 **Meta 2.3.4**，确认标识为 `meta-muse-video`，状态已注册。
 3. **接入官方渠道。** 进入「渠道」`/channels` →「创建渠道」，搜索并选择 **Meta**，按下表填写并保存。第一次建议只开 `muse-video-2.0`。已有 Meta 官方渠道时，直接编辑原渠道。
 4. **先定价，再分发。** 打开「系统设置 → 计费与支付 → 模型定价」，按[视频计费示例](#视频怎么收费)填模型表达式和插件覆盖项，另设零价检查。开放文字、图片或工具前，逐项核对[模型和工具价格](docs/billing.md)。
 5. **检查后交给客户。** 启用渠道，按[检查连接](#检查连接)验证目录。客户在主站「API 密钥」`/keys` →「创建 API 密钥」，等待分组选项加载完，选好分组和额度，核对名称再点「保存更改」，再查看或复制站内 Key。把主站地址和模型名交给客户，官方 Key 留在后台。
@@ -333,10 +333,10 @@ tier("720p", (u("seconds") + u("input_video_seconds")) * 0.08)
 
 | 现象 | 优先检查 |
 |---|---|
-| 上传提示未知字段 `channelConfig` | 确认下载的是 2.3.3 的根目录文件，核对[宿主兼容表](docs/compatibility.md) |
-| 上传提示未知字段 `upstreamError` 或只能用视频 | 2.3.3 不再声明该可选字段。若只显示视频，请核对[宿主能力](docs/compatibility.md) |
+| 上传提示未知字段 `channelConfig` | 确认下载的是 2.3.4 的根目录文件，核对[宿主兼容表](docs/compatibility.md) |
+| 上传提示未知字段 `upstreamError` 或只能用视频 | 2.3.4 不再声明该可选字段。若只显示视频，请核对[宿主能力](docs/compatibility.md) |
 | 官方目录偶尔为空或少了视频 | 保存并重开渠道，确认团队、Key、模型权限和出口。不要用空结果覆盖已有勾选 |
-| 目录能读取，生成却返回 HTTP 402 | 先查[官方团队账单和用量](docs/billing.md#目录正常但生成返回-http-402)。兼容视频入口在 2.3.3 可能显示 `invalid_request`。以 HTTP 状态码和管理员侧上游记录为准 |
+| 目录能读取，生成却返回 HTTP 402 | 核对 [Meta 团队账单](docs/error-handling.md)。目录通过只验证了当前目录访问。主站标准视频接口的详细提示需同步更新已有 Resources |
 | 后台可见，客户的 `/v1/models` 没有 | 检查模型是否已加入并保存、渠道启用、分组、令牌白名单及价格 |
 | 点测试报 `model_price_error` | 视频使用任务表达式。用独立零价的目录检查，保留视频原定价 |
 | 创建后没有 `type` 或 `seconds` | 检查实际 URL。原版首包固定，选择增强入口或专用域名 |
@@ -349,6 +349,8 @@ tier("720p", (u("seconds") + u("input_video_seconds")) * 0.08)
 只有在对照测试确认需要时才调整出口。已有可用 IPv6 的 Docker 主机见[安装、检查、更新和卸载](docs/ipv6.md)。仅有 IPv4 时可在 Meta 渠道填[独立 SOCKS5H 地址](docs/proxy.md)。这些设置影响网关访问 Meta 的路径。上面的 Caddy 规则只处理客户访问网关时的路径。
 
 ## 验证与维护
+
+2.3.4 修正了视频将上游账单拒绝误报为参数错误的问题。转发模式也会过滤上游账单链接。完整版由现有 Resources 处理主站标准提交。参见[错误对照表](docs/error-handling.md)、[升级说明](docs/upgrade.md)和[隔离验收](docs/verification.md)。
 
 2.3.3 已在 rc.38 至 rc.53 的 16 个官方插件运行时检查注册、撤销与对应功能。rc.47、rc.51、rc.53 三个官方 Docker 的后台回读了同一份文件摘要。[隔离验证](docs/history/46-单文件自动识别.md)使用模拟 Meta。[线上验收](docs/history/47-升级与官方账单拒绝.md)确认双域名、旧任务及数据保留，九个型号的生成请求被上游团队账单状态阻止，未完成真实付费验收。
 

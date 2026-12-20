@@ -360,7 +360,7 @@ case(
     dict(
         error=dict(
             code="invalid_request",
-            message="Invalid video request. Check source links, size, frame rate and duration.",
+            message="Invalid request. Check the parameters and inputs.",
             retryable=False,
         )
     ),
@@ -397,17 +397,57 @@ for label,status,message,code,public,retry in (
     ("nested",400,'{"error":{"code":"content_policy_violation","message":"private"}}',
      "content_policy_violation","Video blocked by content policy",False),
     ("top",422,'{"code":"invalid_parameter","trace":"private"}',
-     "invalid_request","Invalid video request. Check source links, size, frame rate and duration.",False),
+     "invalid_request","Request validation failed. Check the parameters and inputs.",False),
     ("unknown",400,'{"error":{"code":"private","message":"private"}}',
-     "invalid_request","Invalid video request. Check source links, size, frame rate and duration.",False),
+     "invalid_request","Invalid request. Check the parameters and inputs.",False),
     ("broken",400,'{"error":{"message":"private"',
-     "invalid_request","Invalid video request. Check source links, size, frame rate and duration.",False),
+     "invalid_request","Invalid request. Check the parameters and inputs.",False),
     ("limited",429,'{"code":"content_policy_violation","message":"private"}',
      "rate_limit_exceeded","Too many requests",True),
-    ("server",503,"private","server_error","Task request failed",True),
+    ("server",503,"private","service_unavailable","Service temporarily unavailable",True),
 ):
     case("portable error "+label, "native/error", [
         dict(path="/muse/v1/videos"),
         dict(httpStatus=status,code=code if retry else "invalid_request",message=message,retryable=retry),
     ],dict(error=dict(code=code,message=public,retryable=retry)))
+
+bill = "Meta 上游计费校验未通过，请联系站点管理员检查 Meta 团队账单。请勿重复提交。"
+for status, code, message, retry in (
+    (401, "authentication_error", "Authentication failed", False),
+    (402, "billing_not_configured", bill, False),
+    (403, "permission_denied", "Access denied", False),
+    (404, "not_found", "Resource not found", False),
+    (405, "method_not_allowed", "Method not allowed", False),
+    (408, "request_timeout", "Request timed out. Check for an existing task before resubmitting.", True),
+    (409, "request_conflict", "Request conflict", False),
+    (410, "resource_expired", "Resource expired", False),
+    (413, "payload_too_large", "Request exceeds the allowed size", False),
+    (415, "unsupported_media_type", "Unsupported media type", False),
+    (418, "request_rejected", "Request rejected", False),
+    (429, "rate_limit_exceeded", "Too many requests", True),
+    (500, "server_error", "Upstream service error", True),
+    (502, "bad_gateway", "Invalid response from the upstream service", True),
+    (503, "service_unavailable", "Service temporarily unavailable", True),
+    (504, "gateway_timeout", "Gateway timed out. Check for an existing task before resubmitting.", True),
+):
+    err = dict(code=code, message=message, retryable=retry)
+    if status == 402:
+        err["type"] = "billing_error"
+    cause = dict(httpStatus=status, code="invalid_request", retryable=not retry,
+                 message='{"error":{"code":"invalid_request","message":"private"}}',
+                 upstream=dict(code="invalid_value", status=400))
+    case(f"status wins {status}", "native/error", [dict(path="/muse/v1/videos"), cause], dict(error=err))
+for suffix in ("check", "files"):
+    case("sanitized " + suffix, "native/error", [dict(path="/muse/v1/"+suffix),
+         dict(httpStatus=402, message="private-upstream-billing-message")],
+         dict(code="billing_not_configured", status_code=402, message=bill))
+case("scoped 404", "native/error", [dict(path="/muse/v1/videos/task_ABC", method="GET"),
+    dict(httpStatus=404, message="private")],
+    dict(error=dict(code="task_not_found", message="Task not found",retryable=False)))
+case("model unavailable", "native/error", [dict(path="/muse/v1/videos"),
+    dict(httpStatus=404, message='{"error":{"code":"model_not_found","message":"private"}}')],
+    dict(error=dict(code="model_not_found",message="Model not found or unavailable",retryable=False)))
+case("async billing", "protocols/openai_video/render", [{},dict(common,status="FAILURE",
+    data=dict(error=dict(type="billing_error",message="private",retryable=True)))],
+    dict(type="video",error=dict(code="billing_not_configured",message=bill,retryable=False)))
 print(json.dumps(dict(cases=new)))

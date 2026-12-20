@@ -1,6 +1,6 @@
 # 从 Meta 视频 API 迁移到原版 New API
 
-目标是沿用原程序的 JSON、轮询和下载逻辑，只改 Base URL 和 Key。先在 New API 安装并激活 [Meta 2.3.3](installation.md)，配好视频模型和[计费](billing.md#视频)。下例的域名均为占位符。**上游渠道仍填 `https://api.meta.ai`，客户只使用站内令牌。**
+目标是沿用原程序的 JSON、轮询和下载逻辑，只改 Base URL 和 Key。先在 New API 安装并激活 [Meta 2.3.4](installation.md)，配好视频模型和[计费](billing.md#视频)。下例的域名均为占位符。**上游渠道仍填 `https://api.meta.ai`，客户只使用站内令牌。**
 
 [三种接法和 Docker 逐步部署](caddy-docker.md) · [新域名九个官方示例的真实结果](history/29-Caddy九模型实测.md) · [分发商数据隔离评估](resource-isolation-plan.md)
 
