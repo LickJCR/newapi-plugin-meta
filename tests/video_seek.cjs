@@ -39,10 +39,13 @@ async function play(browser, host, task, token) {
         v.onerror = () => reject(new Error('media failure ' + v.error?.code));
         action();
       });
+      const begin = performance.now();
       await wait('loadedmetadata', () => { v.src = url; });
       const duration = v.duration;
-      const positions = [];
-      for (const ratio of [0.8, 0.2]) {
+      const firstMs = Math.round(performance.now() - begin);
+      const positions = [], seekMs = [];
+      for (const ratio of [0.8, 0.2, 0.7, 0.3, 0.9, 0.1, 0.6, 0.4, 0.8, 0.2]) {
+        const t = performance.now();
         await wait('seeked', () => { v.currentTime = duration * ratio; });
         const frame = new Promise((resolve, reject) => {
           const timer = setTimeout(() => reject(new Error('no decoded video frame')), 30000);
@@ -58,11 +61,13 @@ async function play(browser, host, task, token) {
         });
         await v.play();
         positions.push(await frame);
+        seekMs.push(Math.round(performance.now() - t));
         v.pause();
       }
-      return { duration, positions, width: v.videoWidth, height: v.videoHeight, seekable: v.seekable.length };
+      return { duration, positions, metadataMs: firstMs, seekMs, width: v.videoWidth, height: v.videoHeight, seekable: v.seekable.length };
     }, video);
     assert(frames.duration > 0 && frames.width && frames.height && frames.seekable);
+    assert.equal(frames.positions.length, 10);
     assert(frames.positions[0] > frames.positions[1]);
     assert(chunks.length > 0 && chunks.every(([code, range]) =>
       code === 206 && /^bytes \d+-\d+\/\d+$/.test(range)));

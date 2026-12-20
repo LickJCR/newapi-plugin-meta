@@ -5,17 +5,55 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"mime"
 	"net/http"
 	"net/http/httputil"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Only called for an authenticated, owned Meta video. Keep using the original
 // task endpoint, including its expiry, availability and permission checks.
 func (a *app) videoContent(w http.ResponseWriter, r *http.Request) {
+	a.forwardVideo(w, r, nil)
+}
+
+type openedResponse struct{ res *http.Response }
+
+func (o openedResponse) RoundTrip(*http.Request) (*http.Response, error) { return o.res, nil }
+
+// Count the bytes actually read by the unbuffered path as well. An early
+// close can simply mean that the requested interval ended before EOF.
+type directVideoBody struct {
+	io.ReadCloser
+	pool       *playPool
+	size, read int64
+	once       sync.Once
+}
+
+func (b *directVideoBody) Read(v []byte) (int, error) {
+	n, err := b.ReadCloser.Read(v)
+	b.read += int64(n)
+	return n, err
+}
+
+func (b *directVideoBody) Close() error {
+	b.once.Do(func() {
+		b.pool.count("direct_bytes", b.read)
+		if b.read < b.size {
+			b.pool.count("direct_early_closes", 1)
+		}
+	})
+	return b.ReadCloser.Close()
+}
+
+func (a *app) forwardVideo(w http.ResponseWriter, r *http.Request, opened *http.Response) {
 	rp := a.reverseProxy()
+	if opened != nil {
+		rp.Transport = openedResponse{opened}
+	} else if a.playback != nil && r.Method == "GET" {
+		a.playback.count("media_gets", 1)
+	}
 	rewrite := rp.Rewrite
 	var spec, validator string
 	var buffered bool
@@ -51,16 +89,17 @@ func (a *app) videoContent(w http.ResponseWriter, r *http.Request) {
 	}
 	rp.ModifyResponse = func(resp *http.Response) error {
 		h := resp.Header
+		if a.playback != nil && r.Method == "GET" && (resp.StatusCode == 200 || resp.StatusCode == 206) {
+			resp.Body = &directVideoBody{ReadCloser: resp.Body, pool: a.playback, size: resp.ContentLength}
+			if resp.StatusCode == 206 {
+				a.playback.count("native_206", 1)
+			}
+		}
 		h.Set("Cache-Control", "private, no-store")
 		if resp.StatusCode == http.StatusPartialContent {
 			h.Set("Accept-Ranges", "bytes")
 		}
-		if resp.StatusCode != http.StatusOK || h.Get("Content-Range") != "" ||
-			(h.Get("Content-Encoding") != "" && !strings.EqualFold(h.Get("Content-Encoding"), "identity")) {
-			return nil
-		}
-		media, _, _ := mime.ParseMediaType(h.Get("Content-Type"))
-		if media != "video/mp4" && media != "application/octet-stream" {
+		if !videoRepresentation(resp) {
 			return nil
 		}
 		if resp.ContentLength >= 0 {

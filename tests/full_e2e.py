@@ -366,6 +366,8 @@ class Customer:
         for main in (True, False):
             h, part = self.request(path, a, main=main, status=206, byte_range="bytes=7-26")
             assert h.get("Content-Range") == f"bytes 7-26/{size}" and part == sample[7:27]
+        before = json.loads(self.run("playback-stats"))
+        assert before["enabled"] and before["native_206"] >= 2, before
         marker.touch()
         try:
             for main in (True, False):
@@ -387,6 +389,14 @@ class Customer:
                     assert not h.get("Content-Range")
         finally:
             marker.unlink()
+        after = json.loads(self.run("playback-stats"))
+        assert after["media_gets"] == before["media_gets"] + 1, after
+        assert after["starts"] == before["starts"] + 1, after
+        assert after["estimated_saved_bytes"] - before["estimated_saved_bytes"] == 16384 + 3 * size
+        assert after["origin_bytes"] - before["origin_bytes"] == size, after
+        assert after["head_checks"] - before["head_checks"] == 7, after
+        assert after["hits"] + after["joins"] - before["hits"] - before["joins"] == 7, after
+        print("PASS one shared origin, seven authenticated reuses, both hosts")
         print("PASS both hosts, native 206 and ignored Range, HEAD, resume, suffix, 416, key isolation")
 
     def ledger(self):
@@ -493,7 +503,11 @@ class Customer:
         Path(str(bad) + ".sha256").write_text(hashlib.sha256(p.read_bytes()).hexdigest() + "  bad.tar\n")
         assert "备份校验失败" in self.run("restore", bad, fail=True)
         self.previous()
-        self.run("upgrade", auth=True)
+        self.run("upgrade", "--playback", "off", auth=True)
+        assert json.loads(self.run("playback-stats")) == {"enabled": False}
+        self.request(v + "/content", a, byte_range="bytes=7-26", status=206)
+        self.run("upgrade", "--manual", "--playback", "on")
+        assert json.loads(self.run("playback-stats"))["enabled"]
         assert self.ledger() == ledger
         self.access(a, b, f, v)
         self.request(f, a, "DELETE")

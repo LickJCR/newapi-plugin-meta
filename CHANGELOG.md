@@ -2,6 +2,8 @@
 
 2026-12-20，时间均按 UTC+8 记录。[详细开发记录](docs/history/README.md) 包含中间失败、环境操作和证据来源。
 
+**完整版播放缓冲**　两个已配置域名共用一次授权播放，支持并发定位、前缀探测暂停、限额、超时回收、逐次校验和聚合统计。使用 `./meta playback-stats` 检查，通过 `upgrade --manual --playback off` 关闭。保留原版 New API、Caddy、2.3.1 插件及既有资源表。[使用与限制](docs/video-range.md#播放缓冲) · [测试记录](docs/history/38-双域播放缓冲与回源对照.md)
+
 **完整版视频分段下载**　更新 Meta Resources，在站内鉴权后为两域名补齐单段 Range、HEAD、If-Range 和 416。客户端 `get --resume` 校验重叠内容后续传。原版宿主、插件 2.3.1、表结构及价格不变。[升级与使用](docs/video-range.md)
 
 **逐级升级修复**　`--channel` 保留原渠道显式设置，补域名后核对配置和启停状态。已有前置容器可选专用的 Docker 网络配置。补充 rc.53 后台价格操作和三阶段回归。插件仍为 2.3.1。[升级验收](docs/history/36-从基础版逐级升级验收.md)

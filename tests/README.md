@@ -12,9 +12,26 @@ node tests/video_seek.cjs gateway.example.com meta.example.com "$TASK"
 unset NEW_API_TOKEN
 ```
 
-第一个脚本中断正常下载，随后从原偏移恢复，按 SHA-256 与整片及另一域名比对，另查 HEAD、首段、中段、尾段、越界、未认证与失效的 If-Range。第二个脚本使用临时浏览器上下文和本地测试页，媒体直接通过 HTTPS 加载。先跳到 80%，再回到 20%，用已解码画面的时间戳和网络响应验收。只给指定成片请求加站内 Key。浏览器可能复用已缓冲的内容，不要求每次拖动都有新请求。
+第一个脚本中断正常下载，随后从原偏移恢复，按 SHA-256 与整片及另一域名比对，另查 HEAD、首段、中段、尾段、越界、未认证与失效的 If-Range。第二个脚本使用临时浏览器上下文和本地测试页，媒体直接通过 HTTPS 加载。每域定位十次，按 80%、20%、70%、30%、90%、10%、60%、40%、80%、20% 跳转，记录元数据就绪和每次实际解码等待时间。只给指定成片请求加站内 Key。浏览器可能复用已缓冲的内容，不要求每次拖动都有新请求。
 
 离线可执行 `(cd resources && go test -race ./...)` 和 `python3 -B -m unittest discover -s tests -p 'test_*.py'`。下文两套端到端回归都会将模拟源从原生 206 切换为整片 200，验证双域名分段、越界和跨 Key 拦截。
+
+### 怎样比较播放前后的流量
+
+1. 选择一条还可下载的自有视频，大小在 1 至 32 MiB 之间。先用 [get](../docs/video-range.md#用现有任务继续下载) 将完整文件保存到受保护的临时目录。基准文件只下载一次，不计入测试窗口。指定两个真正受你控制的域名，使用同一把有读取权限的短期站内 Key，不要把 Key 放进命令行或仓库。
+2. 在站点执行 `sudo ./meta playback-stats`，确认 `entries` 和 `loading` 归零。测试机按前文方式设置 `NEW_API_TOKEN` 与 `TASK`，将下面的文件路径换成基准 MP4 路径后运行第一组。
+3. 在站点再次查看统计，保留差值。等该视频空闲超过 30 秒，确认上一组的缓冲已释放再运行第二组。两组之间不要切换 Key 或任务。浏览器也应单独从冷状态测试。
+
+```bash
+python3 -B tests/video_playback.py gateway.example.com meta.example.com "$TASK" /path/to/reference.mp4
+# 等上一组会话过期再执行
+python3 -B tests/video_playback.py gateway.example.com meta.example.com "$TASK" /path/to/reference.mp4 --concurrent
+unset NEW_API_TOKEN
+```
+
+顺序组先取前两个字节，再从两个域名交替请求 10 段各 64 KiB。并发组同时读 5 段。脚本检查状态、范围、no-store 和逐字节内容，输出各段耗时。对于忽略范围的完整 200 源且在同一次有效播放内，期望 `media_gets` 和 `starts` 各增加 1，后续每段都应有 `head_checks`。若探测后延迟超过 2 秒，第一次流可能已释放。真正支持 206 时以响应正确为准，允许多次 GET。
+
+要比较链路实际收发量，选用只承载该上游的接口、空闲窗口或独立测试站。在每组前后读取同一接口 IPv6 接收计数。另按相同时间窗口将原版下载 GET 的请求编号与 `context canceled` 错误编号匹配。不要把整个站点的取消都算到视频上。无专用接口时请仅报告应用统计。`estimated_saved_bytes` 是按旧算法推算的正文差值，不代表网卡实测。[一次双域验收](../docs/history/38-双域播放缓冲与回源对照.md)
 
 ## 跟着首页从基础版升级到完整版
 

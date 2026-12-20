@@ -43,6 +43,7 @@ type app struct {
 	slots                       chan struct{}
 	maxFile, maxOwner, maxTotal int64
 	bindings                    *bindings
+	playback                    *playPool
 }
 type caller struct {
 	uid, tid int64
@@ -62,7 +63,7 @@ func fail(w http.ResponseWriter, status int) {
 		jsonReply(w, status, dict{"error": dict{"type": "resource_error", "code": "key_binding_required", "message": "Open API Keys on the main site and reveal or copy this key once, then retry."}})
 		return
 	}
-	msg := map[int]string{400: "Invalid request, file type or cursor", 401: "Invalid API key", 403: "Video access required", 404: "Resource not found", 413: "Storage or input limit exceeded", 429: "Busy, retry later", 503: "Resource service unavailable"}
+	msg := map[int]string{400: "Invalid request, file type or cursor", 401: "Invalid API key", 403: "Video access required", 404: "Resource not found", 413: "Storage or input limit exceeded", 410: "Resource expired", 429: "Busy, retry later", 503: "Resource service unavailable"}
 	jsonReply(w, status, dict{"error": dict{"message": msg[status], "type": "resource_error", "code": status}})
 }
 func bounded(r io.Reader, n int64) ([]byte, error) {
@@ -247,6 +248,15 @@ func (a *app) proxy(w http.ResponseWriter, r *http.Request, id string, creator *
 }
 func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
+	if r.Method == "GET" && path == "/internal/playback" {
+		remote, _, _ := net.SplitHostPort(r.RemoteAddr)
+		if !net.ParseIP(remote).IsLoopback() || r.Host != "127.0.0.1:8080" {
+			fail(w, 404)
+			return
+		}
+		jsonReply(w, 200, a.playback.snapshot())
+		return
+	}
 	if r.Method == "GET" && path == "/healthz" {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
@@ -306,11 +316,21 @@ func setting(k string, d int64) int64 {
 	return d
 }
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "health" {
+	if len(os.Args) == 2 && (os.Args[1] == "health" || os.Args[1] == "playback-stats") {
+		path := "/healthz"
+		if os.Args[1] == "playback-stats" {
+			path = "/internal/playback"
+		}
 		client := http.Client{Timeout: 4 * time.Second}
-		res, e := client.Get("http://127.0.0.1:8080/healthz")
+		res, e := client.Get("http://127.0.0.1:8080" + path)
 		if e != nil || res.StatusCode != 200 {
 			os.Exit(1)
+		}
+		defer res.Body.Close()
+		if path != "/healthz" {
+			if _, e := io.Copy(os.Stdout, res.Body); e != nil {
+				os.Exit(1)
+			}
 		}
 		return
 	}
@@ -365,7 +385,12 @@ func main() {
 			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", socket)
 		}
 	}
-	a := &app{db, base, tr, make(chan struct{}, 2), setting("MAX_FILE_BYTES", 16<<20), setting("MAX_ACCOUNT_BYTES", 256<<20), setting("MAX_STORAGE_BYTES", 4<<30), nil}
+	a := &app{
+		db: db, base: base, transport: tr, slots: make(chan struct{}, 2),
+		maxFile:  setting("MAX_FILE_BYTES", 16<<20),
+		maxOwner: setting("MAX_ACCOUNT_BYTES", 256<<20),
+		maxTotal: setting("MAX_STORAGE_BYTES", 4<<30),
+	}
 	if len(args) > 0 {
 		if err = a.sync(ctx, os.Stdin); err != nil {
 			log.Fatal(err)
@@ -378,6 +403,13 @@ func main() {
 	a.bindings, err = openBindings(db, path)
 	if err != nil {
 		log.Fatal("Identity storage unavailable: ", err)
+	}
+	switch os.Getenv("META_PLAYBACK") {
+	case "", "on":
+		a.playback = newPlayPool(ctx, defaultPlayLimits())
+	case "off":
+	default:
+		log.Fatal("invalid META_PLAYBACK")
 	}
 	server := http.Server{Addr: ":8080", Handler: a, ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 6 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	go func() {

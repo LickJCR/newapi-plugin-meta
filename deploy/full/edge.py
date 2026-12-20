@@ -103,6 +103,7 @@ def network(container, requested):
 
 
 def check_cfg(cfg):
+    require(cfg.get("playback", "on") in ("on", "off"), "播放缓冲开关无效")
     require(re.fullmatch("[0-9a-f]{20}", cfg["site"]), "站点标识错误")
     for k in ("main", "compat"):
         require(check_name(cfg[k], True) == cfg[k], "站点域名有误")
@@ -353,6 +354,7 @@ def artifacts(root, cfg, repo, image):
         environment={
             "NEW_API_URL": "http://" + cfg["container"] + ":" + str(cfg["upstream_port"]),
             "META_DB_PATH": "/data/meta.db",
+            "META_PLAYBACK": cfg.get("playback", "on"),
         },
     )
     ports = (

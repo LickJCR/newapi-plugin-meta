@@ -10,6 +10,7 @@ services:
     mem_limit: 1g
     environment:
       NEW_API_URL: http://newapi:3000
+      META_PLAYBACK: "on"
       META_DB_PATH: /data/meta.db
       MAX_FILE_BYTES: "16777216"
       MAX_ACCOUNT_BYTES: "268435456"

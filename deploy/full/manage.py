@@ -44,7 +44,7 @@ REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "plugin.js"
 UPSTREAM = "https://github.com/LickJCR/newapi-plugin-meta.git"
 DEFAULT = "/opt/newapi-meta"
-ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall")
+ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall", "playback-stats")
 
 
 def parser():
@@ -65,6 +65,7 @@ def parser():
         help="Linux direct 模式，使用原版已发布的宿主回环端口，--port 指定资源回环端口",
     )
     p.add_argument("--channel", type=int, help="已有官方 Meta 渠道的编号")
+    p.add_argument("--playback", choices=("on", "off"), help="安装或升级时设置短时播放缓冲")
     p.add_argument("--manual", action="store_true", help="只部署配套服务，原版后台由站长自行设置")
     p.add_argument("--credentials-stdin", action="store_true", help="从标准输入读取临时认证 JSON")
     p.add_argument("--latest", action="store_true", help="从固定官方项目的 main 拉取新安装包并升级")
@@ -147,6 +148,7 @@ def newcfg(args, old=None):
         upstream_port=args.upstream_port if args.upstream_port is not None else 3000,
         channel=args.channel,
         host_bridge=args.host_bridge,
+        playback=(old or {}).get("playback", "on"),
         active=False,
     )
     check_cfg(cfg)
@@ -347,6 +349,9 @@ def apply(root, cfg, args, restore=None):
                         else:
                             print("原资源数据损坏或缺失。另行保留原目录", original)
                             preserve_original = True
+                # Record the old playback policy in the pre-upgrade backup.
+                if args.playback:
+                    cfg["playback"] = args.playback
                 if not (root / "site.json").exists():
                     persist()
                 if restore:
@@ -474,6 +479,7 @@ def main():
         require(args.channel is None or args.channel > 0, "渠道编号应为正整数")
         require(not args.manual or action in ("install", "upgrade"), "手动模式仅用于安装和升级")
         require(not args.manual or not args.credentials_stdin, "手动模式不接受凭据")
+        require(not args.playback or action in ("install", "upgrade"), "播放开关仅用于安装或升级")
         if args.latest:
             require(action == "upgrade", "--latest 仅用于升级")
             confirm(args, "从 " + UPSTREAM + " 下载并执行 main 最新版")
@@ -483,6 +489,8 @@ def main():
                 cmd = ["sh", str(Path(temp) / "meta"), "upgrade", "--home", args.home, "--yes"]
                 if args.channel:
                     cmd.extend(["--channel", str(args.channel)])
+                if args.playback:
+                    cmd.extend(["--playback", args.playback])
                 for flag in ("--manual", "--credentials-stdin"):
                     if flag in sys.argv:
                         cmd.append(flag)
@@ -521,7 +529,9 @@ def main():
                 require(
                     action == "install" or args.recover, "没有站点，请先 install 或 restore --recover"
                 )
-            if action == "check":
+            if action == "playback-stats":
+                print(compose(root, cfg, "exec", "-T", "resources", "/meta-resources", "playback-stats"))
+            elif action == "check":
                 check(root, cfg)
                 probe(cfg, root)
                 instructions(root, cfg)
@@ -546,6 +556,8 @@ def main():
                 if not cfg:
                     cfg = newcfg(args)
                 if cfg.get("active") and action == "install":
+                    require(not args.playback or args.playback == cfg.get("playback", "on"),
+                            "请用 upgrade --manual --playback on 或 off 切换播放缓冲")
                     print("本目录已经安装，执行健康检查。使用 upgrade 更新。")
                     check(root, cfg)
                     probe(cfg, root)
