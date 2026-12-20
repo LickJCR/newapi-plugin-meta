@@ -1,0 +1,6 @@
+case,entry,channel_kind,http_status,code,shape,retryable,billing_notice,net_quota
+invalid_media,compat,new,400,invalid_request,nested,false,false,0
+tiny_image,main,new,400,invalid_value,top,false,false,0
+mismatch,compat,new,400,invalid_value,nested,false,false,0
+billing,main,original,402,billing_not_configured,top,false,true,0
+billing,compat,original,402,billing_not_configured,nested,false,true,0

@@ -350,7 +350,7 @@ tier("720p", (u("seconds") + u("input_video_seconds")) * 0.08)
 
 ## 验证与维护
 
-2.3.4 修正了视频将上游账单拒绝误报为参数错误的问题。转发模式也会过滤上游账单链接。完整版由现有 Resources 处理主站标准提交。参见[错误对照表](docs/error-handling.md)、[升级说明](docs/upgrade.md)和[隔离验收](docs/verification.md)。
+2.3.4 修正了视频将上游账单拒绝误报为参数错误的问题。转发模式也会过滤上游账单链接。完整版由现有 Resources 处理主站标准提交。参见[错误对照表](docs/error-handling.md)、[升级说明](docs/upgrade.md)和[实际验证](docs/verification.md)。[正式站两个域名实测](docs/history/49-双域名计费提示与新渠道实测.md)已区分 400 与 402，新渠道九个型号都取得真实输出，HTTP 外链视频编辑和续写均按实际秒数退回差额。
 
 2.3.3 已在 rc.38 至 rc.53 的 16 个官方插件运行时检查注册、撤销与对应功能。rc.47、rc.51、rc.53 三个官方 Docker 的后台回读了同一份文件摘要。[隔离验证](docs/history/46-单文件自动识别.md)使用模拟 Meta。[线上验收](docs/history/47-升级与官方账单拒绝.md)确认双域名、旧任务及数据保留，九个型号的生成请求被上游团队账单状态阻止，未完成真实付费验收。
 

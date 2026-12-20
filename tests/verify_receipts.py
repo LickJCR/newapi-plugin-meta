@@ -116,3 +116,54 @@ for r in denied:
     assert r['client_code'] == code
     assert r['http_status'] == '402' and r['net_quota'] == '0'
 print('PASS 233 rejection log only, 9 models, 12 HTTP 402 responses, net quota 0')
+
+# Production 2.3.4 records contain only counters and public client error codes.
+# The truncated attempt consumed tokens. It cannot count as a usable chat result.
+with (root / 'evidence/live-234.csv').open(encoding='utf-8') as f:
+    rows = list(csv.DictReader(f))
+cases = {(r['model'], r['case']): r for r in rows}
+assert len(cases) == len(rows) == 15
+assert set(cases) == (
+    {(m, 'chat') for m in rates}
+    | {(m, c) for m in images for c in ('gen', 'edit')}
+    | {(video, 'http_edit'), (video, 'http_extend')}
+    | {('muse-ember-1.1', c) for c in ('short_limit', 'route_default', 'route_vip')}
+)
+for row in rows:
+    assert charge(row) == int(row['charged_quota'])
+    assert row['stream'] == '0' and row['entry'] in ('main', 'compat')
+    assert row['search_queries'] == row['search_actions'] == '0'
+    if row['model'] == video:
+        assert row['path'] == 'videos'
+        assert row['input_seconds'] == row['output_seconds'] == '4'
+        assert int(row['reserved_quota']) == (30 + 4) * 40000
+        assert int(row['reserved_quota']) - charge(row) == int(row['returned_quota']) == 1040000
+    else:
+        assert row['reserved_quota'] == row['returned_quota'] == ''
+        if row['model'] in images:
+            assert row['path'] == ('images/edits' if row['case'] == 'edit' else 'images/generations')
+            assert row['images'] == '1'
+        else:
+            assert row['path'] == 'chat/completions'
+assert cases['muse-ember-1.1', 'short_limit']['output_tokens'] == '64'
+assert cases['muse-ember-1.1', 'route_default']['entry'] == 'main'
+assert cases['muse-ember-1.1', 'route_vip']['entry'] == 'compat'
+total = sum(charge(row) for row in rows)
+assert total == 662208
+with (root / 'evidence/errors-live-234.csv').open(encoding='utf-8') as f:
+    failed = list(csv.DictReader(f))
+assert len(failed) == 5
+assert {(r['entry'], r['case']) for r in failed} == {
+    ('main', 'billing'), ('compat', 'billing'), ('compat', 'invalid_media'),
+    ('main', 'tiny_image'), ('compat', 'mismatch'),
+}
+for row in failed:
+    billing = row['case'] == 'billing'
+    assert row['http_status'] == ('402' if billing else '400')
+    assert row['net_quota'] == '0' and row['retryable'] == 'false'
+    assert row['channel_kind'] == ('original' if billing else 'new')
+    assert row['billing_notice'] == ('true' if billing else 'false')
+    assert row['shape'] == ('top' if row['entry'] == 'main' else 'nested')
+    assert row['code'] == ('billing_not_configured' if billing else (
+        'invalid_request' if row['case'] == 'invalid_media' else 'invalid_value'))
+print('PASS 234, 9 models, 15 charges, 2 adjustments, 5 rejections, net', total, 'USD', total/units)
