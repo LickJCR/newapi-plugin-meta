@@ -157,7 +157,8 @@ class Offline(unittest.TestCase):
             self.assertIn("resp_headers delete", text)
             self.assertEqual(text.count("import meta_preview_route preview_"), 2)
             preview = text.split("handle @metaPreview {", 1)[1].split("\n}", 1)[0]
-            self.assertIn("flush_interval 4ms", preview)
+            self.assertIn("flush_interval 1ms", preview)
+            self.assertIn("log_append preview_trace {http.response.header.X-Meta-Trace}", preview)
             self.assertNotIn("flush_interval -", preview)
             self.assertIn("header_up X-Edge-IP", preview)
 

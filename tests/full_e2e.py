@@ -380,6 +380,9 @@ class Customer:
             assert receipt == {"responses": 1, "bytes_written": len(body), "status_206": 0}, receipt
             name = "/tmp/preview_" + side + ".jsonl"
             record = json.loads(compose(self.home, self.service(), "exec", "-T", "edge", "cat", name))
+            # Only Resources may issue an anonymous correlation id. No valid
+            # representation was selected in this test, so there is no id.
+            assert record.pop("preview_trace", None) in (None, "")
             assert record["status"] == 410 and set(record) <= {
                 "ts", "level", "logger", "msg", "bytes_read", "duration", "size", "status"
             }

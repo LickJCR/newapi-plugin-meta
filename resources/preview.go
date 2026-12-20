@@ -37,6 +37,8 @@ type previewEntry struct {
 	slot                  int
 	checks                map[seekScope]*verifyFlight
 	cursors               [4]seekCursor
+	jumps                 [4]jumpMark
+	jumpSlot              int
 	index                 int
 	size                  int64
 	created, used         time.Time
@@ -52,25 +54,44 @@ type previewJob struct {
 }
 type previews struct {
 	sync.Mutex
-	ctx         context.Context
-	dir         string
-	db          *sql.DB
-	cfg         previewConfig
-	modes       map[int64]string
-	entries     map[playKey]*previewEntry
-	pending     map[playKey]bool
-	queue       chan previewJob
-	warming     map[playKey]bool
-	bytes, work int64
-	stats       map[string]int64
-	encoder     encoder
-	done        chan struct{}
+	ctx          context.Context
+	dir          string
+	db           *sql.DB
+	cfg          previewConfig
+	modes        map[int64]string
+	entries      map[playKey]*previewEntry
+	pending      map[playKey]bool
+	queue        chan previewJob
+	warming      map[playKey]bool
+	bytes, work  int64
+	stats        map[string]int64
+	receipts     [64]playReceipt
+	receiptNext  uint64
+	receiptEpoch uint64
+	encoder      encoder
+	done         chan struct{}
 }
 
 func newPreviews(p *playPool, db *sql.DB, dir string, enc encoder) (*previews, error) {
 	v := &previews{ctx: p.ctx, db: db, dir: dir, cfg: previewConfig{Mode: "demand", Quality: 720, Hours: 24, MiB: 5120}, modes: map[int64]string{}, entries: map[playKey]*previewEntry{}, pending: map[playKey]bool{}, warming: map[playKey]bool{}, queue: make(chan previewJob, 2), stats: map[string]int64{}, encoder: enc, done: make(chan struct{})}
+	// The nonblocking batch schedule is safe behind streaming reverse proxies.
+	// Explicitly saved choices, including the empty (paced) option, win below.
+	v.cfg.Tuning.Flow = "flush"
+	var installed bool
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='preview_settings')").Scan(&installed); err != nil {
+		return nil, err
+	}
 	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS preview_settings(user_id INTEGER PRIMARY KEY, value TEXT NOT NULL, actor INTEGER NOT NULL, changed INTEGER NOT NULL)"); err != nil {
 		return nil, err
+	}
+	// An upgraded site may have deliberately kept strict defaults without
+	// ever saving a row. Only the first initialization gets the new preset.
+	if !installed {
+		cfg := v.cfg
+		cfg.Tuning.CheckSeconds, cfg.Tuning.ReadyLinks = 1, true
+		if err := v.save(0, 0, cfg); err != nil {
+			return nil, err
+		}
 	}
 	rows, err := db.Query("SELECT user_id,value FROM preview_settings")
 	if err != nil {
@@ -177,6 +198,9 @@ func (v *previews) summary(user int64) dict {
 	for k, n := range v.stats {
 		m[k] = n
 	}
+	if user == 0 && v.cfg.Tuning.Trace {
+		m["receipts"] = v.recentReceipts()
+	}
 	return m
 }
 func (v *previews) save(actor, user int64, c previewConfig) error {
@@ -204,6 +228,11 @@ func (v *previews) save(actor, user int64, c previewConfig) error {
 	previous := v.cfg
 	if user == 0 {
 		v.cfg = c
+		if !c.Tuning.Trace {
+			v.receiptEpoch++
+			v.receiptNext = 0
+			v.receipts = [64]playReceipt{}
+		}
 	} else if raw == "inherit" {
 		delete(v.modes, user)
 	} else {
@@ -222,6 +251,7 @@ func (v *previews) save(actor, user int64, c previewConfig) error {
 	}
 	for k, e := range v.entries {
 		e.resetChecks()
+		e.jumps = [4]jumpMark{}
 		if v.policyLocked(k.user) == "off" || changed {
 			v.removeLocked(k, e)
 		}

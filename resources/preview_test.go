@@ -29,6 +29,16 @@ func testPreviews(t *testing.T, enc encoder) (*playTest, *previews) {
 	}
 	f.playback.preview = v
 	t.Cleanup(func() { cancel(); <-v.done })
+	// Exercise strict, unhinted reads by default. Individual cases explicitly
+	// opt into the new-site preset or change one option at a time.
+	cfg := v.cfg
+	if cfg.Tuning.CheckSeconds != 1 || !cfg.Tuning.ReadyLinks || cfg.Tuning.Flow != "flush" {
+		t.Fatal("new installation defaults", cfg)
+	}
+	cfg.Tuning = seekTuning{}
+	if err := v.save(1, 0, cfg); err != nil {
+		t.Fatal(err)
+	}
 	return f, v
 }
 func pvReq(f *playTest, path, key, span, method, tag string, browser bool) *httptest.ResponseRecorder {

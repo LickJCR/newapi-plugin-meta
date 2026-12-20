@@ -1,0 +1,16 @@
+release,service,lines,cancel,fatal,error5,content5
+before,newapi,934,0,0,0,0
+before,caddy,17,0,0,0,0
+before,resources,0,0,0,0,0
+interim,newapi,700,0,0,0,0
+interim,caddy,50,40,0,0,0
+interim,resources,0,0,0,0,0
+interim_smoke,newapi,175,0,0,0,0
+interim_smoke,caddy,4,3,0,0,0
+interim_smoke,resources,0,0,0,0,0
+after,newapi,687,0,0,0,0
+after,caddy,2,0,0,0,0
+after,resources,0,0,0,0,0
+after_smoke,newapi,170,0,0,0,0
+after_smoke,caddy,2,0,0,0,0
+after_smoke,resources,0,0,0,0,0

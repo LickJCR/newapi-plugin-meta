@@ -188,9 +188,12 @@ button{margin:.2em .35em .2em 0}button.secondary{background:white;color:#244563}
 <label>保留时间（小时）<input type="number" min="1" max="168" id="pHours"></label>
 <label>编码方式<select id="codec"><option value="">自动 · 快速定位</option><option value="seek">半秒关键帧 · 无 B 帧</option><option value="linear">一秒关键帧 · 无 B 帧</option><option value="half">半秒关键帧 · 标准</option><option value="legacy">一秒关键帧 · 旧版</option></select></label>
 <label>首次刷新<select id="burst"><option value="0">按索引自动</option><option value="32">32 KiB</option><option value="64">64 KiB</option><option value="128">128 KiB</option></select></label>
-<label>原片 HEAD 核验<select id="lease"><option value="0">严格 · 每次核验</option><option value="1">实验 · 1 秒内复用成功结果</option><option value="2">实验 · 2 秒内复用成功结果</option></select></label>
-<label>已就绪副本链接<select id="readyLinks"><option value="0">保留原地址及 307</option><option value="1">实验 · 在 data.url 附加版本</option></select></label>
+<label>原片 HEAD 核验<select id="lease"><option value="0">严格 · 每次核验</option><option value="1">1 秒内复用成功核验</option><option value="2">实验 · 2 秒内复用成功结果</option></select></label>
+<label>已就绪副本链接<select id="readyLinks"><option value="0">保留原地址及 307</option><option value="1">直接使用带版本的 data.url</option></select></label>
+<label>跳转发送策略<select id="flow"><option value="">自动 · 连续拖动时分批发送</option><option value="flush">首批优先 · 余量立即发送</option><option value="off">保留原分段策略</option></select></label>
+<label>播放明细<select id="trace"><option value="0">关闭</option><option value="1">开启 · 最近 64 次，仅内存</option></select></label>
 </div>
+<small>自动模式先发关键帧附近的数据。开启明细可按响应头 X-Meta-Trace 核对请求。关闭会清空内存明细。Caddy 的播放统计可能保留匿名编号。</small><p></p>
 <small>短时复用可能延后感知原片撤回。仍逐次校验用户、Key 和任务。版本链接失效时需要重新查任务。切换编码或画质会清理可再生成的副本。</small><p></p>
 <small>按需模式复用完整读取的原片。提前模式会在查询到任务成功后取回原片，未观看也会产生流量。同一时间仅转码一条，内存压力达 70% 暂停开工。</small><p></p>
 <button id="pSave">保存站点设置</button><button id="pClear" class="secondary">清理播放副本</button>
@@ -279,7 +282,7 @@ async function preview(action,personal){
  if(busy)return;
  const user=personal?Number(el('pUser').value):0;
  if(personal&&(!Number.isSafeInteger(user)||user<1))return;
- const config=personal?{mode:el('pOverride').value}:{mode:el('pMode').value,quality:+el('pQuality').value,hours:+el('pHours').value,mib:+el('pLimit').value,tuning:{profile:el('codec').value,burst_kib:+el('burst').value,check_seconds:+el('lease').value,ready_links:el('readyLinks').value==='1'}};
+ const config=personal?{mode:el('pOverride').value}:{mode:el('pMode').value,quality:+el('pQuality').value,hours:+el('pHours').value,mib:+el('pLimit').value,tuning:{profile:el('codec').value,burst_kib:+el('burst').value,check_seconds:+el('lease').value,ready_links:el('readyLinks').value==='1',flow:el('flow').value,trace:el('trace').value==='1'}};
  if(action==='save'&&!personal&&(!el('pHours').reportValidity()||!el('pLimit').reportValidity()))return;
  if(action!=='read'&&!confirm(action==='clear'?'仅清理可再生成的播放副本？':'确认保存'+(user?'用户 '+user:'全站')+' 的播放设置？提前生成会增加回源流量。'))return;
  busy=true;el('prefs').disabled=true;
@@ -292,12 +295,12 @@ async function preview(action,personal){
  if(!d.available){out.textContent='当前服务未启用播放缓冲或缺少编码器。';return}
  if(personal){el('pOverride').value=d.override||'inherit';el('pApply').disabled=el('pOverride').disabled=false}
  else{el('pMode').value=d.config.mode; el('pQuality').value=d.config.quality;el('pLimit').value=d.config.mib;el('pHours').value=d.config.hours;
- const t=d.config.tuning||{};el('codec').value=t.profile||'';el('burst').value=t.burst_kib||0;el('lease').value=t.check_seconds||0;el('readyLinks').value=Number(!!t.ready_links)}
+ const t=d.config.tuning||{};el('codec').value=t.profile||'';el('burst').value=t.burst_kib||0;el('lease').value=t.check_seconds||0;el('readyLinks').value=Number(!!t.ready_links);el('flow').value=t.flow||'';el('trace').value=Number(!!t.trace)}
  el('prefs').disabled=false;
  out.textContent=(action==='save'?'已保存':action==='clear'?'已清理，正在读取的文件将延后移除':'已读取')+(user?' · 用户 '+user:' · 站点');
  const mib=n=>(Number(n||0)/1048576).toFixed(2);
  const ms=k=>d.timing_ms?.[k]?.p50==null?'—':d.timing_ms[k].p50.toFixed(1)+' ms';
- el('summary').innerText=[
+ el('summary').textContent=[
   '缓存 '+d.entries+' 条，已用 '+mib(d.cached_bytes)+' / '+d.config.mib+' MiB',
   '运行 '+Number(d.running)+'，排队 '+d.queue+'，预取 '+d.warming,
   '本次启动后全站生成 '+(d.generated||0)+' 条，失败 '+(d.errors||0)+' 条，命中 '+(d.hits||0)+' 次',
@@ -307,10 +310,17 @@ async function preview(action,personal){
   '首批刷新 '+(d.first_flushes||0)+'，原片核验复用 '+(d.head_reused||0)+'，版本直读 '+(d.direct_reads||0)+'，跳转 '+(d.redirects||0),
   '校验期间取消 '+(d.check_stops||0)+' 次，正文中止 '+(d.body_stops||0)+' 次',
   '源文件 HEAD '+(d.head_checks||0)+' 次，并发合并 '+(d.head_joins||0)+' 次，失败 '+(d.head_failures||0)+' 次',
+  '快速起播 '+(d.fast_starts||0)+' 次，分批发送 '+(d.paced_tails||0)+' 次，中途停止 '+(d.paced_stops||0)+' 次，停止后未写出 '+mib(d.unsent_bytes)+' MiB',
+  '跳转后首次续读保护 '+(d.resume_windows||0)+' 次，提前中止 '+(d.resume_stops||0)+' 次',
   '最近 128 次各阶段中位数 · HEAD '+ms('preview_head')+'，任务 '+ms('preview_task')+'，身份 '+ms('auth')+'，副本校验 '+ms('preview_check'),
   '播放池回源正文 '+mib(d.origin_bytes)+' MiB，提前预取 '+mib(d.warm_body_bytes)+' MiB',
   'Resources 向代理写出副本 '+mib(d.served_bytes)+' MiB。浏览器收到的字节和目标画面耗时需在客户端测量。'
  ].join(String.fromCharCode(10));
+ if(!personal&&d.receipts?.length){
+  const labels={jump:'跳转',intro:'开头',stream:'顺播',resume:'跳转后首次续读',scrub:'连续拖动',exact:'指定区间',check:'核验'};
+  const lines=d.receipts.slice(0,10).map(x=>new Date(x.at_ms).toLocaleTimeString()+' '+x.id+' '+(labels[x.kind]||x.kind)+' '+(x.stopped?'已停止':x.status)+' · 起点 '+x.offset+' · '+x.bytes+' 字节 · '+(x.reused?'已复用':'核验 '+(x.origin_us/1000).toFixed(1))+' / 首写 '+(x.first_us/1000).toFixed(1)+' / 总计 '+(x.elapsed_us/1000).toFixed(1)+' ms');
+  el('summary').textContent+=String.fromCharCode(10)+'最近播放明细（毫秒）'+String.fromCharCode(10)+lines.join(String.fromCharCode(10));
+ }
  }catch{forget();out.textContent='未能完成操作。请核对登录状态、用户编号及设置，再重新读取。'}
  finally{busy=false}
 }

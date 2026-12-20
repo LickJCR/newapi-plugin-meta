@@ -146,36 +146,17 @@ type warmCaller struct{}
 type readyHint struct{}
 type previewWriter struct {
 	http.ResponseWriter
-	sent    int64
-	ctx     context.Context
-	stopped bool
-	burst   int64
-	flushed bool
-	pool    *playPool
-	began   time.Time
-}
-
-func (w *previewWriter) Write(b []byte) (int, error) {
-	if err := w.ctx.Err(); err != nil {
-		w.stopped = true
-		return 0, err
-	}
-	n, err := w.ResponseWriter.Write(b)
-	if err != nil || n < len(b) {
-		w.stopped = true
-	}
-	w.sent += int64(n)
-	if !w.stopped && w.burst > 0 && w.sent >= w.burst && !w.flushed && w.ctx.Err() == nil {
-		flushErr := http.NewResponseController(w.ResponseWriter).Flush()
-		if flushErr == nil {
-			w.flushed = true
-			w.pool.elapsed("first_flush", w.began)
-		} else if flushErr != http.ErrNotSupported {
-			w.stopped = true
-			return n, flushErr
-		}
-	}
-	return n, err
+	sent                 int64
+	ctx                  context.Context
+	stopped              bool
+	burst                int64
+	flushed              bool
+	pool                 *playPool
+	began                time.Time
+	firstUS              int64
+	gate, tail, expected int64
+	paced                bool
+	waited               time.Duration
 }
 
 // A delayed HEAD can transiently fail even though the completed media is
@@ -279,6 +260,14 @@ func (a *app) previewContent(w http.ResponseWriter, r *http.Request, c caller, i
 		v.add("direct_reads", 1)
 	}
 	start := time.Now()
+	trace := v.traceRead(w, start)
+	if trace != nil {
+		w = trace
+		defer trace.finish(v, r, start)
+		if offset, _, ok := videoInterval(rangeSpec(r, true), e.size); ok {
+			trace.entry.Offset = offset
+		}
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 44*time.Second)
 	defer cancel()
 	scope := previewScope(r)
@@ -286,16 +275,37 @@ func (a *app) previewContent(w http.ResponseWriter, r *http.Request, c caller, i
 	if rangeSpec(r, true) != "" {
 		v.add("range_requests", 1)
 	}
+	verify := func() headResult {
+		began := time.Now()
+		res := a.joinPreviewHead(ctx, r, v, e, scope)
+		if trace != nil {
+			trace.entry.Origin = time.Since(began).Microseconds()
+		}
+		return res
+	}
 	ch := make(chan headResult, 1)
+	guard := v.guardContinuation(r, e, scope)
+	if guard > 0 {
+		if trace != nil {
+			trace.entry.Kind = "resume"
+			trace.entry.Wait = guard.Microseconds()
+		}
+		if ctx.Err() != nil {
+			return true
+		}
+	}
 	until, epoch := v.recent(e, scope, r)
 	reuse := !until.IsZero()
 	if reuse {
 		ch <- headResult{}
 	} else {
-		go func() { ch <- a.joinPreviewHead(ctx, r, v, e, scope) }()
+		go func() { ch <- verify() }()
 	}
 	_, done, st := a.readVideo(r.Clone(ctx), id)
 	a.playback.elapsed("preview_task", start)
+	if trace != nil {
+		trace.entry.Task = time.Since(start).Microseconds()
+	}
 	if st != 200 || !done {
 		cancel()
 	}
@@ -316,7 +326,7 @@ func (a *app) previewContent(w http.ResponseWriter, r *http.Request, c caller, i
 	if reuse && !time.Now().Before(until) {
 		// A slow task read must not extend a stamp.
 		reuse = false
-		check = a.joinPreviewHead(ctx, r, v, e, scope)
+		check = verify()
 	}
 	if !reuse {
 		h := check.res
@@ -392,6 +402,10 @@ func (a *app) previewContent(w http.ResponseWriter, r *http.Request, c caller, i
 		fail(w, 410)
 		return true
 	}
+	if trace != nil {
+		trace.entry.Reused = reuse
+		trace.entry.Check = time.Since(start).Microseconds()
+	}
 	r, cursor := v.planRange(r, e, scope)
 	if val := r.Header.Get("Range"); val != "" {
 		if len(r.Header.Values("Range")) > 1 || strings.Contains(val, ",") || r.Method == "HEAD" {
@@ -406,8 +420,30 @@ func (a *app) previewContent(w http.ResponseWriter, r *http.Request, c caller, i
 			}
 		}
 	}
-	rw := &previewWriter{ResponseWriter: w, ctx: r.Context(), burst: cursor.burst, pool: a.playback, began: time.Now()}
+	rw := &previewWriter{
+		ResponseWriter: w, ctx: r.Context(), burst: cursor.burst, pool: a.playback,
+		began: time.Now(), paced: cursor.paced, tail: cursor.tail,
+	}
+	if cursor.next > 0 {
+		off, _, _ := videoInterval(rangeSpec(r, true), e.size)
+		rw.expected = cursor.next - off
+	}
 	http.ServeContent(rw, r, "video.mp4", time.Time{}, file)
 	v.finishRange(e, cursor, rw)
+	if trace != nil {
+		trace.entry.Kind = cursor.kind
+		if guard > 0 && cursor.kind == "stream" {
+			trace.entry.Kind = "resume"
+		}
+		if cursor.kind == "" {
+			trace.entry.Kind = "exact"
+		}
+		trace.entry.Wait += rw.waited.Microseconds()
+		trace.entry.Bytes = rw.sent
+		if rw.sent > 0 {
+			trace.entry.First = rw.began.Sub(start).Microseconds() + rw.firstUS
+		}
+		trace.entry.Stopped = rw.stopped
+	}
 	return true
 }

@@ -21,9 +21,14 @@ type seekTuning struct {
 	BurstKiB     int    `json:"burst_kib"`
 	CheckSeconds int    `json:"check_seconds"`
 	ReadyLinks   bool   `json:"ready_links"`
+	Flow         string `json:"flow"`
+	Trace        bool   `json:"trace"`
 }
 
 func (s seekTuning) valid() bool {
+	if s.Flow != "" && s.Flow != "flush" && s.Flow != "off" {
+		return false
+	}
 	switch s.Profile {
 	case "", "seek", "legacy", "half", "linear":
 	default:
@@ -126,6 +131,11 @@ func (e *previewEntry) window(start, limit int64) (int64, int64) {
 	for first < n && first < 128<<10 {
 		first *= 2
 	}
+	// Include the indexed decode neighbours even for a larger sync sample.
+	// The cap still applies to the initial batch, not to the HTTP response.
+	if first < n {
+		first = min(int64(192<<10), (n+32767)&^32767)
+	}
 	if start == 0 {
 		return limit, first
 	}
@@ -192,10 +202,32 @@ type headStamp struct {
 
 // A stamp certifies only the source signature. The user, token, model,
 // status and resource ownership are independently verified on every read.
+func reusablePlayback(r *http.Request) bool {
+	if r.Method != "GET" || !fullPlayback(r) {
+		return false
+	}
+	for _, name := range []string{"Cache-Control", "Pragma"} {
+		for _, value := range r.Header.Values(name) {
+			for _, directive := range strings.Split(value, ",") {
+				key, val, _ := strings.Cut(directive, "=")
+				switch strings.ToLower(strings.TrimSpace(key)) {
+				case "no-cache":
+					return false
+				case "max-age":
+					if strings.Trim(strings.TrimSpace(val), "\"") == "0" {
+						return false
+					}
+				}
+			}
+		}
+	}
+	return true
+}
+
 func (v *previews) recent(e *previewEntry, s seekScope, r *http.Request) (time.Time, uint64) {
 	v.Lock()
 	defer v.Unlock()
-	if v.cfg.Tuning.CheckSeconds > 0 && r.Method == "GET" && fullPlayback(r) && !strings.Contains(strings.ToLower(r.Header.Get("Cache-Control")), "no-cache") {
+	if v.cfg.Tuning.CheckSeconds > 0 && reusablePlayback(r) {
 		for _, stamp := range e.stamps {
 			if stamp.scope == s && time.Now().Before(stamp.until) {
 				return stamp.until, e.epoch

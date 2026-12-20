@@ -9,7 +9,11 @@ async function play(browser, host, task, token, requireBuffer, shared, quick = f
     const start = 'https://' + host + '/_local_player_test';
     const video = 'https://' + host + '/v1/videos/' + task + '/content';
     const chunks = [], timeline = [];
-    const media = url => url === video || (url.startsWith(video + '?mvplay=') && /^[a-f0-9]{64}$/.test(url.slice(video.length+8)));
+    // Supply only a verified representation from the same task's data.url.
+    const version = process.env.META_SEEK_VERSION;
+    if (version) assert(/^[a-f0-9]{64}$/.test(version));
+    const targetURL = version ? video + '?mvplay=' + version + '&mvlink=1' : video;
+    const media = url => url === targetURL || url === video || (url.startsWith(video + '?mvplay=') && /^[a-f0-9]{64}$/.test(url.slice(video.length+8)));
     const firstOnly = quick || process.env.META_SEEK_FIRST_ONLY === '1';
     const offset = process.env.META_SEEK_OFFSET === '1';
     const scrub = process.env.META_SEEK_SCRUB === '1';
@@ -20,9 +24,14 @@ async function play(browser, host, task, token, requireBuffer, shared, quick = f
     const mediaIDs = new Set();
     let receivedBytes = 0, browserCanceled = 0;
     const startsCDP = new Map(), ranges = [];
+    const canceled = [];
+    let forced = 0;
     let clockDelta;
     const wallTime = timestamp => Math.round(timestamp*1000 + clockDelta);
     await cdp.send('Network.enable');
+    cdp.on('Network.requestWillBeSentExtraInfo', e => {
+      if (/no-cache/i.test(e.headers['cache-control'] || e.headers['Cache-Control'] || '')) forced++;
+    });
     cdp.on('Network.requestWillBeSent', e => {
       if (!media(e.request.url)) return;
       mediaIDs.add(e.requestId);
@@ -40,7 +49,10 @@ async function play(browser, host, task, token, requireBuffer, shared, quick = f
       if (mediaIDs.has(e.requestId)) receivedBytes += e.dataLength;
     });
     cdp.on('Network.loadingFailed', e => {
-      if (mediaIDs.has(e.requestId) && e.canceled) browserCanceled++;
+      if (mediaIDs.has(e.requestId) && e.canceled) {
+        browserCanceled++;
+        canceled.push(wallTime(e.timestamp));
+      }
     });
     let redirects = 0, previewReads = 0;
     const begin = Date.now();
@@ -79,6 +91,15 @@ async function play(browser, host, task, token, requireBuffer, shared, quick = f
       }
     });
     await page.goto(start);
+    if (process.env.META_SEEK_NORMAL === '1') {
+      // Playwright routing forces no-cache, which bypasses short HEAD reuse.
+      // Use just this scriptless, self-only media document in its own page.
+      assert(process.env.META_SEEK_CONTROL !== '1');
+      await page.unrouteAll({behavior:'wait'});
+      await cdp.send('Network.setCacheDisabled',{cacheDisabled:false});
+      await cdp.send('Network.setBlockedURLs',{urls:['http://*']});
+      await cdp.send('Network.setExtraHTTPHeaders',{headers:{Authorization:'Bearer '+token}});
+    }
     const frames = await page.evaluate(async ({ url, warm, firstOnly, offset, scrub }) => {
       const v = document.querySelector('video');
       const wait = (event, action) => new Promise((resolve, reject) => {
@@ -150,7 +171,7 @@ async function play(browser, host, task, token, requireBuffer, shared, quick = f
       }
       return { duration, positions, metadataMs: firstMs, seekMs, bufferedBefore, firstStart, firstSeeked,
         width: v.videoWidth, height: v.videoHeight, seekable: v.seekable.length };
-    }, { url: video, warm: requireBuffer, firstOnly, offset, scrub });
+    }, { url: targetURL, warm: requireBuffer, firstOnly, offset, scrub });
     if (requireBuffer) assert(frames.bufferedBefore.every(Boolean), 'target outside buffered ranges');
     assert(frames.duration > 0 && frames.width && frames.height && frames.seekable);
     assert.equal(frames.positions.length, firstOnly || scrub ? 1 : 10);
@@ -159,6 +180,18 @@ async function play(browser, host, task, token, requireBuffer, shared, quick = f
       code === 206 && /^bytes \d+-\d+\/\d+$/.test(range)));
     // Only attribute a cold jump if CDP saw a matching request before seeked.
     const {firstStart, firstSeeked} = frames;
+    frames.forcedRefreshes = forced;
+    if (scrub && !frames.bufferedBefore[0]) {
+      const last = ranges.find(r => r.start < r.size / 2 && r.request >= firstStart - 3 &&
+        r.headers >= r.request && r.headers <= firstStart + firstSeeked);
+      if (last) {
+        const prior = canceled.filter(t => t <= last.request + 3).at(-1);
+        frames.scrubStages = {rangeStart:last.start, dispatchMs:last.request-firstStart,
+          headersMs:last.headers-last.request, headersToSeekedMs:firstStart+firstSeeked-last.headers,
+          seekedToFrameMs:frames.seekMs[0]-firstSeeked,
+          cancelToRequestMs:prior === undefined ? null : last.request-prior};
+      }
+    }
     delete frames.firstStart;
     delete frames.firstSeeked;
     const target = ranges.find(r => r.start > r.size / 2 && r.request >= firstStart

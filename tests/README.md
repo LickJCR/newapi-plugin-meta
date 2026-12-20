@@ -301,3 +301,29 @@ node tests/caddy-compatibility.mjs
 2. 注入 `QA_SIMULATOR=isolated`、`QA_CADDY_PORT`、用户一的完整令牌 `QA_OWNER` 和其任一令牌编号 `QA_FOREIGN_ID`。用户二提供临时控制台 Bearer 值 `QA_VIEWER`、含前缀的无历史旧令牌 `QA_UNUSED` 和三把令牌编号 `QA_UNUSED_ID`、`QA_FRESH_ID`、`QA_BATCH_ID`。使用临时进程环境，勿打印或提交令牌。
 3. 仅在一次性测试实例为该用户分组设置每分钟总数和成功次数均为 1，开启模型请求限流与错误日志，确认没有分组覆盖，等待旧窗口结束。执行 `python3 tests/resource_bindings.py`。预期无历史旧令牌两次收到 428，查看后立即成功。批量返回排除其他账号的令牌。60 次文件列表、三次历史、三次详情和一次重定向后，首个模拟生成成功，第二次 429，仍可读资源。逐项核对原版日志，确保未产生身份 400，请求未触达真实上游。
 4. 还原测试站设置。重建仅资源容器，保留同一数据卷，再运行 `verify` 并读取原文件。检查错误日志增量、用户计数和密钥状态。跨 Key 下载、删除、引用、别名、任务和项目回归使用 [resource_isolation.py](resource_isolation.py)。该程序包含主动构造的错误游标等负例，区分资源服务自身的客户端错误与原版身份日志。
+
+## 版本链接与连续拖动的对照
+
+只在测试账号已经拥有且正常可读的完成任务上操作。一条测试视频对应一个就绪副本。使用测试专用站内令牌，经环境传入，测试结束后停用。不要给脚本传 Meta 官方 Key。运行前用同一把令牌查询任务。确认 `data.url` 的域名、任务号和路径都指向本站同一任务。浏览器以外的普通读取仍然返回原片。
+
+- `META_SEEK_NORMAL=1` 在加载本地无脚本测试页面后停用 Playwright 路由。该页面的 CSP 只允许同源媒体，独立浏览器页面通过 CDP 添加站内鉴权。使用可信的本站，严禁使用有外部跳转的地址。旧测试保留受控的拦截模式，拦截会导致 Chrome 强制刷新，不能用它判断短时复用是否命中。
+- 如果就绪链接含版本，设置 `META_SEEK_VERSION` 为该任务本次返回的 64 位小写十六进制 mvplay 值。脚本仅拼接固定的本站地址，不接收任意 URL。普通路径对照前取消该变量。打开完成任务和获取版本的时间不计入媒体请求。
+- 给每条线路指定测试进程使用的 `META_SEEK_ADDRESS`，仍以正确域名验证 TLS。用本机代理连接记录单独核实实际出口。禁止在切换节点或有其他流量干扰时混合比较。
+
+```sh
+export META_SEEK_NORMAL=1
+META_SEEK_FIRST_ONLY=1 node tests/video_seek.cjs gateway.example.com --single "$TASK"
+META_SEEK_SCRUB=1 node tests/video_seek.cjs gateway.example.com --single "$TASK"
+node tests/video_seek.cjs gateway.example.com --single "$TASK"
+unset META_SEEK_VERSION META_SEEK_NORMAL META_SEEK_ADDRESS NEW_API_TOKEN TASK
+```
+
+第一组读完元数据跳到 80%。第二组每 120 ms 拖动一次，9 次后最终停在 20%。第三组等待每次显示再继续，共十次。首组须确认目标未缓冲。第二组记录松手时的 buffered 状态，分别统计全体与仍未缓冲的子集。两组检查媒体数据响应均为 206、`forcedRefreshes` 为 0。分段时间以浏览器目标请求发送、接收响应头、完成定位和帧回调为界。快速拖动可能取消多个请求，保留最终目标附近的请求时间与最近一次取消的间隔。不要记录带令牌、任务号和完整链接的原始网络日志。
+
+升级前后每条线路的两个入口交替，每个组合各 6 轮首次、6 轮快速、1 轮十次定位。每轮独立读取站点计数器差值，服务端 TX、入口写出、浏览器收到和原片回源分别统计。出现计数器重置、出口变化或另有业务流量时重新测量。检查相同时间窗内 New API、Caddy 和 Resources 三个容器的日志。运行 `python3 -B tests/verify_delivery.py` 可在不联网的情况下复核已保存的对照数据。
+
+### 复核 12 月 21 日双线路记录
+
+运行 `python3 -B tests/verify_delivery.py`。程序不访问服务器，校验 [104 轮前后对照](evidence/delivery-routes.csv)、[52 轮中间版本](evidence/delivery-interim.csv)、[两组各 40 个逐次定位](evidence/delivery-ten.csv)、[HTTP/2 往返](evidence/delivery-pings.csv) 和 [容器日志计数](evidence/delivery-logs.csv)。中间版本单独保留，不混入收益计算。打开[验收说明](../docs/history/44-快速拖动与核验复用验收.md)核对场景、失败的尝试和未达到的流量目标。
+
+`ranges` 是到达播放服务的范围请求数，`served_ranges` 是进入分段写出流程的次数，可能包含随后中止的请求。`fast_starts` 表示采用首批优先写出，`paced` 仅统计人工定时等待。`protected_reads` 和 `protected_stops` 分别为首次相邻预取保护数和在发头之前撤回的次数。`browser_canceled` 是浏览器侧取消事件数。服务端告警请看日志计数表。证据只保存统计量和入口代号。

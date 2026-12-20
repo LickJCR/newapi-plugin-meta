@@ -121,10 +121,10 @@ async function test(page) {
     assert.equal(await page.locator('#pMode').inputValue(), 'demand')
     await page.locator('#diag').click()
     await page.locator('#diagText').filter({hasText:'192 KiB'}).waitFor({timeout:30000})
-    assert.equal(await page.locator('#lease').inputValue(), '0')
-    assert.equal(await page.locator('#readyLinks').inputValue(), '0')
-    for (const [profile,burst,lease,link] of [['half','32','1','1'],['','0','0','0']]) {
-      const entries = {codec:profile,burst,lease,readyLinks:link}
+    assert.equal(await page.locator('#lease').inputValue(), '1')
+    assert.equal(await page.locator('#readyLinks').inputValue(), '1')
+    for (const [profile,burst,lease,link,flow,trace] of [['half','32','0','0','flush','1'],['','0','1','1','','0']]) {
+      const entries = {codec:profile,burst,lease,readyLinks:link,flow,trace}
       for (const [id, value] of Object.entries(entries)) await page.locator('#'+id).selectOption(value)
       await page.locator('#pSave').click()
       await page.locator('#pResult').filter({hasText:'已保存'}).waitFor()

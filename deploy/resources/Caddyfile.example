@@ -41,9 +41,10 @@
 		import meta_preview_match
 	}
 	handle @metaPreview {
+		log_append preview_trace {http.response.header.X-Meta-Trace}
 		reverse_proxy {$META_RESOURCES:meta-resources:8080} {
 			# Keep cancellation propagation. A negative interval would detach playback.
-			flush_interval 4ms
+			flush_interval 1ms
 			header_up X-Edge-IP {remote_host}
 		}
 	}

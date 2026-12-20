@@ -275,6 +275,8 @@ def playback_diagnosis(data):
         "站点播放诊断 · 服务端统计",
         f"编码 {tuning.get('profile') or '自动'} · 首次刷新 {tuning.get('burst_kib') or '自动'} · "
         f"原片校验复用 {tuning.get('check_seconds', 0)} 秒 · 版本链接 {'开' if tuning.get('ready_links') else '关'}",
+        f"跳转发送 {tuning.get('flow') or '自动'} · 分批 {preview.get('paced_tails', 0)} · "
+        f"分批中止 {preview.get('paced_stops', 0)} · 余下未写出 {preview.get('unsent_bytes', 0)} 字节",
         f"索引成功 {preview.get('indexed', 0)} · 降级 {preview.get('index_fallbacks', 0)} · "
         f"分段 {preview.get('indexed_ranges', 0)} · 首批刷新 {preview.get('first_flushes', 0)}",
         f"核验复用 {preview.get('head_reused', 0)} · 版本直读 {preview.get('direct_reads', 0)} · "
@@ -287,6 +289,10 @@ def playback_diagnosis(data):
     for site in ("main", "compat"):
         row = data.get("edge_current_file", {}).get(site)
         lines.append(site + (f" 当前统计文件写出 {row['bytes_written']} 字节" if row else " 暂无入口样本"))
+    for item in preview.get("receipts", [])[:10]:
+        lines.append(f"{item['id']} {item['kind']} HTTP {item['status']} · {item['bytes']} 字节 · "
+                     f"核验 {item['origin_us']/1000:.1f} / 首写 {item['first_us']/1000:.1f} / "
+                     f"完成 {item['elapsed_us']/1000:.1f} ms" + (" · 已中止" if item["stopped"] else ""))
     lines.append("任务与原片检查并行。请在主站 /meta-admin/users 测当前浏览器的入站线路。")
     return "\n".join(lines)
 
