@@ -42,6 +42,8 @@
 	}
 	handle @metaPreview {
 		reverse_proxy {$META_RESOURCES:meta-resources:8080} {
+			# Keep cancellation propagation. A negative interval would detach playback.
+			flush_interval 4ms
 			header_up X-Edge-IP {remote_host}
 		}
 	}

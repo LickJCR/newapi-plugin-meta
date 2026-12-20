@@ -58,6 +58,8 @@ type encoder struct {
 	ffmpeg, ffprobe string
 	cpu, rss        int64
 	duration        float64
+	points          []seekPoint
+	tuning          seekTuning
 }
 
 func (e *encoder) run(ctx context.Context, bin string, args ...string) ([]byte, error) {
@@ -107,9 +109,12 @@ func (e *encoder) encode(ctx context.Context, dir string, src []byte, quality in
 		filter = "scale=w='if(gte(iw,ih),min(960,iw),min(540,iw))':h='if(gte(iw,ih),min(540,ih),min(960,ih))':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1"
 	}
 	kb := func(x int) string { return strconv.Itoa(x) + "k" }
-	_, err = e.run(ctx, e.ffmpeg, "-nostdin", "-hide_banner", "-v", "error", "-xerror", "-max_alloc", "67108864", "-threads", "1", "-filter_threads", "1", "-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0", "-i", in,
-		"-map", "0:v:0", "-map", "0:a:0?", "-vf", filter, "-c:v", "libx264", "-threads:v", "1", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-b:v", kb(rate), "-maxrate", kb(rate*6/5), "-bufsize", kb(rate*2),
-		"-g", "30", "-keyint_min", "1", "-force_key_frames", "expr:gte(t,n_forced*1)", "-sc_threshold", "0", "-flags", "+cgop", "-movflags", "+faststart", "-map_metadata", "-1", "-map_chapters", "-1", "-c:a", "copy", "-t", "31", "-fs", "33554432", out)
+	args := []string{"-nostdin", "-hide_banner", "-v", "error", "-xerror", "-max_alloc", "67108864", "-threads", "1", "-filter_threads", "1", "-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0", "-i", in,
+		"-map", "0:v:0", "-map", "0:a:0?", "-vf", filter, "-c:v", "libx264", "-threads:v", "1", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-b:v", kb(rate), "-maxrate", kb(rate * 6 / 5), "-bufsize", kb(rate * 2),
+	}
+	args = append(args, e.tuning.encodeArgs()...)
+	args = append(args, "-movflags", "+faststart", "-map_metadata", "-1", "-map_chapters", "-1", "-c:a", "copy", "-t", "31", "-fs", "33554432", out)
+	_, err = e.run(ctx, e.ffmpeg, args...)
 	if err != nil {
 		return "", err
 	}
@@ -122,6 +127,7 @@ func (e *encoder) encode(ctx context.Context, dir string, src []byte, quality in
 		return "", errClip
 	}
 	e.duration = actual
+	e.points = e.index(ctx, out, st.Size())
 	final := filepath.Join(dir, fmt.Sprintf("part-%s", filepath.Base(w)))
 	return final, os.Rename(out, final)
 }

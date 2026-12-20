@@ -46,7 +46,7 @@ REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "plugin.js"
 UPSTREAM = "https://github.com/LickJCR/newapi-plugin-meta.git"
 DEFAULT = "/opt/newapi-meta"
-ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall", "playback-stats", "probe-key", "proxy-token")
+ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall", "playback-stats", "playback-diagnose", "probe-key", "proxy-token")
 
 
 def parser():
@@ -262,6 +262,33 @@ def playback_stats(root, cfg):
         except (ValueError, subprocess.TimeoutExpired):
             data["edge_current_file"][site] = None
     return json.dumps(data, separators=(",", ":"))
+
+
+def playback_diagnosis(data):
+    """Read the running service only. Never initiate playback or expose credentials."""
+    preview = data.get("preview", {})
+    if not data.get("enabled") or not preview.get("available"):
+        return "播放副本未启用，请检查播放缓冲和资源服务版本。"
+    config = preview.get("config", {})
+    tuning = config.get("tuning", {})
+    lines = [
+        "站点播放诊断 · 服务端统计",
+        f"编码 {tuning.get('profile') or '自动'} · 首次刷新 {tuning.get('burst_kib') or '自动'} · "
+        f"原片校验复用 {tuning.get('check_seconds', 0)} 秒 · 版本链接 {'开' if tuning.get('ready_links') else '关'}",
+        f"索引成功 {preview.get('indexed', 0)} · 降级 {preview.get('index_fallbacks', 0)} · "
+        f"分段 {preview.get('indexed_ranges', 0)} · 首批刷新 {preview.get('first_flushes', 0)}",
+        f"核验复用 {preview.get('head_reused', 0)} · 版本直读 {preview.get('direct_reads', 0)} · "
+        f"跳转 {preview.get('redirects', 0)}",
+    ]
+    for field, title in (("auth", "身份"), ("preview_task", "任务"), ("preview_head", "原片 HEAD"),
+                         ("preview_check", "副本检查"), ("first_flush", "首批写出")):
+        info = data.get("timing_ms", {}).get(field)
+        lines.append(title + (f" P50 {info['p50']} ms · P95 {info['p95']} ms" if info else " 暂无样本"))
+    for site in ("main", "compat"):
+        row = data.get("edge_current_file", {}).get(site)
+        lines.append(site + (f" 当前统计文件写出 {row['bytes_written']} 字节" if row else " 暂无入口样本"))
+    lines.append("任务与原片检查并行。请在主站 /meta-admin/users 测当前浏览器的入站线路。")
+    return "\n".join(lines)
 
 
 def build(version, digest, cfg):
@@ -652,7 +679,9 @@ def main():
                 require(
                     action == "install" or args.recover, "没有站点，请先 install 或 restore --recover"
                 )
-            if action == "playback-stats":
+            if action == "playback-diagnose":
+                print(playback_diagnosis(json.loads(playback_stats(root, cfg))))
+            elif action == "playback-stats":
                 print(playback_stats(root, cfg))
             elif action == "check":
                 check(root, cfg)

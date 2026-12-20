@@ -105,7 +105,7 @@ func TestPreviewVersionAndIsolation(t *testing.T) {
 }
 func TestPreviewSettingsCacheAndSkips(t *testing.T) {
 	f, v := testPreviews(t, encoder{})
-	if v.policy(1) != "demand" || v.save(1, 0, previewConfig{"early", 200, 0, 0}) == nil {
+	if v.policy(1) != "demand" || v.save(1, 0, previewConfig{"early", 200, 0, 0, seekTuning{}}) == nil {
 		t.Fatal("policy")
 	}
 	if err := v.save(1, 1, previewConfig{Mode: "off"}); err != nil || v.policy(1) != "off" || v.policy(2) != "demand" {
@@ -114,7 +114,7 @@ func TestPreviewSettingsCacheAndSkips(t *testing.T) {
 	if err := v.save(1, 1, previewConfig{Mode: "inherit"}); err != nil || v.policy(1) != "demand" {
 		t.Fatal("override reset")
 	}
-	if err := v.save(1, 0, previewConfig{"demand", 540, 1, 128}); err != nil {
+	if err := v.save(1, 0, previewConfig{"demand", 540, 1, 128, seekTuning{}}); err != nil {
 		t.Fatal(err)
 	}
 	k := playKey{user: 1, token: 7}
@@ -163,7 +163,7 @@ func TestPreviewRealCodec(t *testing.T) {
 		if md == "early" {
 			q = 540
 		}
-		if err := v.save(1, 0, previewConfig{md, q, 24, 128}); err != nil {
+		if err := v.save(1, 0, previewConfig{md, q, 24, 128, seekTuning{}}); err != nil {
 			t.Fatal(err)
 		}
 		before := f.gets.Load()
@@ -251,7 +251,7 @@ func TestPreviewHeadRetryBudget(t *testing.T) {
 }
 
 func TestPreviewBoundedQueueAndLRU(t *testing.T) {
-	v := &previews{ctx: context.Background(), dir: t.TempDir(), cfg: previewConfig{"demand", 720, 24, 128}, entries: map[playKey]*previewEntry{}, pending: map[playKey]bool{}, queue: make(chan previewJob, 2), stats: map[string]int64{}}
+	v := &previews{ctx: context.Background(), dir: t.TempDir(), cfg: previewConfig{"demand", 720, 24, 128, seekTuning{}}, entries: map[playKey]*previewEntry{}, pending: map[playKey]bool{}, queue: make(chan previewJob, 2), stats: map[string]int64{}}
 	a, b, c := playKey{user: 1}, playKey{user: 2}, playKey{user: 3}
 	buf := make([]byte, 1024)
 	copy(buf[4:], "ftyp")

@@ -2,15 +2,15 @@
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 
-async function play(browser, host, task, token, requireBuffer) {
-  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+async function play(browser, host, task, token, requireBuffer, shared, quick = false) {
+  const ctx = shared || await browser.newContext({ serviceWorkers: 'block' });
   try {
     const page = await ctx.newPage();
     const start = 'https://' + host + '/_local_player_test';
     const video = 'https://' + host + '/v1/videos/' + task + '/content';
     const chunks = [], timeline = [];
     const media = url => url === video || (url.startsWith(video + '?mvplay=') && /^[a-f0-9]{64}$/.test(url.slice(video.length+8)));
-    const firstOnly = process.env.META_SEEK_FIRST_ONLY === '1';
+    const firstOnly = quick || process.env.META_SEEK_FIRST_ONLY === '1';
     const offset = process.env.META_SEEK_OFFSET === '1';
     const scrub = process.env.META_SEEK_SCRUB === '1';
     assert(!scrub || (!firstOnly && !requireBuffer && !offset));
@@ -19,9 +19,22 @@ async function play(browser, host, task, token, requireBuffer) {
     const cdp = await ctx.newCDPSession(page);
     const mediaIDs = new Set();
     let receivedBytes = 0, browserCanceled = 0;
+    const startsCDP = new Map(), ranges = [];
+    let clockDelta;
+    const wallTime = timestamp => Math.round(timestamp*1000 + clockDelta);
     await cdp.send('Network.enable');
     cdp.on('Network.requestWillBeSent', e => {
-      if (media(e.request.url)) mediaIDs.add(e.requestId);
+      if (!media(e.request.url)) return;
+      mediaIDs.add(e.requestId);
+      clockDelta ??= (e.wallTime-e.timestamp)*1000;
+      startsCDP.set(e.requestId, wallTime(e.timestamp));
+    });
+    cdp.on('Network.responseReceived', e => {
+      if (!startsCDP.has(e.requestId) || e.response.status !== 206) return;
+      const range = e.response.headers['content-range'] || e.response.headers['Content-Range'];
+      const match = /^bytes (\d+)-\d+\/(\d+)$/.exec(range || '');
+      if (match) ranges.push({start:Number(match[1]), size:Number(match[2]),
+        request:startsCDP.get(e.requestId), headers:wallTime(e.timestamp)});
     });
     cdp.on('Network.dataReceived', e => {
       if (mediaIDs.has(e.requestId)) receivedBytes += e.dataLength;
@@ -99,6 +112,7 @@ async function play(browser, host, task, token, requireBuffer) {
         v.pause();
       }
       const positions = [], seekMs = [], bufferedBefore = [];
+      let firstStart, firstSeeked;
       const tests = offset ? [0.855, 0.265, 0.78, 0.353, 0.92, 0.18, 0.649, 0.459, 0.855, 0.265]
         : [0.8, 0.2, 0.7, 0.3, 0.9, 0.1, 0.6, 0.4, 0.8, 0.2];
       // Separate stress run. Don't count intermediate, intentionally superseded
@@ -113,6 +127,10 @@ async function play(browser, host, task, token, requireBuffer) {
         bufferedBefore.push(covered(duration * ratio));
         const t = performance.now();
         await wait('seeked', () => { v.currentTime = duration * ratio; });
+        if (!seekMs.length) {
+          firstStart = Math.round(performance.timeOrigin + t);
+          firstSeeked = Math.round(performance.now()-t);
+        }
         const frame = new Promise((resolve, reject) => {
           const timer = setTimeout(() => reject(new Error('no decoded video frame')), 30000);
           const capture = (_, info) => {
@@ -130,7 +148,7 @@ async function play(browser, host, task, token, requireBuffer) {
         seekMs.push(Math.round(performance.now() - t));
         v.pause();
       }
-      return { duration, positions, metadataMs: firstMs, seekMs, bufferedBefore,
+      return { duration, positions, metadataMs: firstMs, seekMs, bufferedBefore, firstStart, firstSeeked,
         width: v.videoWidth, height: v.videoHeight, seekable: v.seekable.length };
     }, { url: video, warm: requireBuffer, firstOnly, offset, scrub });
     if (requireBuffer) assert(frames.bufferedBefore.every(Boolean), 'target outside buffered ranges');
@@ -139,11 +157,22 @@ async function play(browser, host, task, token, requireBuffer) {
     if (!firstOnly && !scrub) assert(frames.positions[0] > frames.positions[1]);
     assert(chunks.length > 0 && chunks.every(([code, range]) =>
       code === 206 && /^bytes \d+-\d+\/\d+$/.test(range)));
+    // Only attribute a cold jump if CDP saw a matching request before seeked.
+    const {firstStart, firstSeeked} = frames;
+    delete frames.firstStart;
+    delete frames.firstSeeked;
+    const target = ranges.find(r => r.start > r.size / 2 && r.request >= firstStart
+        && r.headers >= r.request && r.headers <= firstStart + firstSeeked);
+    if (target && !scrub && !frames.bufferedBefore[0]) {
+      frames.firstStages = { rangeStart:target.start, dispatchMs:target.request-firstStart,
+        headersMs:target.headers-target.request, headersToSeekedMs:firstStart+firstSeeked-target.headers,
+        seekedToFrameMs:frames.seekMs[0]-firstSeeked };
+    }
     await page.close();
     console.log('PASS', host, JSON.stringify({ ...frames, timeline, redirects, previewReads,
       receivedBytes, browserCanceled, offset, scrub }), '206 responses', chunks.length);
   } finally {
-    await ctx.close();
+    if (!shared) await ctx.close();
   }
 }
 
@@ -165,7 +194,22 @@ async function run() {
   }
   const browser = await chromium.launch({ channel: 'chrome', headless: true, args });
   try {
-    for (const host of hosts) await play(browser, host, task, token, mode === '--buffered');
+    for (const host of hosts) {
+      if (process.env.META_SEEK_PAIR !== '1') {
+        await play(browser, host, task, token, mode === '--buffered');
+        continue;
+      }
+      // Both pages use the same identity and network stack. The first page
+      // closes while the second must still read, seek and present ten frames.
+      assert(!mode && !['META_SEEK_FIRST_ONLY', 'META_SEEK_SCRUB'].some(k => process.env[k] === '1'));
+      const ctx = await browser.newContext({serviceWorkers:'block'});
+      try {
+        await Promise.all([play(browser, host, task, token, false, ctx, true),
+                           play(browser, host, task, token, false, ctx)]);
+      } finally {
+        await ctx.close();
+      }
+    }
   } finally {
     await browser.close();
   }

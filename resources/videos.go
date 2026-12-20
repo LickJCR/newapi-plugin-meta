@@ -193,6 +193,12 @@ func (a *app) videoRoute(w http.ResponseWriter, r *http.Request) bool {
 	// The stock artifact handler also accepts delegated grants. Always require
 	// the authenticating owner token and strip any alternate access grant.
 	ver := r.URL.Query().Get("mvplay")
+	// A version hint on data.url affects playback only. Ordinary API callers,
+	// saves and HEAD checks keep the original representation.
+	linkHint := r.URL.Query().Get("mvlink") == "1"
+	if linkHint && r.Header.Get("Sec-Fetch-Dest") != "video" {
+		ver = ""
+	}
 	r.URL.RawQuery = ""
 	if strings.HasPrefix(path, "/muse/v1/videos/") {
 		var video bool
@@ -219,6 +225,7 @@ func (a *app) videoRoute(w http.ResponseWriter, r *http.Request) bool {
 		} else {
 			if complete {
 				a.warm(r, c, id, b)
+				b = a.readyLink(r, c, id, b)
 			}
 			jsonReply(w, 200, json.RawMessage(b))
 		}
@@ -226,6 +233,9 @@ func (a *app) videoRoute(w http.ResponseWriter, r *http.Request) bool {
 	}
 	// A byte offset must never bypass the per-request owner and Key checks.
 	if path == "/v1/videos/"+id+"/content" || path == "/v1/tasks/"+id+"/artifacts/video/content" {
+		if linkHint && ver != "" {
+			r = r.WithContext(context.WithValue(r.Context(), readyHint{}, true))
+		}
 		if !a.previewContent(w, r, c, id, ver) {
 			a.playContent(w, r, c, id)
 		}
@@ -234,7 +244,7 @@ func (a *app) videoRoute(w http.ResponseWriter, r *http.Request) bool {
 	if !taskPath.MatchString(path) {
 		id = ""
 	}
-	if id != "" && path == "/v1/videos/"+id && a.variants().policy(c.uid) == "early" {
+	if id != "" && path == "/v1/videos/"+id && a.variants() != nil {
 		r = r.WithContext(context.WithValue(r.Context(), warmCaller{}, c))
 	}
 	a.proxy(w, r, id, nil)

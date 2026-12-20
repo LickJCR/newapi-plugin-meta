@@ -2,6 +2,48 @@
 
 隔离测试只用合成输入。`samples` 是通过测试画面和合成声音生成的 4 秒 H.264/AAC 视频、PNG 和 WAV，不能用于证明生成质量。不要把真实 Key 放进此目录。
 
+## 双线路回归
+
+对照表只记录时间、计数、线路代号和匿名入口。查看[最终版本](evidence/live-two-routes.csv)、[第一次参数实验](evidence/live-two-routes-trial.csv)和[结果解释](../docs/history/43-播放诊断与双线路实测.md)。在仓库根目录运行以下命令，无需联网。
+
+```bash
+python3 -B tests/seek_regression.py
+python3 -B tests/seek_regression.py tests/evidence/live-two-routes-trial.csv
+python3 -B -m unittest discover -s tests
+```
+
+默认文件还会对照[36 条首次拖动分段记录](evidence/live-two-routes-stages.csv)，逐条核对各段之和与目标帧总时间，允许 1 毫秒取整差。浏览器工具在能确认目标请求时返回 `firstStages`。普通模式检查记录完整性、分段、回源和错误计数，并列出退化提醒。`--strict` 会在中位数退化或超出目标时返回 2，适合固定环境的性能门槛。它不掩盖公网线路差异。缺行、重复、计数回退、错误或重新拉取正文都会导致数据校验失败。用 `first` 看首次拖动，用 `miss` 看后九次中目标尚未缓冲的定位，`hit` 表示已缓冲。每个数字组依次给出中位数、最近秩 P95、样本量。`scrub` 的第一列仅为最终松手到目标帧。`warm` 为单独的预缓冲组。
+
+### 自己采集一次
+
+1. 需要两条自己能确认出口的线路、可信的两个 HTTPS 域名、一条可下载的自有历史任务、同一把临时站内令牌。客户端使用 Python 3.10+、Node、Chrome 和 Playwright。录制阶段会下载真实视频，不新建生成任务。按下方说明在当前终端临时设置 `NEW_API_TOKEN` 和 `TASK`，不要在命令行写出令牌。
+2. 在安装完整版的 Linux 服务器上先执行 `sudo python3 -B tests/seek_sample.py meter`，非默认路径追加 `--home 安装目录`。它只读累计计数，需要可读 Docker 和 `/proc`。旧站也必须已有播放副本和 Caddy 分段统计。可把新版 `tests/seek_sample.py` 与 `tests/seek_regression.py` 临时放在旧项目的 `tests/` 目录里随旧版管理工具读取。若不能部署脚本，可以按下方的单次播放方式手工对账。
+3. 在 Mac 本地创建只允许本人执行的脚本 `./read-counters`，通过已有的受信 SSH 别名读这些数字。站长需已允许该命令，使用原有 SSH 主机密钥校验，标准输出只能有 JSON。示例如下。
+
+```sh
+#!/bin/sh
+exec ssh -T my-gateway 'cd /opt/newapi-plugin-meta && sudo -n python3 -B tests/seek_sample.py meter'
+```
+
+4. 先选线路 A，在代理控制面确认两个域名实际出口相同。可给该终端配置 `META_SEEK_ADDRESS` 固定这次 Chrome 和 PING 的目标 IPv4，保留域名和 TLS 证书校验。切换到 B 时重新核实。该选项不能代替代理软件的节点确认。
+5. 每次升级重启后都先让同一任务的播放副本生成完毕。等待服务空闲，排除其他用户流量、容器重启和统计日志轮换。选好线路后一次只运行下面对应的一条录制命令，保持数据文件名一致。每组新建 Chrome，两个域名交替。严禁在多人共享站点同时做压力测试和对账。
+
+```bash
+chmod 700 ./read-counters
+node scripts/playback-ping.cjs gateway.example.com meta.example.com
+python3 -B tests/seek_sample.py record before A gateway.example.com meta.example.com ./read-counters local.csv
+python3 -B tests/seek_sample.py record before B gateway.example.com meta.example.com ./read-counters local.csv
+# 升级并等副本重新就绪后，再分别核对 A、B 出口并记录
+python3 -B tests/seek_sample.py record after A gateway.example.com meta.example.com ./read-counters local.csv
+python3 -B tests/seek_sample.py record after B gateway.example.com meta.example.com ./read-counters local.csv
+python3 -B tests/seek_regression.py local.csv
+unset NEW_API_TOKEN TASK META_SEEK_ADDRESS
+```
+
+录制程序用于默认保留 307 的就绪副本。每次成功才将该组记录附加到表内。一个对照文件有 20 轮旧版、24 轮新版。另查测试时间段三个容器的运行日志，分别数 `context canceled`、5xx、panic 和 fatal，未采集不能写成 0。`browser_canceled` 是 Chrome 主动放弃请求，`origin_body` 是原片正文增量，均不等于服务器报错数。实际取样还需记录代理节点核验结果、是否走了 CDN、视频时长与编码档位。服务端脚本和 SSH 在独立进程中运行，不接收视频 Key。
+
+另测并发播放时，执行 `META_SEEK_PAIR=1 node tests/video_seek.cjs gateway.example.com meta.example.com "$TASK"`。每个域名用同一浏览器上下文开两页，一页显示首次目标画面就关闭，另一页必须能完成十次拖动。与单页性能测量分开进行。
+
 ## 播放副本连续拖动
 
 只核对已发布的数字时，在项目根目录运行 `python3 -B tests/verify_seek.py` 即可。它使用[脱敏的 48 轮实测数据](evidence/live-seek-comparison.csv)，不需要密钥或网络。[完整取样方法与局限](../docs/history/42-连续拖动与分段流量实测.md)

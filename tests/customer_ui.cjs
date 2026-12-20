@@ -119,6 +119,21 @@ async function test(page) {
     await page.locator('#pRead').click()
     await page.locator('#pSave:enabled').waitFor()
     assert.equal(await page.locator('#pMode').inputValue(), 'demand')
+    await page.locator('#diag').click()
+    await page.locator('#diagText').filter({hasText:'192 KiB'}).waitFor({timeout:30000})
+    assert.equal(await page.locator('#lease').inputValue(), '0')
+    assert.equal(await page.locator('#readyLinks').inputValue(), '0')
+    for (const [profile,burst,lease,link] of [['half','32','1','1'],['','0','0','0']]) {
+      const entries = {codec:profile,burst,lease,readyLinks:link}
+      for (const [id, value] of Object.entries(entries)) await page.locator('#'+id).selectOption(value)
+      await page.locator('#pSave').click()
+      await page.locator('#pResult').filter({hasText:'已保存'}).waitFor()
+      await page.reload()
+      await page.locator('#pRead').click()
+      await page.locator('#pSave:enabled').waitFor()
+      for(const [id, value] of Object.entries(entries)) assert.equal(await page.locator('#'+id).inputValue(),value)
+    }
+    console.log('PASS authenticated traffic diagnosis and opt-in playback settings persisted and restored')
     for (const flag of ['off','early','inherit']) {
       if (flag === 'off') {
         await page.locator('#pUser').fill(String(q.uid))

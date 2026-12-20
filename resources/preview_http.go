@@ -143,11 +143,16 @@ func (a *app) warm(r *http.Request, c caller, id string, b []byte) {
 }
 
 type warmCaller struct{}
+type readyHint struct{}
 type previewWriter struct {
 	http.ResponseWriter
 	sent    int64
 	ctx     context.Context
 	stopped bool
+	burst   int64
+	flushed bool
+	pool    *playPool
+	began   time.Time
 }
 
 func (w *previewWriter) Write(b []byte) (int, error) {
@@ -160,6 +165,16 @@ func (w *previewWriter) Write(b []byte) (int, error) {
 		w.stopped = true
 	}
 	w.sent += int64(n)
+	if !w.stopped && w.burst > 0 && w.sent >= w.burst && !w.flushed && w.ctx.Err() == nil {
+		flushErr := http.NewResponseController(w.ResponseWriter).Flush()
+		if flushErr == nil {
+			w.flushed = true
+			w.pool.elapsed("first_flush", w.began)
+		} else if flushErr != http.ErrNotSupported {
+			w.stopped = true
+			return n, flushErr
+		}
+	}
 	return n, err
 }
 
@@ -253,11 +268,15 @@ func (a *app) previewContent(w http.ResponseWriter, r *http.Request, c caller, i
 	drop := false
 	defer func() { v.release(k, e, drop) }()
 	if ver == "" {
+		v.add("redirects", 1)
 		w.Header().Set("Location", "/v1/videos/"+id+"/content?mvplay="+e.version)
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Add("Vary", "Sec-Fetch-Dest")
 		w.WriteHeader(http.StatusTemporaryRedirect)
 		return true
+	}
+	if r.Context().Value(readyHint{}) == true {
+		v.add("direct_reads", 1)
 	}
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(r.Context(), 44*time.Second)
@@ -268,7 +287,13 @@ func (a *app) previewContent(w http.ResponseWriter, r *http.Request, c caller, i
 		v.add("range_requests", 1)
 	}
 	ch := make(chan headResult, 1)
-	go func() { ch <- a.joinPreviewHead(ctx, r, v, e, scope) }()
+	until, epoch := v.recent(e, scope, r)
+	reuse := !until.IsZero()
+	if reuse {
+		ch <- headResult{}
+	} else {
+		go func() { ch <- a.joinPreviewHead(ctx, r, v, e, scope) }()
+	}
 	_, done, st := a.readVideo(r.Clone(ctx), id)
 	a.playback.elapsed("preview_task", start)
 	if st != 200 || !done {
@@ -280,6 +305,7 @@ func (a *app) previewContent(w http.ResponseWriter, r *http.Request, c caller, i
 		return true
 	}
 	if st != 200 || !done {
+		v.forgetChecks(e)
 		drop = st == 404 || st == 410 || st == 200
 		if st == 200 {
 			st = 404
@@ -287,32 +313,42 @@ func (a *app) previewContent(w http.ResponseWriter, r *http.Request, c caller, i
 		fail(w, st)
 		return true
 	}
-	h := check.res
-	if check.err != nil || h == nil {
-		fail(w, 503)
-		return true
+	if reuse && !time.Now().Before(until) {
+		// A slow task read must not extend a stamp.
+		reuse = false
+		check = a.joinPreviewHead(ctx, r, v, e, scope)
 	}
-	if h.StatusCode != 200 {
-		switch h.StatusCode {
-		case 401, 403, 429:
-			fail(w, h.StatusCode)
-		case 404, 410:
-			drop = true
-			fail(w, h.StatusCode)
-		default:
+	if !reuse {
+		h := check.res
+		if check.err != nil || h == nil {
+			v.forgetChecks(e)
 			fail(w, 503)
+			return true
 		}
-		return true
-	}
-	if !videoRepresentation(h) || mediaSignature(h.Header, h.ContentLength, [32]byte{}) != e.source {
-		drop = true
-		fail(w, 410)
-		return true
+		if h.StatusCode != 200 {
+			v.forgetChecks(e)
+			switch h.StatusCode {
+			case 401, 403, 429:
+				fail(w, h.StatusCode)
+			case 404, 410:
+				drop = true
+				fail(w, h.StatusCode)
+			default:
+				fail(w, 503)
+			}
+			return true
+		}
+		if !videoRepresentation(h) || mediaSignature(h.Header, h.ContentLength, [32]byte{}) != e.source {
+			drop = true
+			fail(w, 410)
+			return true
+		}
 	}
 	// After a slow origin check, revalidate the authenticated task immediately
 	// before serving local data. Never use cached authorization.
 	if time.Since(start) > 3*time.Second {
 		if _, done, st := a.readVideo(r.Clone(ctx), id); st != 200 || !done {
+			v.forgetChecks(e)
 			if st == 200 {
 				st = 404
 			}
@@ -321,6 +357,7 @@ func (a *app) previewContent(w http.ResponseWriter, r *http.Request, c caller, i
 		}
 	}
 	if status := a.owns(ctx, c, id); status != 0 {
+		v.forgetChecks(e)
 		fail(w, status)
 		return true
 	}
@@ -340,6 +377,16 @@ func (a *app) previewContent(w http.ResponseWriter, r *http.Request, c caller, i
 	a.playback.elapsed("preview_check", start)
 	v.Lock()
 	invalid := e.drop || v.policyLocked(k.user) == "off" || time.Since(e.created) >= time.Duration(v.cfg.Hours)*time.Hour
+	if reuse {
+		if e.epoch != epoch || !time.Now().Before(until) {
+			invalid = true
+		} else if !invalid {
+			v.stats["head_reused"]++
+		}
+	}
+	if !invalid && !reuse && e.epoch == epoch && ctx.Err() == nil {
+		v.rememberLocked(e, scope, start)
+	}
 	v.Unlock()
 	if invalid {
 		fail(w, 410)
@@ -359,7 +406,7 @@ func (a *app) previewContent(w http.ResponseWriter, r *http.Request, c caller, i
 			}
 		}
 	}
-	rw := &previewWriter{ResponseWriter: w, ctx: r.Context()}
+	rw := &previewWriter{ResponseWriter: w, ctx: r.Context(), burst: cursor.burst, pool: a.playback, began: time.Now()}
 	http.ServeContent(rw, r, "video.mp4", time.Time{}, file)
 	v.finishRange(e, cursor, rw)
 	return true

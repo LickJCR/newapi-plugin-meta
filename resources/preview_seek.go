@@ -89,6 +89,7 @@ type seekCursor struct {
 	next       int64
 	end        time.Time
 	sequential int
+	burst      int64
 }
 
 // Limit only unconditional, open-ended Chromium video reads of a pinned
@@ -103,7 +104,7 @@ func (v *previews) planRange(r *http.Request, e *previewEntry, scope seekScope) 
 	if !ok {
 		return r, seekCursor{}
 	}
-	// 1.7 one-second GOPs on average. Leave room for audio and VBR.
+	// Fallback for missing or ambiguous index points. Allow 1.7 seconds for audio and VBR.
 	size := int64(512 << 10)
 	if e.duration > 0 {
 		size = min(size, max(int64(384<<10), int64(float64(e.size)*1.7/e.duration)))
@@ -121,10 +122,13 @@ func (v *previews) planRange(r *http.Request, e *previewEntry, scope seekScope) 
 				continue
 			}
 			if p.end.After(last) {
+				// A seek can land on a much earlier range's end. Grow
+				// only after the most recent successful contiguous read.
 				last = p.end
-			}
-			if start == p.next {
-				c.sequential = max(c.sequential, p.sequential+1)
+				c.sequential = 0
+				if start == p.next {
+					c.sequential = p.sequential + 1
+				}
 			}
 		}
 		switch {
@@ -137,6 +141,19 @@ func (v *previews) planRange(r *http.Request, e *previewEntry, scope seekScope) 
 		default:
 			v.stats["jump_ranges"]++
 		}
+	}
+	if c.sequential == 0 {
+		size, c.burst = e.window(start, size)
+		if c.burst > 0 {
+			v.stats["indexed_ranges"]++
+		}
+		if kb := v.cfg.Tuning.BurstKiB; kb > 0 {
+			c.burst = int64(kb) << 10
+		} else if c.burst == 0 {
+			c.burst = 64 << 10
+		}
+	}
+	if start > 0 {
 		size = (size + 32767) &^ 32767
 		if e.size-start <= size+128<<10 {
 			size = e.size - start
@@ -155,6 +172,10 @@ func (v *previews) finishRange(e *previewEntry, c seekCursor, rw *previewWriter)
 	defer v.Unlock()
 	v.stats["hits"]++
 	v.stats["served_bytes"] += rw.sent
+	if rw.flushed {
+		v.stats["first_flushes"]++
+		v.stats["first_bytes"] += rw.burst
+	}
 	if rw.stopped || rw.ctx.Err() != nil {
 		v.stats["body_stops"]++
 		return

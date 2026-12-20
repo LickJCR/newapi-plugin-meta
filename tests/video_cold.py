@@ -58,7 +58,7 @@ def run(host, task, expected="any", first_only=False):
         job = subprocess.run(
             ["node", Path(__file__).with_name("video_seek.cjs"), host, "--single", task],
             timeout=210, capture_output=True, text=True, check=False,
-            env=dict(os.environ, META_SEEK_FIRST_ONLY="1" if first_only else "0"),
+            env=dict(os.environ, META_SEEK_PAIR="0", META_SEEK_FIRST_ONLY="1" if first_only else "0"),
         )
         prefix = f"PASS {host} "
         if job.returncode or not job.stdout.startswith(prefix):
@@ -70,7 +70,7 @@ def run(host, task, expected="any", first_only=False):
             raise ValueError("unexpected preview")
         row = {k: frame[k] for k in ("metadataMs", "seekMs", "bufferedBefore", "timeline",
                                      "previewReads", "redirects")}
-        row.update({k: frame[k] for k in ("receivedBytes", "browserCanceled", "offset") if k in frame})
+        row.update({k: frame[k] for k in ("receivedBytes", "browserCanceled", "offset", "firstStages") if k in frame})
         summarize([row], first_only)
         return row
     except (ValueError, KeyError, OSError, subprocess.TimeoutExpired):

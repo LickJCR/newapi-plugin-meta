@@ -238,6 +238,9 @@ func (a *app) proxy(w http.ResponseWriter, r *http.Request, id string, creator *
 				}
 				first, other := a.domains(ctx, id)
 				b = patchLink(b, r.Host, id, first, other)
+				if c, ok := r.Context().Value(warmCaller{}).(caller); ok {
+					b = a.readyLink(r, c, id, b)
+				}
 			}
 			resp.Body = io.NopCloser(bytes.NewReader(b))
 			resp.ContentLength = int64(len(b))

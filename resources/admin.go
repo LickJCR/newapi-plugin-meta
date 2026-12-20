@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // This independent page is deliberately outside the New API frontend. No
@@ -39,6 +40,7 @@ func (a *app) admin(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403)
 		return
 	}
+	checkedAt := time.Now()
 	actor, e := a.root(r)
 	if e != nil {
 		fail(w, 403)
@@ -50,6 +52,7 @@ func (a *app) admin(w http.ResponseWriter, r *http.Request) {
 		Mode    string
 		Sync    bool
 		Preview string
+		Bytes   int
 		Config  previewConfig
 	}
 	if e != nil || json.Unmarshal(b, &input) != nil {
@@ -57,6 +60,25 @@ func (a *app) admin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Preview != "" {
+		if input.Preview == "diagnose" {
+			if input.User != 0 || (input.Bytes != 2 && input.Bytes != 65536 && input.Bytes != 196608) {
+				fail(w, 400)
+				return
+			}
+			// Admin only. Fixed sizes and random bytes prevent arbitrary reflection,
+			// compression bias and any dependency on a user's actual media.
+			buf := make([]byte, input.Bytes)
+			if _, err := rand.Read(buf); err != nil {
+				fail(w, 503)
+				return
+			}
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Cache-Control", "private, no-store, no-transform")
+			w.Header().Set("Content-Length", strconv.Itoa(len(buf)))
+			w.Header().Set("Server-Timing", fmt.Sprintf("diagnosis;dur=%.3f", float64(time.Since(checkedAt).Microseconds())/1000))
+			_, _ = w.Write(buf)
+			return
+		}
 		v := a.variants()
 		if input.Sync || input.Mode != "" || input.User < 0 {
 			fail(w, 400)
@@ -139,8 +161,8 @@ body{font:16px/1.6 system-ui;margin:4vh auto;padding:0 20px 60px;max-width:48em;
 .settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:0 1.25em}
 .settings input,.settings select{width:100%;box-sizing:border-box}fieldset{padding:0;border:none;margin:1em 0}
 button{margin:.2em .35em .2em 0}button.secondary{background:white;color:#244563}
-#summary{white-space:pre-line;font-variant-numeric:tabular-nums;background:#f1f6fd;padding:1em;border-radius:8px}
-#summary:empty{display:none}small{color:#47566d}</style>
+#summary,#diagText{white-space:pre-line;font-variant-numeric:tabular-nums;background:#f1f6fd;padding:1em;border-radius:8px}
+#summary:empty,#diagText:empty{display:none}small{color:#47566d}</style>
 <h1>Meta 资源权限</h1><p>沿用本站 New API 站长登录。请先在同一域名的后台登录，再查询要设置的用户。</p>
 <label>New API 用户 ID<input id="uid" type="number" min="1"></label>
 <button id="load">查询用户</button><output id="status" aria-live="polite"></output>
@@ -150,6 +172,11 @@ button{margin:.2em .35em .2em 0}button.secondary{background:white;color:#244563}
 <h2>同步历史</h2><p>首次安装、修改渠道域名或补录旧任务时使用。只读取原版管理接口。不会发起生成请求。</p>
 <button id="sync">同步渠道与历史</button><output id="counts" aria-live="polite"></output>
 <section>
+<h2>播放网络诊断</h2>
+<p>使用当前主站线路，测量小请求和媒体大小的数据传输，约 0.5 MiB。只需站长登录，不读取用户视频或调用生成模型。</p>
+<button type="button" id="diag">开始诊断</button>
+<output aria-live="polite" id="diagText"></output>
+<small>线路估算包含浏览器、代理和往返。任务、身份与原片检查取本站最近的实际播放统计。两域名真实画面和代理节点需另做浏览器测试。</small>
 <h2>视频播放优化</h2>
 <p>先读取站点设置。原片用于下载及编辑。浏览器明确发起播放时，优先使用已生成的副本。</p>
 <button id="pRead" class="secondary">读取设置与统计</button>
@@ -159,8 +186,13 @@ button{margin:.2em .35em .2em 0}button.secondary{background:white;color:#244563}
 <label>播放画质<select id="pQuality"><option value="720">720p 标准</option><option value="540">540p 节省空间</option></select></label>
 <label>缓存上限（MiB）<input type="number" min="128" max="51200" id="pLimit"></label>
 <label>保留时间（小时）<input type="number" min="1" max="168" id="pHours"></label>
+<label>编码方式<select id="codec"><option value="">自动 · 快速定位</option><option value="seek">半秒关键帧 · 无 B 帧</option><option value="linear">一秒关键帧 · 无 B 帧</option><option value="half">半秒关键帧 · 标准</option><option value="legacy">一秒关键帧 · 旧版</option></select></label>
+<label>首次刷新<select id="burst"><option value="0">按索引自动</option><option value="32">32 KiB</option><option value="64">64 KiB</option><option value="128">128 KiB</option></select></label>
+<label>原片 HEAD 核验<select id="lease"><option value="0">严格 · 每次核验</option><option value="1">实验 · 1 秒内复用成功结果</option><option value="2">实验 · 2 秒内复用成功结果</option></select></label>
+<label>已就绪副本链接<select id="readyLinks"><option value="0">保留原地址及 307</option><option value="1">实验 · 在 data.url 附加版本</option></select></label>
 </div>
-<small>按需模式复用完整读取的原片。提前模式会在查询到任务成功后取回原片，未观看也会产生流量。每秒一个关键帧，同一时间仅转码一条，内存压力达 70% 暂停开工。</small><p></p>
+<small>短时复用可能延后感知原片撤回。仍逐次校验用户、Key 和任务。版本链接失效时需要重新查任务。切换编码或画质会清理可再生成的副本。</small><p></p>
+<small>按需模式复用完整读取的原片。提前模式会在查询到任务成功后取回原片，未观看也会产生流量。同一时间仅转码一条，内存压力达 70% 暂停开工。</small><p></p>
 <button id="pSave">保存站点设置</button><button id="pClear" class="secondary">清理播放副本</button>
 <h3>按用户覆盖模式</h3>
 <div class="settings"><label>用户 ID<input id="pUser" type="number" min="1" placeholder="输入用户编号"></label>
@@ -210,11 +242,44 @@ for(const id of ['load','save','sync'])el(id).onclick=()=>run(id);
 const resetPreview=()=>{el('pOverride').disabled=el('pApply').disabled=true};
 el('pUser').oninput=resetPreview;
 let busy=false;
+el('diag').onclick=async()=>{
+ const btn=el('diag'),result=el('diagText');
+ btn.disabled=true;result.textContent='测量中…';
+ const median=a=>{a.sort((x,y)=>x-y);return (a[Math.floor(a.length/2)]+a[Math.floor((a.length-1)/2)])/2};
+ try{
+  const auth=await(navigator.locks?navigator.locks.request('new-api:auth-refresh',refresh):refresh());
+  const request=async body=>{
+   const res=await fetch('/meta-admin/users',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+   if(!res.ok)throw Error();return res
+  };
+  const stats=await (await request({preview:'read'})).json();
+  const samples={2:[],65536:[],196608:[]},wire=[];
+  for(const bytes of [2,65536,2,196608,2,65536,196608]){
+   const start=performance.now();
+   const res=await request({preview:'diagnose',bytes});
+   if((await res.arrayBuffer()).byteLength!==bytes)throw Error();
+   const elapsed=performance.now()-start;
+   samples[bytes].push(elapsed);
+   const t=/diagnosis;dur=([0-9.]+)/.exec(res.headers.get('server-timing')||'');
+   if(bytes===2&&t)wire.push(Math.max(0,elapsed-Number(t[1])))
+  }
+  const ms=k=>stats.timing_ms?.[k]?.p50;
+  const value=n=>n==null?'暂无样本':Math.round(n)+' ms';
+  const path=wire.length?median(wire):null;
+  const head=ms('preview_head'),task=ms('preview_task'),authMs=ms('auth');
+  const parts=[['入站线路',path],['原片核验',head],['任务读取',task],['身份校验',authMs]].filter(x=>x[1]!=null).sort((a,b)=>b[1]-a[1]);
+  result.innerText=['当前域名 '+location.host+' · 各组中位数','2 字节 '+value(median(samples[2]))+'，线路估算 '+value(path),
+   '64 KiB '+value(median(samples[65536]))+'，192 KiB '+value(median(samples[196608])),
+   '最近全站播放 · 身份 '+value(authMs)+'，任务 '+value(task)+'，原片 HEAD '+value(head),
+   parts.length===4?'建议优先检查'+parts[0][0]+'。任务和 HEAD 同时进行，勿相加。':'站内样本不足，暂不判定瓶颈。'].join(String.fromCharCode(10))
+ }catch{forget();result.textContent='诊断未完成，请核对站长登录和网络。'}finally{btn.disabled=false}
+};
+
 async function preview(action,personal){
  if(busy)return;
  const user=personal?Number(el('pUser').value):0;
  if(personal&&(!Number.isSafeInteger(user)||user<1))return;
- const config=personal?{mode:el('pOverride').value}:{mode:el('pMode').value,quality:+el('pQuality').value,hours:+el('pHours').value,mib:+el('pLimit').value};
+ const config=personal?{mode:el('pOverride').value}:{mode:el('pMode').value,quality:+el('pQuality').value,hours:+el('pHours').value,mib:+el('pLimit').value,tuning:{profile:el('codec').value,burst_kib:+el('burst').value,check_seconds:+el('lease').value,ready_links:el('readyLinks').value==='1'}};
  if(action==='save'&&!personal&&(!el('pHours').reportValidity()||!el('pLimit').reportValidity()))return;
  if(action!=='read'&&!confirm(action==='clear'?'仅清理可再生成的播放副本？':'确认保存'+(user?'用户 '+user:'全站')+' 的播放设置？提前生成会增加回源流量。'))return;
  busy=true;el('prefs').disabled=true;
@@ -226,7 +291,8 @@ async function preview(action,personal){
  const d=await res.json();
  if(!d.available){out.textContent='当前服务未启用播放缓冲或缺少编码器。';return}
  if(personal){el('pOverride').value=d.override||'inherit';el('pApply').disabled=el('pOverride').disabled=false}
- else{el('pMode').value=d.config.mode; el('pQuality').value=d.config.quality;el('pLimit').value=d.config.mib;el('pHours').value=d.config.hours}
+ else{el('pMode').value=d.config.mode; el('pQuality').value=d.config.quality;el('pLimit').value=d.config.mib;el('pHours').value=d.config.hours;
+ const t=d.config.tuning||{};el('codec').value=t.profile||'';el('burst').value=t.burst_kib||0;el('lease').value=t.check_seconds||0;el('readyLinks').value=Number(!!t.ready_links)}
  el('prefs').disabled=false;
  out.textContent=(action==='save'?'已保存':action==='clear'?'已清理，正在读取的文件将延后移除':'已读取')+(user?' · 用户 '+user:' · 站点');
  const mib=n=>(Number(n||0)/1048576).toFixed(2);
@@ -237,9 +303,11 @@ async function preview(action,personal){
   '本次启动后全站生成 '+(d.generated||0)+' 条，失败 '+(d.errors||0)+' 条，命中 '+(d.hits||0)+' 次',
   '累计 CPU '+((d.cpu_ms||0)/1000).toFixed(2)+' 核秒，峰值 '+((d.peak_rss_kib||0)/1024).toFixed(1)+' MiB',
   '副本分段 '+(d.range_requests||0)+' 次，首段 '+(d.intro_ranges||0)+'，跳转 '+(d.jump_ranges||0)+'，快速跳转 '+(d.rapid_ranges||0)+'，续读 '+(d.continuous_ranges||0),
+  '成功索引 '+(d.indexed||0)+'，关键帧 '+(d.keyframes||0)+'，索引分段 '+(d.indexed_ranges||0)+'，索引降级 '+(d.index_fallbacks||0),
+  '首批刷新 '+(d.first_flushes||0)+'，原片核验复用 '+(d.head_reused||0)+'，版本直读 '+(d.direct_reads||0)+'，跳转 '+(d.redirects||0),
   '校验期间取消 '+(d.check_stops||0)+' 次，正文中止 '+(d.body_stops||0)+' 次',
   '源文件 HEAD '+(d.head_checks||0)+' 次，并发合并 '+(d.head_joins||0)+' 次，失败 '+(d.head_failures||0)+' 次',
-  '最近 128 次各阶段中位数 · HEAD '+ms('preview_head')+'，任务 '+ms('preview_task')+'，副本校验 '+ms('preview_check'),
+  '最近 128 次各阶段中位数 · HEAD '+ms('preview_head')+'，任务 '+ms('preview_task')+'，身份 '+ms('auth')+'，副本校验 '+ms('preview_check'),
   '播放池回源正文 '+mib(d.origin_bytes)+' MiB，提前预取 '+mib(d.warm_body_bytes)+' MiB',
   'Resources 向代理写出副本 '+mib(d.served_bytes)+' MiB。浏览器收到的字节和目标画面耗时需在客户端测量。'
  ].join(String.fromCharCode(10));

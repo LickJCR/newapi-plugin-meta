@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "deploy/full"))
 from archive import DB, KEY, sha, snapshot, unpack, validate
 from edge import LABEL, check_cfg, check_name, network, owned, render, snippets, verify_host_bridge
-from manage import locked, preview_receipts, verify_release
+from manage import locked, preview_receipts, verify_release, playback_diagnosis
 from native import Client
 
 
@@ -157,8 +157,18 @@ class Offline(unittest.TestCase):
             self.assertIn("resp_headers delete", text)
             self.assertEqual(text.count("import meta_preview_route preview_"), 2)
             preview = text.split("handle @metaPreview {", 1)[1].split("\n}", 1)[0]
-            self.assertNotIn("flush_interval", preview)
+            self.assertIn("flush_interval 4ms", preview)
+            self.assertNotIn("flush_interval -", preview)
             self.assertIn("header_up X-Edge-IP", preview)
+
+    def test_playback_diagnosis(self):
+        self.assertIn("未启用", playback_diagnosis({}))
+        d = {"enabled": True, "preview": {"available": True, "indexed": 2},
+             "timing_ms": {"preview_head": {"p50": 71, "p95": 115}}, "extra": "must-never-leak"}
+        report = playback_diagnosis(d)
+        self.assertIn("原片 HEAD P50 71 ms", report)
+        self.assertIn("索引成功 2", report)
+        self.assertNotIn("must-never-leak", report)
 
     def test_edge_receipts(self):
         row = {"logger": "http.log.access.preview_main", "size": 42, "status": 206}

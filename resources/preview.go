@@ -17,19 +17,24 @@ import (
 )
 
 type previewConfig struct {
-	Mode    string `json:"mode"`
-	Quality int    `json:"quality"`
-	Hours   int    `json:"hours"`
-	MiB     int64  `json:"mib"`
+	Mode    string     `json:"mode"`
+	Quality int        `json:"quality"`
+	Hours   int        `json:"hours"`
+	MiB     int64      `json:"mib"`
+	Tuning  seekTuning `json:"tuning"`
 }
 
 func (c previewConfig) valid() bool {
-	return (c.Mode == "off" || c.Mode == "demand" || c.Mode == "early") && (c.Quality == 540 || c.Quality == 720) && c.Hours >= 1 && c.Hours <= 168 && c.MiB >= 128 && c.MiB <= 51200
+	return c.Tuning.valid() && (c.Mode == "off" || c.Mode == "demand" || c.Mode == "early") && (c.Quality == 540 || c.Quality == 720) && c.Hours >= 1 && c.Hours <= 168 && c.MiB >= 128 && c.MiB <= 51200
 }
 
 type previewEntry struct {
 	path, version, source string
 	duration              float64
+	points                []seekPoint
+	stamps                [4]headStamp
+	epoch                 uint64
+	slot                  int
 	checks                map[seekScope]*verifyFlight
 	cursors               [4]seekCursor
 	index                 int
@@ -41,6 +46,7 @@ type previewEntry struct {
 type previewJob struct {
 	key     playKey
 	quality int
+	profile string
 	src     []byte
 	source  string
 }
@@ -62,7 +68,7 @@ type previews struct {
 }
 
 func newPreviews(p *playPool, db *sql.DB, dir string, enc encoder) (*previews, error) {
-	v := &previews{ctx: p.ctx, db: db, dir: dir, cfg: previewConfig{"demand", 720, 24, 5120}, modes: map[int64]string{}, entries: map[playKey]*previewEntry{}, pending: map[playKey]bool{}, warming: map[playKey]bool{}, queue: make(chan previewJob, 2), stats: map[string]int64{}, encoder: enc, done: make(chan struct{})}
+	v := &previews{ctx: p.ctx, db: db, dir: dir, cfg: previewConfig{Mode: "demand", Quality: 720, Hours: 24, MiB: 5120}, modes: map[int64]string{}, entries: map[playKey]*previewEntry{}, pending: map[playKey]bool{}, warming: map[playKey]bool{}, queue: make(chan previewJob, 2), stats: map[string]int64{}, encoder: enc, done: make(chan struct{})}
 	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS preview_settings(user_id INTEGER PRIMARY KEY, value TEXT NOT NULL, actor INTEGER NOT NULL, changed INTEGER NOT NULL)"); err != nil {
 		return nil, err
 	}
@@ -203,18 +209,20 @@ func (v *previews) save(actor, user int64, c previewConfig) error {
 	} else {
 		v.modes[user] = raw
 	}
+	changed := previous.Quality != v.cfg.Quality || previous.Tuning.profile() != v.cfg.Tuning.profile()
 	for k := range v.pending {
-		if v.policyLocked(k.user) == "off" || previous.Quality != v.cfg.Quality {
+		if v.policyLocked(k.user) == "off" || changed {
 			v.pending[k] = false
 		}
 	}
 	for k := range v.warming {
-		if v.policyLocked(k.user) == "off" || previous.Quality != v.cfg.Quality {
+		if v.policyLocked(k.user) == "off" || changed {
 			v.warming[k] = false
 		}
 	}
 	for k, e := range v.entries {
-		if v.policyLocked(k.user) == "off" || previous.Quality != v.cfg.Quality {
+		e.resetChecks()
+		if v.policyLocked(k.user) == "off" || changed {
 			v.removeLocked(k, e)
 		}
 	}
@@ -275,7 +283,7 @@ func (v *previews) enqueue(k playKey, src []byte, sig string) {
 		}
 	}
 	select {
-	case v.queue <- previewJob{k, v.cfg.Quality, src, sig}:
+	case v.queue <- previewJob{k, v.cfg.Quality, v.cfg.Tuning.profile(), src, sig}:
 		v.pending[k] = true
 		v.stats["queued"]++
 	default:
@@ -304,7 +312,7 @@ func (v *previews) process(j previewJob) {
 	budget := int64(len(j.src) + maxReplica)
 	for attempt := 0; ; attempt++ {
 		v.Lock()
-		if !v.pending[j.key] || v.policyLocked(j.key.user) == "off" || v.cfg.Quality != j.quality || v.ctx.Err() != nil {
+		if !v.pending[j.key] || v.policyLocked(j.key.user) == "off" || v.cfg.Quality != j.quality || v.cfg.Tuning.profile() != j.profile || v.ctx.Err() != nil {
 			v.Unlock()
 			return
 		}
@@ -333,6 +341,7 @@ func (v *previews) process(j previewJob) {
 	defer cancel()
 	start := time.Now()
 	enc := v.encoder
+	enc.tuning = seekTuning{Profile: j.profile}
 	file, err := enc.encode(ctx, v.dir, j.src, j.quality)
 	var sum string
 	var size int64
@@ -352,7 +361,7 @@ func (v *previews) process(j previewJob) {
 	v.stats["peak_rss_kib"] = max(v.stats["peak_rss_kib"], enc.rss)
 	v.stats["last_ms"] = time.Since(start).Milliseconds()
 	v.stats["encode_ms"] += v.stats["last_ms"]
-	if err != nil || size <= 0 || size > maxReplica || !v.pending[j.key] || v.policyLocked(j.key.user) == "off" || v.cfg.Quality != j.quality || v.ctx.Err() != nil {
+	if err != nil || size <= 0 || size > maxReplica || !v.pending[j.key] || v.policyLocked(j.key.user) == "off" || v.cfg.Quality != j.quality || v.cfg.Tuning.profile() != j.profile || v.ctx.Err() != nil {
 		if file != "" {
 			os.Remove(file)
 		}
@@ -367,7 +376,13 @@ func (v *previews) process(j previewJob) {
 		v.stats["capacity_skips"]++
 		return
 	}
-	v.entries[j.key] = &previewEntry{path: file, duration: enc.duration, version: sum, source: j.source, size: size, created: time.Now(), used: time.Now()}
+	if len(enc.points) > 0 {
+		v.stats["indexed"]++
+		v.stats["keyframes"] += int64(len(enc.points))
+	} else {
+		v.stats["index_fallbacks"]++
+	}
+	v.entries[j.key] = &previewEntry{path: file, points: enc.points, duration: enc.duration, version: sum, source: j.source, size: size, created: time.Now(), used: time.Now()}
 	v.bytes += size
 	v.stats["generated"]++
 	v.stats["input_bytes"] += int64(len(j.src))
