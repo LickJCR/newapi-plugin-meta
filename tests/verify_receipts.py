@@ -167,3 +167,33 @@ for row in failed:
     assert row['code'] == ('billing_not_configured' if billing else (
         'invalid_request' if row['case'] == 'invalid_media' else 'invalid_value'))
 print('PASS 234, 9 models, 15 charges, 2 adjustments, 5 rejections, net', total, 'USD', total/units)
+
+# Separate run. Only accepted jobs have a reservation and a terminal task record.
+with (root / 'evidence/video-http-refund-234.csv').open(encoding='utf-8') as f:
+    jobs = list(csv.DictReader(f))
+expected_fetches = {
+    ('main', 'edit'): 3, ('compat', 'extend'): 1,
+    ('main', 'audio_copy_extend'): 2, ('compat', 'audio_copy_extend'): 2,
+}
+assert len(jobs) == len(expected_fetches)
+assert {(r['entry'], r['case']) for r in jobs} == set(expected_fetches)
+for job in jobs:
+    assert int(job['http_get_200']) == expected_fetches[job['entry'], job['case']]
+    assert job['redirects'] == '0' and job['created'] == 'queued'
+    assert int(job['elapsed_s']) > 0 and job['return_count'] == '1'
+    reserve = int(job['reserved_quota'])
+    assert reserve == (30 + 4) * 40000
+    if job['case'] == 'audio_copy_extend':
+        assert job['final'] == 'failed' and job['error'] == 'invalid_request'
+        assert job['input_s'] == job['output_s'] == ''
+        assert job['serial_reads'] == job['concurrent_reads'] == '10'
+        net = 0
+    else:
+        assert job['final'] == 'completed' and not job['error']
+        assert job['input_s'] == job['output_s'] == '4'
+        net = (int(job['input_s']) + int(job['output_s'])) * 40000
+    assert reserve - int(job['returned_quota']) == net
+    assert int(job['net_quota']) == int(job['net_after_reads']) == net
+net_total = sum(int(job['net_quota']) for job in jobs)
+assert net_total == 640000
+print('PASS 234 HTTP, 2 successes, 2 full refunds, 40 repeat reads, net', net_total, 'USD', net_total/units)

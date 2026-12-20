@@ -6,6 +6,8 @@
 
 在仓库根目录运行 `python3 -B tests/verify_receipts.py`。离线读取[逐笔计费](evidence/live-234.csv)和[错误记录](evidence/errors-live-234.csv)，核算文本 token、有效图片、视频输入输出秒数和差额。视频预扣和退款单列，其他请求未采样预扣，留空。第一笔短答没有达到正文要求，实际费用仍计入。两个入口使用 main、compat 代号。[完整范围](../docs/history/49-双域名计费提示与新渠道实测.md)
 
+同一命令也会单独校验[真实视频补测](evidence/video-http-refund-234.csv)。四行均已创建任务。每笔失败后的串行和并发次数按实际 GET 请求数计，排除任务结束前的轮询。同步拒绝没有任务号，另见[复现过程](../docs/history/49-双域名计费提示与新渠道实测.md#补测纯-http-素材和异步退款)。离线核算不会重新发起生成。
+
 ## 双线路回归
 
 对照表只记录时间、计数、线路代号和匿名入口。查看[最终版本](evidence/live-two-routes.csv)、[第一次参数实验](evidence/live-two-routes-trial.csv)和[结果解释](../docs/history/43-播放诊断与双线路实测.md)。在仓库根目录运行以下命令，无需联网。
