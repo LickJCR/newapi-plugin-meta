@@ -54,9 +54,18 @@ func (a *app) admin(w http.ResponseWriter, r *http.Request) {
 		Preview string
 		Bytes   int
 		Config  previewConfig
+		Plugin  *modeCommand
 	}
 	if e != nil || json.Unmarshal(b, &input) != nil {
 		fail(w, 400)
+		return
+	}
+	if input.Plugin != nil {
+		if input.Sync || input.User != 0 || input.Mode != "" || input.Preview != "" || input.Bytes != 0 {
+			fail(w, 400)
+			return
+		}
+		a.modeAdmin(w, r, *input.Plugin)
 		return
 	}
 	if input.Preview != "" {
@@ -158,6 +167,9 @@ func (a *app) admin(w http.ResponseWriter, r *http.Request) {
 const adminPage = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Meta 资源权限</title><style nonce="__NONCE__">
 body{font:16px/1.6 system-ui;margin:4vh auto;padding:0 20px 60px;max-width:48em;color:#182234}input,select,button{font:inherit;padding:.45em .7em;border:1px solid #bac6d5;border-radius:6px}label,input,select{display:block;margin:.6em 0}button{background:#154fbb;color:white;cursor:pointer}button:disabled{background:#697889}p{color:#435369}output{display:block;margin:1.2em 0;font-weight:600}section{border-top:1px solid #dce2ed;margin-top:2em;padding-top:.4em}h2{margin:.8em 0 .3em}
+#pluginReport{font-weight:400;white-space:pre-line;overflow-wrap:anywhere;background:#f1f6fd;border-left:3px solid #154fbb;padding:1em}
+#pluginReport[data-blocked=true]{border-color:#b14715;background:#fff6ed}
+#pluginMode{width:100%;max-width:24em}
 .settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:0 1.25em}
 .settings input,.settings select{width:100%;box-sizing:border-box}fieldset{padding:0;border:none;margin:1em 0}
 button{margin:.2em .35em .2em 0}button.secondary{background:white;color:#244563}
@@ -171,6 +183,21 @@ button{margin:.2em .35em .2em 0}button.secondary{background:white;color:#244563}
 <button id="save" disabled>保存设置</button>
 <h2>同步历史</h2><p>首次安装、修改渠道域名或补录旧任务时使用。只读取原版管理接口。不会发起生成请求。</p>
 <button id="sync">同步渠道与历史</button><output id="counts" aria-live="polite"></output>
+<section id="plugin">
+<h2>插件运行模式</h2>
+<p>适用于本站全部 Meta 渠道。正常站点保持自动识别。手动指定会跳过能力探测，不能添加宿主缺少的协议。</p>
+<label>目标模式<select id="pluginMode">
+<option value="auto">自动识别（推荐）</option>
+<option value="images">图片和视频任务</option>
+<option value="video">仅视频任务</option>
+<option value="provider">完整转发</option>
+</select></label>
+<button id="pluginCheck" class="secondary">检查兼容性</button>
+<button id="pluginApply" disabled>确认切换</button>
+<button id="pluginUndo" class="secondary" disabled>检查上一模式</button>
+<output id="pluginReport" aria-live="polite">点击检查可查看实际生效模式、绑定渠道与定价提示。检查不会发起生成或切换插件。</output>
+<small>需要恢复默认时，选择「自动识别」并重新检查。切换不会修改价格或渠道，若曾手动调整定价，回退时请一并核对。</small>
+</section>
 <section>
 <h2>播放网络诊断</h2>
 <p>使用当前主站线路，测量小请求和媒体大小的数据传输，约 0.5 MiB。只需站长登录，不读取用户视频或调用生成模型。</p>
@@ -242,6 +269,40 @@ async function run(action){
  finally{for(const id of ['load','sync','uid'])el(id).disabled=false}
 }
 for(const id of ['load','save','sync'])el(id).onclick=()=>run(id);
+const registrationNames={auto:'自动识别',images:'图片和视频任务',video:'仅视频任务',provider:'完整转发'};
+let plan=null,priorMode='';
+const pluginSelect=el('pluginMode'),pluginApply=el('pluginApply'),pluginReport=el('pluginReport');
+function invalidatePlan(){plan=null;pluginApply.disabled=true;pluginReport.textContent='目标模式已变化，请重新检查。'}
+pluginSelect.onchange=invalidatePlan;
+async function registration(action){
+ const target=pluginSelect.value,write=action==='apply',previous=plan;
+ if(write&&(!previous||previous.block||!previous.snapshot||previous.target!==target||
+    !confirm('确认切换所有 Meta 渠道到「'+registrationNames[target]+'」？如有在途任务或配置变化将停止。')))return;
+ plan=null;
+ for(const id of ['pluginCheck','pluginMode','pluginApply','pluginUndo'])el(id).disabled=true;
+ pluginReport.textContent=write?'正在激活并核对结果…':'正在核对插件、渠道和价格…';
+ try{
+  const auth=await (navigator.locks?navigator.locks.request('new-api:auth-refresh',refresh):refresh());
+  const res=await fetch('/meta-admin/users',{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',
+    headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},
+    body:JSON.stringify({plugin:{action,target,snapshot:write?previous.snapshot:''}})});
+  const x=await res.json();
+  if(!res.ok){if(!x.problem)throw Error();pluginReport.textContent=x.problem;pluginReport.dataset.blocked='true';return}
+  if(write)priorMode=previous.selected;
+  const lines=['Meta '+x.version+' · '+(x.selected==='auto'?'自动识别':'手动指定')+' · 当前生效 '+registrationNames[x.effective],
+   '启用渠道 '+x.channels+' 个 · 目标 '+registrationNames[target]+'（'+registrationNames[x.expected]+'）'];
+  if(x.note)lines.push(x.note);
+  if(x.block)lines.push('暂不能切换。'+x.block);
+  else if(write)lines.push('切换成功，已回读活动版本。');
+  else if(target===x.selected)lines.push('当前已使用该设置。');
+  else {lines.push('初步检查通过，应用时由 New API 最终校验。');plan=x}
+  pluginReport.textContent=lines.join(String.fromCharCode(10));pluginReport.dataset.blocked=String(!!x.block);
+ }catch{forget();pluginReport.dataset.blocked='true';pluginReport.textContent='结果未确认，请核对站长登录及活动版本，再重新检查。'}
+ finally{el('pluginCheck').disabled=pluginSelect.disabled=false;pluginApply.disabled=!plan;el('pluginUndo').disabled=!priorMode}
+}
+el('pluginCheck').onclick=()=>registration('check');
+pluginApply.onclick=()=>registration('apply');
+el('pluginUndo').onclick=()=>{pluginSelect.value=priorMode;invalidatePlan();registration('check')};
 const resetPreview=()=>{el('pOverride').disabled=el('pApply').disabled=true};
 el('pUser').oninput=resetPreview;
 let busy=false;

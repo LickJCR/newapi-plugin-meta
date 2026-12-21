@@ -60,8 +60,17 @@ def masked(src, missing=("attachments", "paramOverride")):
   }}""")
 
 
+def custom_host(source, mode):
+    # Simulate a fork with backported task support, but no recognizable hints.
+    # Never patch the gateway. Request hooks retain the real host's tools.
+    return source.replace('const RUN_MODE = "auto";', f'const RUN_MODE = "{mode}";').replace(
+        "function hostMode() {", """function hostMode() {
+  const utils = Object.create(null);
+  if (RUN_MODE!=="auto") throw new Error("probe in forced mode");""")
+
+
 class ImageGateway(Customer):
-    def provision_images(self, simulate_missing, previous=None):
+    def provision_images(self, simulate_missing, previous=None, *, custom=False):
         self.split_prices = os.getenv("QA_SPLIT_IMAGE_PRICES") == "1"
         source = (previous or (ROOT / "plugin.js")).read_text()
         old_233 = previous and hashlib.sha256(source.encode()).hexdigest() == (
@@ -74,18 +83,21 @@ class ImageGateway(Customer):
                 if self.stock == STOCK["51"]
                 else "25adfbc229d7a872805ba15764c42967ce44958388ecfa045341e86b60d58008"
             )
+        if custom:
+            assert not previous and not simulate_missing and self.stock == STOCK["51"]
+            source = custom_host(source, "images")
         if simulate_missing:
             source = masked(source)
         with closing(self.admin()) as client:
             client.login(self.auth)
-            client.activate(source, ("2.3.3" if old_233 else "2.3.2") if previous else "2.3.7")
+            client.activate(source, ("2.3.3" if old_233 else "2.3.2") if previous else ("2.3.8-images.1" if custom else "2.3.8"))
             record = client.plugin()
             digest = hashlib.sha256(source.encode()).hexdigest()
             assert record["source_hash"] == digest
             meta = record["meta"]
             tasks = not meta.get("relay")
             assert tasks == (
-                self.stock == STOCK["47"]
+                custom or self.stock == STOCK["47"]
                 or (bool(previous) and not old_233 and self.stock == STOCK["51"])
             )
             self.tasks = tasks
@@ -205,7 +217,7 @@ class ImageGateway(Customer):
         source = (ROOT / "plugin.js").read_text()
         with closing(self.admin()) as c:
             c.login(self.auth)
-            c.activate(source, "2.3.7")
+            c.activate(source, "2.3.8")
             self.tasks = not c.plugin()["meta"].get("relay")
             assert self.tasks == (self.stock == STOCK["47"])
             assert saved == snapshot()

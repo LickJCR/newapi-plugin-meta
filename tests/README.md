@@ -1,5 +1,21 @@
 # 复测说明
 
+## 2.3.8 运行模式
+
+使用可丢弃的本地 Docker 环境，准备 Python 3、Node、Playwright 与 Chromium。浏览器只解析本机隔离域名。验证全套管理、热加载、历史版本迁移时需要完整 Git 历史。不要指定生产地址或真实凭据。
+
+```sh
+node tests/host_modes.mjs
+python3 -B -m unittest discover -s tests
+(cd resources && go test -race ./... && go vet ./...)
+export QA_SIMULATOR=isolated QA_SPLIT_IMAGE_PRICES=1
+for v in 47 custom 53; do python3 -Bu tests/mode_gateway.py "$v" || exit 1; done
+QA_BROWSER=1 python3 -Bu tests/mode_full.py
+python3 -Bu tests/edge_upgrade.py
+```
+
+`custom` 在 rc.51 隔离环境中屏蔽识别信号，真实请求和计费仍由官方宿主处理。只测管理 API 时可省略 `QA_BROWSER=1`。发布时必须同步核对根目录文件与 Resources 的 `pluginDigest`，重新生成 SHA256SUMS。
+
 隔离测试只用合成输入。`samples` 是通过测试画面和合成声音生成的 4 秒 H.264/AAC 视频、PNG 和 WAV，不能用于证明生成质量。不要把真实 Key 放进此目录。
 
 ## 2.3.7 免重启与在线备份

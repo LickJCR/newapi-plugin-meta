@@ -39,7 +39,7 @@ try {
     const provider = expected === 'provider';
     const tasks = expected === 'images';
     assert.equal(p.meta.key, 'meta-muse-video', name);
-    assert.equal(p.meta.version, '2.3.7', name);
+    assert.equal(p.meta.version, '2.3.8', name);
     assert.deepEqual(p.meta.models, tasks ? [model, ...images] : [model], name);
     assert.equal(p.meta.relay?.length ?? 0, provider ? 7 : 0, name);
     assert.equal(!!p.meta.channelConfig, provider, name);
@@ -63,3 +63,29 @@ try {
   else globalThis.utils = original;
 }
 console.log('SHA256',createHash('sha256').update(source).digest('hex'));
+
+// Throw on every probe. Even reading a property is forbidden in manual mode.
+const forced = async value=>{
+  const body=source.toString().replace('const RUN_MODE = "auto";','const RUN_MODE = '+JSON.stringify(value)+';');
+  return import('data:text/javascript;base64,'+Buffer.from(body).toString('base64'));
+};
+try {
+  let reads=0;
+  globalThis.utils=new Proxy({}, {get(){reads++; throw Error('unexpected host probe')}});
+  for(const m of ['images','video','provider']) {
+    const p=await forced(m);
+    assert.equal(p.meta.version,'2.3.8-'+m+'.1');
+    assert.match(p.meta.description.zh,/^手动指定为/);
+    assert.equal(p.meta.key,'meta-muse-video');
+    assert.equal(p.meta.relay?.length??0,m==='provider'?7:0);
+    assert.equal(!!p.protocols.openai_image,m==='images');
+    assert.ok(p.protocols.openai_video);
+    assert.equal(reads,0);
+    console.log('PASS forced',m,'zero probes');
+  }
+  for(const bad of ['image','auto ','',null,0,{},['auto']]) await assert.rejects(forced(bad),/RUN_MODE/);
+  assert.equal(reads,0);
+} finally {
+  if (original === undefined) delete globalThis.utils;
+  else globalThis.utils=original;
+}

@@ -24,6 +24,31 @@ PRICES = {
 }
 
 
+def split_release(value):
+    match = re.fullmatch(r"(\d+\.\d+\.\d+)(?:-(images|video|provider)\.1)?", value)
+    require(match, "无法确认现有插件版本，请先核对已激活版本")
+    return tuple(map(int, match[1].split("."))), match[2] or "auto"
+
+
+def selected_upload(source, release, previous):
+    """Preserve the active registration, never execute an edited remote source."""
+    if not previous:
+        return source, release
+    current = previous["meta"]["version"]
+    old, mode = split_release(current)
+    target, _ = split_release(release)
+    require(old <= target, "线上插件更新，请使用匹配版本，禁止自动降级")
+    if mode != "auto":
+        marker = 'const RUN_MODE = "auto";'
+        require(source.count(marker) == 1, "安装文件缺少唯一的运行模式设置")
+        source = source.replace(marker, f'const RUN_MODE = "{mode}";', 1)
+        release += "-" + mode + ".1"
+    if current == release:
+        require(previous["source_hash"] == hashlib.sha256(source.encode()).hexdigest(),
+                "线上同版本摘要不同，已暂停")
+    return source, release
+
+
 def channel_settings(settings):
     # rc.53 normalizePluginConfig compares the raw plugin_config with Go's
     # compact, sorted encoding. Re-encoding the entire DTO drops explicit
@@ -142,8 +167,7 @@ class Client:
             require(not current["in_flight_count"], "仍有在途任务，请等待完成")
             v = current["meta"]["version"]
             require(
-                re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", v)
-                and tuple(map(int, v.split("."))) <= tuple(map(int, version.split("."))),
+                split_release(v)[0] <= split_release(version)[0],
                 "线上插件更新，请使用匹配版本，禁止自动降级",
             )
             if v == version:
@@ -152,11 +176,24 @@ class Client:
             known = self.api("GET", base + "/versions") if current else []
             if isinstance(known, dict):
                 known = known.get("versions", known.get("items", []))
+            require(all(x.get("version") != version or x.get("source_hash") == digest for x in known),
+                    "已保存的同版本源码不同，未覆盖")
             if not any(x.get("source_hash") == digest for x in known):
                 self.api(
-                    "POST", "plugin/task", {"source": source, "remark": "Meta Resources " + version}
+                    "POST", "plugin/task", {"source": source, "sourceSha256": digest, "remark": "Meta Resources " + version}
                 )
-            self.api("POST", base + "/activate", {"version": version})
+            live = self.plugin()
+            # First upload on a fresh site may itself be active. Never replace
+            # a version selected in the console while the image was building.
+            if current:
+                require(live and not live["in_flight_count"] and live["source_hash"] == current["source_hash"],
+                        "已有新任务或后台插件已变化，停止激活")
+            else:
+                require(live and live["source_hash"] == digest, "请核对首次激活状态")
+            result = self.api("POST", base + "/activate", {"version": version}) or {}
+            if current and current.get("meta", {}).get("version") != version:
+                require(not any(i.get("reason") != "stale" for i in result.get("pricing_issues") or []),
+                        "新版本报告任务定价异常，停止升级，请核对原有价格")
         current = self.plugin()
         if current and not current["enabled"]:
             self.api("POST", base + "/status", {"enabled": True})
@@ -237,7 +274,23 @@ class Client:
         if "created_plugin" not in cfg:
             cfg["created_plugin"] = self.plugin() is None
             persist()
+        task_mode = split_release(version)[1] in ("images", "video")
+        if task_mode:
+            require(row is not None, "任务模式需要已有渠道，避免自动写入转发专用配置")
+            for channel in self.channels():
+                if channel["status"] != 1:
+                    continue
+                allowed = {MODEL}
+                if split_release(version)[1] == "images":
+                    allowed.update(("muse-image-1.0", "muse-image-2.0"))
+                require(set(channel["models"].split(",")) <= allowed
+                        and (channel.get("test_model") or MODEL) in allowed,
+                        "任务模式无法处理某个已启用渠道的模型或测试项，未修改渠道")
         self.activate(source, version)
+        if task_mode:
+            # Saving an rc.53 channel with a task-only schema drops plugin_config.
+            print("保留手动任务模式及渠道原配置，跳过转发域名写入")
+            return
         pair = dict(primary_domain=cfg["main"], compat_domain=cfg["compat"])
         if row is None:
             self.prices()

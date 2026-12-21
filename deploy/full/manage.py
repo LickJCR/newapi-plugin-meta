@@ -44,12 +44,12 @@ from edge import (
     volume,
     wait_resource,
 )
-from native import Client
+from native import Client, selected_upload
 
 REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "plugin.js"
 # Plugin-only patches can keep this service release and its image unchanged.
-RESOURCE_VERSION = "2.3.7"
+RESOURCE_VERSION = "2.3.8"
 UPSTREAM = "https://github.com/LickJCR/newapi-plugin-meta.git"
 DEFAULT = "/opt/newapi-meta"
 ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall", "playback-stats", "playback-diagnose", "probe-key", "proxy-token")
@@ -535,11 +535,15 @@ def apply(root, cfg, args, restore=None):
             "完整版仅验收原版 v1.0.0-rc.53，请在测试站核实其他版本",
         )
         require(client.api("GET", "setup")["status"], "请先完成原版 New API 安装引导")
+        source = SOURCE.read_text()
         previous_plugin = None
         if not manual:
             credential = client.login(auth)
             client.prepare(cfg, auth)
             previous_plugin = client.plugin()
+            source, version = selected_upload(source, version, previous_plugin)
+            if previous_plugin:
+                print("沿用已启用的插件模式，目标版本", version)
         image = "local/newapi-meta-" + cfg["site"] + ":" + RESOURCE_VERSION + "-" + digest[:16]
         spec = compose_spec(root, proposed, image)
         reuse = (args.action == "upgrade" and restore is None and not initial
@@ -602,6 +606,8 @@ def apply(root, cfg, args, restore=None):
                 for folder in ("tls", "config"):
                     (root / folder).mkdir(exist_ok=True)
                 artifacts(root, cfg, REPO, spec, body, reuse=reuse)
+                if not manual:
+                    write(root / "runtime/plugin.js", source.encode())
                 if not reuse:
                     volume(data, initial and not restore)
                     if initial and not restore:
@@ -613,8 +619,11 @@ def apply(root, cfg, args, restore=None):
                 # the previous Compose and config snapshots can still be restored.
                 run_edge(root, cfg)
                 if not manual:
+                    live = client.plugin()
+                    require((live or {}).get("source_hash") == (previous_plugin or {}).get("source_hash"),
+                            "升级期间已切换插件，请核实后台状态后重试")
                     provisioning = True
-                    client.provision(cfg, auth, SOURCE.read_text(), version, persist)
+                    client.provision(cfg, auth, source, version, persist)
                     report = compose(
                         root,
                         cfg,
@@ -669,7 +678,7 @@ def apply(root, cfg, args, restore=None):
                     elif not previous and owned(cfg):
                         compose(root, cfg, "down", "--timeout", "35")
                     if provisioning and previous_plugin:
-                        client.restore_plugin(previous_plugin, sha(SOURCE))
+                        client.restore_plugin(previous_plugin, hashlib.sha256(source.encode()).hexdigest())
                     print("已恢复升级前的配置并完成回退检查", flush=True)
                 elif original.exists():
                     print("未能自动切回，请保留原始数据目录", original)

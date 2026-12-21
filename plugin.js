@@ -1,3 +1,6 @@
+// 仅在自动识别有误时修改下一行。auto 自动 / images 图片及视频任务 / video 仅视频 / provider 完整转发
+const RUN_MODE = "auto";
+// 所有绑定此插件的渠道共用该模式。切换前检查路由、图片定价和在途任务，保留原版本。
 // Meta Model API. New API v1 task + provider hooks. One upload, no external dependencies.
 const MODEL = "muse-video-2.0";
 const BASE = "https://api.meta.ai";
@@ -54,7 +57,13 @@ function hostMode() {
   }
   return "video";
 }
-const mode=hostMode();
+if (!["auto","provider","images","video"].includes(RUN_MODE))
+  throw new Error("RUN_MODE must be auto, provider, images or video");
+const automatic=RUN_MODE==="auto";
+// A forced registration must never read optional host properties, even for diagnostics.
+const mode=automatic?hostMode():RUN_MODE;
+const labelZh=automatic?"自动识别为":"手动指定为";
+const labelEn=automatic?"Auto. ":"Manual. ";
 const providerHost=mode==="provider";
 const imageTasks=mode==="images";
 const providerMeta = providerHost ? {
@@ -75,11 +84,11 @@ const providerMeta = providerHost ? {
     STANDARD.map(([path,models])=>({incoming_path:path,upstream_path:path,models,converter:"plugin"}))),
 } : {};
 export const meta = {
-  apiVersion: 1, key: "meta-muse-video", version: "2.3.7",
+  apiVersion: 1, key: "meta-muse-video", version: "2.3.8"+(automatic?"":"-"+mode+".1"),
   name: "Meta", author: {name: "Muse integration"},
-  description: providerHost ? {en:"Meta relay and video tasks. Choose priced models from the live catalog. Voice models are catalog only.",zh:"自动识别为转发模式。支持动态目录、文字、图片和视频。语音仅展示。"} :
-    imageTasks ? {en:"Meta video and synchronous image tasks. Set per-model task prices.",zh:"自动识别为图片与视频任务模式。图片按张、视频按秒配置任务价格。"} :
-    {en:"Video tasks only. Save the video model manually.",zh:"自动识别为仅视频模式。只添加 muse-video-2.0，保存后通过 /muse/v1/check 检查上游。"},
+  description: providerHost ? {en:labelEn+"Meta relay and video tasks. Choose priced models from the live catalog. Voice models are catalog only.",zh:labelZh+"转发模式。支持动态目录、文字、图片和视频。语音仅展示。"} :
+    imageTasks ? {en:labelEn+"Meta video and synchronous image tasks. Set per-model task prices.",zh:labelZh+"图片与视频任务模式。图片按张、视频按秒配置任务价格。"} :
+    {en:labelEn+"Video tasks only. Save the video model manually.",zh:labelZh+"仅视频模式。只添加 muse-video-2.0，保存后通过 /muse/v1/check 检查上游。"},
   website: "https://dev.meta.ai/docs/models",
   baseUrl: BASE, models: imageTasks?[MODEL].concat(IMAGE_MODELS):[MODEL], auth: "api_key",
   ...(providerHost?{upstreams:["vendor"]}:{}),
