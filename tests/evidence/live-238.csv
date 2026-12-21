@@ -1,0 +1,13 @@
+case,model,path,stream,input_tokens,cached_tokens,output_tokens,search_actions,search_queries,images,input_seconds,output_seconds,charged_quota,entry,bytes,range_both_entries
+chat,muse-ember-1.0,chat/completions,0,19,0,73,0,0,0,0,0,19,main,0,0
+chat,muse-ember-1.1,chat/completions,1,19,0,170,0,0,0,0,0,30,compat,0,0
+chat,muse-spark-1.1,chat/completions,0,19,0,266,0,0,0,0,0,577,main,0,0
+chat,muse-spark-1.2,chat/completions,1,19,0,330,0,0,0,0,0,713,compat,0,0
+chat,muse-spark-1.3,chat/completions,0,19,0,268,0,0,0,0,0,581,main,0,0
+chat,muse-wonder-1.0,chat/completions,1,19,0,101,0,0,0,0,0,1048,compat,0,0
+edit,muse-image-1.0,images/edits,0,11767,0,541,0,0,1,0,0,5000,compat,2374031,0
+edit,muse-image-2.0,images/edits,0,12886,0,10400,0,0,1,0,0,5000,main,3216245,0
+generate,muse-image-1.0,images/generations,0,17121,0,1168,0,0,1,0,0,5000,main,284487,0
+generate,muse-image-2.0,images/generations,0,2553,0,10907,0,0,1,0,0,5000,compat,482434,0
+video,muse-video-2.0,videos,0,0,0,0,0,0,0,0,4,160000,compat,6008978,1
+video,muse-video-2.0,videos,0,0,0,0,0,0,0,0,4,160000,main,6359512,1

@@ -238,3 +238,33 @@ for row in rows:
     total += int(row['charged_quota'])
 assert total == 40000
 print('PASS 237, both domains, both image models, 4 generations, 4 edits, net', total, 'USD', total/units)
+
+# 2.3.8. Successful responses only. A rejected edit had a separate error log
+# and no debit. The token's balance and all twelve debits were cross-checked.
+with (root / 'evidence/live-238.csv').open(encoding='utf-8') as f:
+    rows = list(csv.DictReader(f))
+assert len(rows) == 12
+assert {r['model'] for r in rows if r['case'] == 'chat'} == set(rates)
+assert {(r['entry'], r['model'], r['case']) for r in rows if r['model'] in images} == {
+    ('main', 'muse-image-1.0', 'generate'), ('compat', 'muse-image-1.0', 'edit'),
+    ('compat', 'muse-image-2.0', 'generate'), ('main', 'muse-image-2.0', 'edit')
+}
+assert {r['entry'] for r in rows if r['model'] == video} == {'main', 'compat'}
+for row in rows:
+    assert row['entry'] in ('main', 'compat')
+    assert row['search_queries'] == row['search_actions'] == '0'
+    assert charge(row) == int(row['charged_quota'])
+    if row['model'] in rates:
+        assert row['path'] == 'chat/completions'
+        assert row['stream'] == ('1' if row['entry'] == 'compat' else '0')
+    else:
+        assert int(row['bytes']) > 0 and row['stream'] == '0'
+        if row['model'] in images:
+            assert row['path'] == {'generate': 'images/generations', 'edit': 'images/edits'}[row['case']]
+            assert row['images'] == '1'
+        else:
+            assert row['case'] == 'video' and row['path'] == 'videos'
+            assert (row['input_seconds'], row['output_seconds'], row['range_both_entries']) == ('0', '4', '1')
+total = sum(charge(row) for row in rows)
+assert total == 342968 == 1200000 - 857032
+print('PASS 238, 9 models, 12 debits, both domains, net', total, 'USD', total/units)

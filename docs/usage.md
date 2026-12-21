@@ -14,7 +14,7 @@
 | `POST /v1/chat/completions` | 六个文本型号，JSON 消息数组，普通或流式 |
 | `POST /v1/messages` | 六个文本型号，Messages JSON，传 `max_tokens`。不承诺 `count_tokens` |
 | `POST /v1/responses` | 六个文本型号、Image 1 和 SAM。SAM 用带图像和分割提示的 `stream:true`。通过 `response.output_text.delta` 读分割文本 |
-| `POST /v1/images/generations`、`POST /v1/images/edits` | Image 1 与 Image 2。已验证 JSON 和内联编辑图。请勿把图像 SDK 默认的 multipart 行为当作已验证 |
+| `POST /v1/images/generations`、`POST /v1/images/edits` | Image 1 与 Image 2。验证过 JSON、内联编辑图和 multipart 文件编辑。工具开关的限制见[编辑示例](#图片格式与-python-sdk-编辑) |
 | `POST /v1/videos` | 创建视频，JSON 或插件兼容表单，返回本站任务 ID |
 | `GET /v1/videos/{id}` | 用本站任务 ID 查询，状态为 `queued`、`in_progress`、`completed` 或 `failed` |
 | `GET /v1/videos/{id}/content` | 成功后下载 MP4，可用 HEAD。[完整版双域分段和续传](video-range.md)能处理上游返回整片的情况。基础版和兼容版依赖上游。只在 206 且 Content-Range 匹配时拼接。查询、下载和续写均检查任务归属 |
@@ -42,7 +42,7 @@ with open("input.png", "rb") as image:
     )
 ```
 
-SDK 自动生成的方括号字段由插件合并。每个开关只能传一次，勿同时提交整段 JSON 与拆开的字段。Image 2 请省略工具参数或全部填 `False`。按官方约定，打开任一工具会被拒绝。
+SDK 自动生成的方括号字段由插件合并。每个开关只能传一次，勿同时提交整段 JSON 与拆开的字段。**使用 Image 2 时请删掉示例中的整个 `extra_body`，或将三个值全部设成 `False`。** 这次[双域名实测](history/52-单文件模式选择与回退.md)中，Image 2 开启 `enable_shell` 收到 400，关闭后编辑成功。示例中的开关组合适用于 Image 1。
 
 ## 文本、搜索和图片流
 

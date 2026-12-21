@@ -6,6 +6,7 @@
 
 ```sh
 node tests/host_modes.mjs
+python3 -B tests/verify_receipts.py
 python3 -B -m unittest discover -s tests
 (cd resources && go test -race ./... && go vet ./...)
 export QA_SIMULATOR=isolated QA_SPLIT_IMAGE_PRICES=1
@@ -16,6 +17,8 @@ python3 -Bu tests/edge_upgrade.py
 ```
 
 `custom` 在 rc.51 隔离环境中屏蔽识别信号，真实请求和计费仍由官方宿主处理。只测管理 API 时可省略 `QA_BROWSER=1`。发布时必须同步核对根目录文件与 Resources 的 `pluginDigest`，重新生成 SHA256SUMS。
+
+[2.3.8 双域名记录](evidence/live-238.csv)是 12 笔成功调用的脱敏用量。`main` 表示主站，`compat` 表示兼容站。`bytes` 统计图片解码后或视频下载后的文件大小，文本不统计。`range_both_entries=1` 表示同一视频在两个入口均通过了前两个字节的分段读取。离线脚本按本站测试时单价重算，核对每笔费用和临时令牌的余额变化。未绑定及参数拒绝的请求另见[验证记录](../docs/history/52-单文件模式选择与回退.md)。
 
 隔离测试只用合成输入。`samples` 是通过测试画面和合成声音生成的 4 秒 H.264/AAC 视频、PNG 和 WAV，不能用于证明生成质量。不要把真实 Key 放进此目录。
 
