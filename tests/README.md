@@ -1,5 +1,13 @@
 # 复测说明
 
+## 2.3.12 退役渠道与慢下载
+
+运行 `python3 -B tests/verify_2312.py` 复算[双域名下载记录](evidence/download-2312.csv)。程序检查配对、两字节、长度、跨 Key 拒绝、两段拼接和专用接收计数。原片不随仓库分发，客户端现场核对摘要，离线只能核验脱敏结果的一致性。[现场记录和限制](../docs/history/56-慢续传与退役渠道短读.md)列出停顿对照和传输口径。
+
+- `cd resources` 后执行 `go test -race -count=1 ./...`。`TestReadWriteDiagnosis` 分别注入上游和写出停顿，验证同一原片的不同消费者能分开判断。`TestHistoryFirstProbe`、`TestPreseedPrefix` 覆盖授权时限、重新封存、交叉凭据和带版本的前缀。`python3 -B -m unittest discover -s tests` 从仓库根目录运行。
+- `QA_SIMULATOR=isolated QA_BROWSER=1 python3 -Bu tests/channels_e2e.py` 在一次性 rc.53 站点检查独立授权、启用渠道禁止开通、再次封存和回退。生产站点不要运行模拟安装套件。
+- 独立实测先运行 [`--probe-only`](../docs/download-check.md)，再以同样的输入运行 `--rounds 2`。先跑整片会影响首次两字节的判断。不得在日志、工单或仓库里粘贴私有输入。
+
 ## 2.3.11 视频下载
 
 运行 `python3 -B tests/verify_download.py` 可离线复算[启用时](evidence/download-2311.csv)和[封存后](evidence/download-2311-archived.csv)的脱敏样本，检查每轮两个并发请求、两段长度、校验结果和跨 Key 拒绝。见[现场条件和限制](../docs/history/55-双线路并发与续传验收.md)。

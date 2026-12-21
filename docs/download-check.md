@@ -4,6 +4,8 @@
 
 [2.3.11 双线路实测与复算](history/55-双线路并发与续传验收.md)
 
+[2.3.12 慢请求与退役渠道现场核对](history/56-慢续传与退役渠道短读.md)
+
 ## 站长先查哪里
 
 1. 在已有安装目录运行 `sudo ./meta playback-diagnose`，查看上游短读、分段异常、客户端取消以及封存渠道前缀命中数。若当初指定了 `--home`，附加相同路径。
@@ -34,6 +36,8 @@ Resources 保留最近 128 条匿名记录和进程内累计值，重启后归�
 | 上游连续读慢，还是主动停下来 | `origin_read_ms`、`origin_max_gap_ms` 是读取耗时与最长一次读取。按需暂停单列 `origin_pause_ms`。它们及 `origin_bytes` 是同一读取在回执时的累计快照。多个消费者不能相加。`bridge_ms` 是可取得的内部 GET 时间，包含中间转发 |
 | 服务写出有阻塞吗 | `client_write_ms`、`max_write_ms` 包含服务端写入与刷新。`edge_ms` 表示受管入口完成对外写出的时间，仍可能有代理缓冲。结合客户端的 TLS、等头和收正文时间。存在时间重叠，不能把各段直接相加 |
 | 能确定哪一跳吗 | 服务耗时至少 1 秒时，本次等数据或写出达到 500 ms 分别标为 `origin_wait`、`downstream_wait`，都达到标为 `mixed`，证据不足标为 `unknown`。直读也参考打开者的首字节与读取时间。入口比服务多出至少 1 秒会提示排查入口侧。两字节正常提前结束为 `short_read`。入口写满与客户端收齐需要分别验证 |
+
+`diagnosis` 是 Resources 自身的分类。站长命令还会结合入口回执判断。如果服务低于一秒，`diagnosis=normal` 与命令显示「入口到客户耗时偏高」可以同时成立。对于已存在的原片读取，即便新请求只取两字节，`origin_bytes` 也可能显示此前读取的整片长度。请按 `origin_id` 去重，比较窗口内增量。
 
 `source_path` 中 `host`、`forward` 涉及宿主转发，等待时间可能包含 New API、网络和 Meta。仅凭本机耗时无法单独给 Meta 或某个代理节点定责。拿同一视频同一区间，从服务器回环与固定节点交叉验证。服务端均快、个别线路的正文慢时，先查该线路和终端接收。客户端时间与站内时间均正常时停止排查。
 
@@ -83,6 +87,6 @@ python3 -B scripts/check_download.py --loopback --rounds 5 < "$QA_INPUT" > "$RUN
 
 每组先做两把令牌交叉拒绝与串行基准，再做五轮双并发整片读取和两字节读取，分开连接读取前 128 KiB 与剩余部分，按顺序计算组合摘要。两份样本轮换做续传。每条测试线路预期 58 次下载接口请求，含 4 次预期拒绝。错误结束会返回非零状态，保留首错。检查 `declared`、`received`、`first`、`last` 和 `result`。未完整收齐时停止验收，避免把残片误判成等长内容变化。保留线索再重新执行，禁止把重试成功计为首轮成功。完成后停用测试令牌与专用渠道，清理私有输入。
 
-只验收退役短读可在同一私有输入上运行 `python3 -B scripts/check_download.py --probe-only < private.json`。先停止这两份样本的播放至少 21 秒，主域名使用样本 A，兼容域名使用 B。每个域名连续两次 `0-1`，再用另一把站内令牌确认 404，合计六次。工具不先取整片。把响应编号与服务器回执对齐，确认第一次确实走 `history`，第二次命中 `verified_prefix`。仅返回 206 无法证明命中。不要在生产中用客户的视频或令牌执行。
+只验收退役短读可在同一私有输入上运行 `python3 -B scripts/check_download.py --probe-only < private.json`。先停止这两份样本的播放至少 21 秒，主域名使用样本 A，兼容域名使用 B。每个域名连续两次 `0-1`，再用另一把站内令牌确认 404，合计六次。工具不先取整片。把响应编号与服务器回执对齐，确认第一次是否走 `history`，第二次是再次短读还是命中 `verified_prefix`。当原片响应指定 `Cache-Control: no-store`，重复请求也必须重新读取。正式站这轮就是这种情况。仅返回 206 无法证明命中。不要在生产中用客户的视频或令牌执行。
 
 相关依据可查 [HTTP/1.1 不完整响应规则](https://www.rfc-editor.org/rfc/rfc9112.html#section-8) 和 [Caddy log_append](https://caddyserver.com/docs/caddyfile/directives/log_append)。
