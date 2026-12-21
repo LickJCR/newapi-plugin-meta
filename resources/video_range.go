@@ -27,6 +27,7 @@ func (o openedResponse) RoundTrip(*http.Request) (*http.Response, error) { retur
 type directVideoBody struct {
 	io.ReadCloser
 	pool       *playPool
+	writer     http.ResponseWriter
 	size, read int64
 	once       sync.Once
 }
@@ -34,6 +35,14 @@ type directVideoBody struct {
 func (b *directVideoBody) Read(v []byte) (int, error) {
 	n, err := b.ReadCloser.Read(v)
 	b.read += int64(n)
+	if err != nil && (err != io.EOF || b.size >= 0 && b.read < b.size) {
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+		if d, ok := b.writer.(*downloadWriter); ok {
+			trackSource(d, d.receipt.Source, err)
+		}
+	}
 	return n, err
 }
 
@@ -54,6 +63,8 @@ func (a *app) forwardVideo(w http.ResponseWriter, r *http.Request, opened *http.
 	} else if a.playback != nil && r.Method == "GET" {
 		a.playback.count("media_gets", 1)
 	}
+	onError := rp.ErrorHandler
+	rp.ErrorHandler = func(dst http.ResponseWriter, req *http.Request, e error) { trackSource(w, 0, e); onError(dst, req, e) }
 	rewrite := rp.Rewrite
 	var spec, validator string
 	var buffered bool
@@ -89,8 +100,15 @@ func (a *app) forwardVideo(w http.ResponseWriter, r *http.Request, opened *http.
 	}
 	rp.ModifyResponse = func(resp *http.Response) error {
 		h := resp.Header
+		trackSource(w, resp.StatusCode, nil)
+		if resp.StatusCode == 206 && !validPartial(resp, spec) {
+			if d, ok := w.(*downloadWriter); ok {
+				d.invalid = true
+			}
+			return fmt.Errorf("invalid native video interval")
+		}
 		if a.playback != nil && r.Method == "GET" && (resp.StatusCode == 200 || resp.StatusCode == 206) {
-			resp.Body = &directVideoBody{ReadCloser: resp.Body, pool: a.playback, size: resp.ContentLength}
+			resp.Body = &directVideoBody{ReadCloser: resp.Body, writer: w, pool: a.playback, size: resp.ContentLength}
 			if resp.StatusCode == 206 {
 				a.playback.count("native_206", 1)
 			}
@@ -114,6 +132,11 @@ func (a *app) forwardVideo(w http.ResponseWriter, r *http.Request, opened *http.
 				buffered = true
 			default:
 				return nil // Full 200. Never queue behind another user's download.
+			}
+		}
+		if spec == "0-1" && resp.ContentLength > 2 {
+			if d, ok := w.(*downloadWriter); ok {
+				d.cut = true
 			}
 		}
 		return sliceVideo(resp, spec)

@@ -16,8 +16,8 @@ import (
 
 // Only the mode literal can vary. No arbitrary source, URL, version, channel
 // edits or price writes from the browser. Keep this pin in sync with plugin.js.
-const pluginRelease = "2.3.10"
-const pluginDigest = "c0bac5bb8c9e87275296af78c5e8bccbe7d9425c60b9c47935df1d29357d5b1e"
+const pluginRelease = "2.3.11"
+const pluginDigest = "1fa2753b44229aa1a66bfe9912f54e4292753ec67fa059fad85b2614f27aeb70"
 const pluginPath = "plugin/task/" + pluginKey
 
 var switchLock sync.Mutex

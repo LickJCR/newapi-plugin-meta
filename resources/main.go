@@ -25,7 +25,7 @@ import (
 )
 
 const model = "muse-video-2.0"
-const version = "2.3.10"
+const version = "2.3.11"
 const maxReply = 3 << 20
 const maxRequest = 96 << 20
 
@@ -37,6 +37,7 @@ var domain = regexp.MustCompile("(?i)^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.
 
 type dict = map[string]any
 type app struct {
+	downloads                   transferBook
 	vault                       *vault
 	db                          *sql.DB
 	base                        *url.URL
@@ -79,6 +80,10 @@ func bounded(r io.Reader, n int64) ([]byte, error) {
 // Never forward arbitrary headers to identity checks or follow a redirect.
 func downstream(in, out *http.Request) {
 	out.Host = in.Host
+	out.Header.Del(downloadHeader)
+	if id, ok := in.Context().Value(downloadContext{}).(string); ok && strings.HasSuffix(in.URL.Path, "/content") && strings.HasSuffix(out.URL.Path, "/content") {
+		out.Header.Set(downloadHeader, id)
+	}
 	out.Header.Set("Authorization", in.Header.Get("Authorization"))
 	for _, k := range []string{"Forwarded", "True-Client-IP", "X-Forwarded-Host", "X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP", "X-Meta-Project", "X-Meta-Entry", "X-User-ID", "New-Api-User", "X-Token-ID", "Cookie", "X-Goog-Api-Key", "X-Api-Key", "Sec-WebSocket-Protocol", "Mj-Api-Secret", "X-Edge-IP", "X-Forwarded-Proto"} {
 		out.Header.Del(k)
@@ -272,6 +277,9 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		stats := a.playback.snapshot()
+		if a.playback != nil {
+			stats["downloads"] = a.downloads.summary()
+		}
 		if v := a.variants(); v != nil {
 			stats["preview"] = v.summary(0)
 		}

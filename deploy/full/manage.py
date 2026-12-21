@@ -49,7 +49,7 @@ from native import Client, selected_upload
 REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "plugin.js"
 # Plugin-only patches can keep this service release and its image unchanged.
-RESOURCE_VERSION = "2.3.10"
+RESOURCE_VERSION = "2.3.11"
 UPSTREAM = "https://github.com/LickJCR/newapi-plugin-meta.git"
 DEFAULT = "/opt/newapi-meta"
 ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall", "playback-stats", "probe-key", "proxy-token", "task-token", "playback-diagnose")
@@ -260,11 +260,41 @@ def preview_receipts(lines, site):
             continue  # A concurrent writer may still be completing the last line.
         if not isinstance(row, dict) or row.get("logger") != "http.log.access.preview_" + site:
             continue
+        if "transfer" in row and str(row.get("rendition")) != "1":
+            continue
         if type(row.get("size")) is int and row["size"] >= 0:
             count += 1
             size += row["size"]
             partial += int(row.get("status") == 206)
     return {"responses": count, "bytes_written": size, "status_206": partial}
+
+
+def download_receipts(lines, site, data):
+    """Merge only bounded, correlated, numeric access data. No raw header export."""
+    rows = {r["id"]: r for r in data.get("downloads", {}).get("recent", [])}
+    logger = "http.log.access." + ("meta_download_bridge" if site == "bridge" else "preview_" + site)
+    for line in lines.splitlines():
+        try:
+            v = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(v, dict) or v.get("logger") != logger or not isinstance(v.get("download_id"), str):
+            continue
+        r = rows.get(v["download_id"])
+        if r is None or not all(type(v.get(k)) is int and v[k] >= 0 for k in ("status", "size")):
+            continue
+        if site == "bridge":
+            if v.get("method") == "GET":
+                r.update(bridge_status=v["status"], bridge_bytes=v["size"])
+            continue
+        r.update(site=site, edge_status=v["status"], edge_bytes=v["size"])
+        if v["status"] != r["status"] or v["size"] != r["written"]:
+            r["edge_result"] = "edge_mismatch"
+        elif (r["result"] == "probe_range_satisfied" and v["status"] == 206
+              and v["size"] == 2 and r["expected"] == 2):
+            r["edge_result"] = "probe_sent"
+        else:
+            r["edge_result"] = "matched"
 
 
 def playback_stats(root, cfg):
@@ -276,8 +306,15 @@ def playback_stats(root, cfg):
         try:
             lines = compose(root, cfg, "exec", "-T", "edge", "cat", "/tmp/preview_" + site + ".jsonl", quiet=True)
             data["edge_current_file"][site] = preview_receipts(lines, site)
+            download_receipts(lines, site, data)
         except (ValueError, subprocess.TimeoutExpired):
             data["edge_current_file"][site] = None
+    if cfg.get("host_bridge"):
+        try:
+            lines = compose(root, cfg, "exec", "-T", "edge", "cat", "/tmp/meta_download_bridge.jsonl", quiet=True)
+            download_receipts(lines, "bridge", data)
+        except (ValueError, subprocess.TimeoutExpired):
+            pass
     return json.dumps(data, separators=(",", ":"))
 
 
@@ -295,6 +332,16 @@ def playback_diagnosis(data):
     )
     if not data.get("enabled"):
         return "播放缓冲未启用，请检查资源服务版本。"
+    counts = data.get("downloads", {}).get("counts", {})
+    recent = data.get("downloads", {}).get("recent", [])
+    probes += (
+        f"\n封存渠道前缀复用 {data.get('archived_prefix_hits', 0)} · 版本变化 {data.get('archived_prefix_invalid', 0)}"
+        f"\n累计上游短读 {counts.get('upstream_short', 0)} · 超时 {counts.get('upstream_timeout', 0)} · "
+        f"分段异常 {counts.get('invalid_range', 0)} · 长度不符 {counts.get('short_body', 0)} · "
+        f"下游写入失败 {counts.get('downstream_write', 0)} · 下游取消 {counts.get('downstream_cancel', 0)}"
+        f"\n最近 {len(recent)} 条记录中，入口确认两字节 {sum(x.get('edge_result')=='probe_sent' for x in recent)} · "
+        f"入口字节或状态不同 {sum(x.get('edge_result')=='edge_mismatch' for x in recent)}"
+    )
     if not preview.get("available"):
         return probes + "\n播放副本未启用。"
 

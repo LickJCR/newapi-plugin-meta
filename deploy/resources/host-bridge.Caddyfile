@@ -1,6 +1,30 @@
 # Optional. Host-network Caddy + loopback-only New API. No additional TCP listener.
 http:// {
 	bind unix//config/meta-link/newapi.sock|0666
+	# Only the private Resources socket can reach this listener. Access
+	# receipts explicitly omit all request/response objects and identities.
+	log meta_download_bridge {
+		output file /tmp/meta_download_bridge.jsonl {
+			mode 0600
+			roll_size 1MiB
+			roll_keep 1
+		}
+		format filter {
+			wrap json
+			fields {
+				request delete
+				resp_headers delete
+				user_id delete
+			}
+		}
+	}
+	@untracked not {
+		path /v1/videos/task_*/content /v1/tasks/task_*/artifacts/video/content
+		header_regexp X-Meta-Download-Id ^[a-f0-9]{32}$
+	}
+	log_skip @untracked
+	log_append download_id {http.request.header.X-Meta-Download-Id}
+	log_append method {http.request.method}
 	@edge {
 		method GET HEAD POST
 		path_regexp edge ^/(v1/models|muse/v1/files|(muse/)?v1/videos(/task_[a-zA-Z0-9_-]+(/content)?)?|v1/(tasks/meta-muse-video|video/generations|(tasks|video/generations|responses)/task_[a-zA-Z0-9_-]+(/artifacts(/[a-zA-Z0-9_-]+/content)?)?)|api/(user/(self|[0-9]+)|task|log/(token)?|channel/))$
@@ -45,6 +69,7 @@ http:// {
 	}
 	handle @edge {
 		reverse_proxy 127.0.0.1:18080 {
+			header_up -X-Meta-Download-Id
 			header_up X-Forwarded-For {http.request.header.X-Edge-IP}
 			header_up X-Real-IP {http.request.header.X-Edge-IP}
 			header_up CF-Connecting-IP {http.request.header.X-Edge-IP}

@@ -271,7 +271,11 @@ func (a *app) openPlayback(w http.ResponseWriter, r *http.Request, s *play, spec
 	res, err := a.playOrigin(s.ctx, r, "GET", spec)
 	p.elapsed("stock_media_headers", before)
 	stopWatch()
+	if res != nil {
+		trackSource(w, res.StatusCode, nil)
+	}
 	if err != nil {
+		trackSource(w, 0, err)
 		s.invalidate("errors")
 		s.finish(false)
 		fail(w, 503)
@@ -412,12 +416,21 @@ func (s *play) serve(w http.ResponseWriter, r *http.Request, spec string, leader
 		w.WriteHeader(206)
 	}
 	if err := s.write(r.Context(), w, first, last+1); err != nil {
+		trackSource(w, 200, err)
 		if r.Context().Err() != nil {
 			p.count("client_stops", 1)
 		}
 		// Do not turn a truncated origin or a disconnected player into a
 		// successful complete response. Other attached clients remain valid.
 		panic(http.ErrAbortHandler)
+	}
+	if spec == "0-1" && size > 2 && !s.probe {
+		if d, ok := w.(*downloadWriter); ok {
+			d.cut = true
+		}
+		if s.archived {
+			p.rememberRetired(s)
+		}
 	}
 	p.count("old_prefix_bytes", last+1)
 }

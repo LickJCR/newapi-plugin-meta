@@ -1,5 +1,9 @@
 # 复测说明
 
+## 2.3.11 视频下载
+
+见[独立测试分组和两份原片的输入格式](../docs/download-check.md)。运行 `python3 -B -m unittest discover -s tests` 以及在 resources 下执行 `go test -race ./...`。隔离完整站用 `QA_SIMULATOR=isolated python3 -Bu tests/full_e2e.py`，验收旧版升级另执行同环境下的 `tests/edge_upgrade.py`。
+
 ## 2.3.10 管理界面与凭据
 
 在下方隔离环境中额外运行 `QA_SIMULATOR=isolated QA_BROWSER=1 python3 -Bu tests/channels_e2e.py` 和 `QA_SIMULATOR=isolated python3 -Bu tests/channel_authorization.py`。前者用 Chromium 和两套模拟凭据完成创建、错误拒绝、接替、两个站内 Key 隔离、双域下载和升级复核。后者仅在一次性 rc.53 模拟账号开启 2FA，校验逐渠道授权、重放拒绝、原生停用与删除。不能向上述脚本传入真实凭据。

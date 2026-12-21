@@ -16,7 +16,7 @@
 }
 
 (meta_preview_route) {
-	# Bounded numeric receipt in the Caddy container only. Do not log
+	# Bounded download/preview counters and opaque IDs only. Do not log
 	# requests, URLs, remote addresses, headers, or any unrelated routes.
 	log {args[0]} {
 		output file /tmp/{args[0]}.jsonl {
@@ -33,14 +33,15 @@
 			}
 		}
 	}
-	@skipPreviewLog not {
-		import meta_preview_match
-	}
+	@skipPreviewLog not path /v1/videos/task_*/content /v1/tasks/task_*/artifacts/video/content
 	log_skip @skipPreviewLog
+	log_append download_id {http.response.header.X-Meta-Download-Id}
+	log_append transfer 1
 	@metaPreview {
 		import meta_preview_match
 	}
 	handle @metaPreview {
+		log_append rendition 1
 		log_append preview_trace {http.response.header.X-Meta-Trace}
 		reverse_proxy {$META_RESOURCES:meta-resources:8080} {
 			# Keep cancellation propagation. A negative interval would detach playback.

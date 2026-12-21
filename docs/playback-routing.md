@@ -1,8 +1,8 @@
 # 视频播放提速与自动继承渠道代理
 
-**完整版 2.3.10**　请先看[网页管理官方渠道与只读授权](channel-management.md)。已选好播放出口的站点，以后可在主站 /meta-admin/users#channels 新增和接替渠道，维护任务授权。原有命令继续兼容旧文件，网页存储优先。
+**完整版 2.3.11**　请先看[网页管理官方渠道与只读授权](channel-management.md)。已选好播放出口的站点，以后可在主站 /meta-admin/users#channels 新增和接替渠道，维护任务授权。原有命令继续兼容旧文件，网页存储优先。
 
-适用于原版 New API `v1.0.0-rc.53` 和本站[完整版](full-install.md)。同一份 2.3.10 插件，升级现有 Meta Resources。客户端继续在原域名带站内 Key 访问原下载地址。不接触 New API 数据库，不增加常驻服务。新版[播放副本](playback-previews.md)仅在 Resources 自己的 SQLite 保存播放设置，已有渠道和代理继续按原任务使用。
+适用于原版 New API `v1.0.0-rc.53` 和本站[完整版](full-install.md)。同一份 2.3.11 插件，升级现有 Meta Resources。客户端继续在原域名带站内 Key 访问原下载地址。不接触 New API 数据库，不增加常驻服务。新版[播放副本](playback-previews.md)仅在 Resources 自己的 SQLite 保存播放设置，已有渠道和代理继续按原任务使用。
 
 ## 先判断自己需要做什么
 

@@ -263,7 +263,7 @@ class Customer:
         a = Client(self.host, 3000, self.main)
         return a
 
-    def issue(self, expected="2.3.10"):
+    def issue(self, expected="2.3.11"):
         (self.folder / "state-meta/full").touch()
         with closing(self.admin()) as a:
             session = a.login(self.auth)
@@ -398,14 +398,18 @@ class Customer:
             receipt = json.loads(self.run("playback-stats"))["edge_current_file"][side]
             assert receipt == {"responses": 1, "bytes_written": len(body), "status_206": 0}, receipt
             name = "/tmp/preview_" + side + ".jsonl"
-            record = json.loads(compose(self.home, self.service(), "exec", "-T", "edge", "cat", name))
+            records = [json.loads(v) for v in compose(self.home, self.service(), "exec", "-T", "edge", "cat", name).splitlines()]
+            record = records[-1]
+            assert str(record.pop("rendition")) == "1"
+            assert str(record.pop("transfer")) == "1" and len(record.pop("download_id")) == 32
+            assert any(r.get("status") == 206 and r.get("download_id") for r in records)
             # Only Resources may issue an anonymous correlation id. No valid
             # representation was selected in this test, so there is no id.
             assert record.pop("preview_trace", None) in (None, "")
             assert record["status"] == 410 and set(record) <= {
                 "ts", "level", "logger", "msg", "bytes_read", "duration", "size", "status"
-            }
-        print("PASS both Caddy edge receipts exclude headers, paths, addresses and non-preview traffic")
+            }, sorted(record)
+        print("PASS both Caddy edge receipts exclude headers, paths, addresses and keep preview counters separate")
         assert before["enabled"] and before["native_206"] >= 2, before
         marker.touch()
         try:

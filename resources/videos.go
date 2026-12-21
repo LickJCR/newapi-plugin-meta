@@ -102,7 +102,7 @@ func (a *app) readVideo(r *http.Request, id string) ([]byte, bool, int) {
 	b, status := a.get(r, "/v1/videos/"+id)
 	if status != 200 {
 		switch status {
-		case 401, 403, 404, 429:
+		case 401, 403, 404, 410, 429:
 			return nil, false, status
 		}
 		return nil, false, 503
@@ -181,6 +181,11 @@ func (a *app) videoRoute(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != "GET" && r.Method != "HEAD" {
 		fail(w, 404)
 		return true
+	}
+	if a.playback != nil && (path == "/v1/videos/"+id+"/content" || path == "/v1/tasks/"+id+"/artifacts/video/content") {
+		d, req := a.observeDownload(w, r)
+		w, r = d, req
+		defer d.finish(req, &a.downloads)
 	}
 	authStart := time.Now()
 	c, status := a.identify(r)

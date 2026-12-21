@@ -35,6 +35,7 @@ func defaultPlayLimits() playLimits {
 // All session/bookkeeping fields are guarded by the pool lock. No origin or
 // client I/O under the lock. A published byte prefix is immutable.
 type playPool struct {
+	prefixes map[playKey]retiredPrefix
 	vault    *vault
 	resolver *taskResolver
 	brief    map[int64]bool
@@ -54,6 +55,7 @@ type playPool struct {
 }
 
 type play struct {
+	archived                           bool
 	brief                              bool         // owns one bounded prefix slot, never the full-stream slot
 	prefix                             *probePrefix // immutable after ready closes, no TTL cache
 	originTag                          [32]byte     // identity check for an authenticated HEAD, without keeping the filename
@@ -104,7 +106,7 @@ func (p *playPool) snapshot() dict {
 		"media_gets", "starts", "joins", "hits", "probe_pauses", "abandoned", "expired",
 		"invalidated", "errors", "timeouts", "denied", "bypass", "native_206",
 		"head_checks", "task_checks", "origin_bytes", "served_bytes", "client_stops",
-		"direct_bytes", "direct_early_closes",
+		"direct_bytes", "direct_early_closes", "archived_prefix_saved", "archived_prefix_invalid", "archived_prefix_hits",
 		"probe_requests", "probe_fallbacks", "probe_denied", "probe_errors", "probe_heads",
 		"probe_metadata", "probe_cdn", "probe_content", "probe_native", "probe_http2", "probe_http1",
 		"probe_resumes", "probe_stops", "probe_body_bytes", "probe_transport_bytes", "probe_unread_bytes",

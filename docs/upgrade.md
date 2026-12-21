@@ -1,5 +1,11 @@
 # 升级及回退
 
+## 升级到 2.3.11
+
+先检查无在途任务并按[完整版操作说明](full-install.md)备份。更新同一安装目录后运行 `sudo ./meta upgrade`、`sudo ./meta check`、`sudo ./meta playback-diagnose`。保留原有 `--home` 路径和域名配置。不必重新填写上游 Key、价格或模型。第一次换版会更新 Resources，文件和视频请求可能短暂重连，受管 Caddy 热加载。不要在正在下载大文件时主动切换。需要回退时恢复前一版管理代码、原插件版本与受管 Caddy 模板，使用同一站点目录按下方回退说明执行。凭据保险库沿用原挂载。无需还原整个业务库或清空视频记录。
+
+客户仍使用原本的请求。已有下载权限的站内 Key 可从两个域名原路访问。详见[分段与诊断](download-check.md)。
+
 ## 升级到 2.3.10
 
 已有完整版先核对安装路径和备份，再更新源码运行 `sudo ./meta upgrade` 和 `sudo ./meta check`。第一次升级重建本项目 Resources，重载受管入口，保留同一份插件和原站的模式、数据、价格、渠道。进入主站 `/meta-admin/users#channels`，点「读取渠道与授权」。只读任务授权按[站长说明](channel-management.md)单独验证，旧凭据不会自动变成永久令牌。

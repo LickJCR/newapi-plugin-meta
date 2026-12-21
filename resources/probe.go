@@ -94,6 +94,10 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 	// Never bypass host authorization or try another channel's proxy or key.
 	if a.vault != nil {
 		if g, ok := a.vault.snapshot().Channels[channel]; ok && g.Blocked {
+			s.archived = true
+			if a.reuseRetired(w, r, c, s) {
+				return probeSent
+			}
 			return probeFallback
 		}
 	}
@@ -160,6 +164,7 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 	}
 	res, err := origin.media(s.ctx, p, id, credential, cdn)
 	if err != nil {
+		trackSource(w, 0, err)
 		return reject(503)
 	}
 	if res.ProtoMajor == 2 {
@@ -167,12 +172,14 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 	} else {
 		p.count("probe_http1", 1)
 	}
+	trackSource(w, res.StatusCode, nil)
 	if !validProbeBody(res, head) {
 		res.Body.Close()
 		return reject(res.StatusCode)
 	}
 	prefix, err := readPrefix(res.Body)
 	if err != nil {
+		trackSource(w, res.StatusCode, err)
 		res.Body.Close()
 		return reject(503)
 	}
@@ -236,7 +243,7 @@ func (a *app) sharePrefix(w http.ResponseWriter, r *http.Request, c caller, s *p
 		fail(w, n)
 		return
 	}
-	if !videoRepresentation(head.res) || head.res.ContentLength != q.size || sha256.Sum256([]byte(videoName(head.res.Header))) != s.originTag || q.origin.retired.Load() {
+	if !videoRepresentation(head.res) || head.res.ContentLength != q.size || sha256.Sum256([]byte(videoName(head.res.Header))) != s.originTag || (q.origin != nil && q.origin.retired.Load()) {
 		fail(w, 503)
 		return
 	}
