@@ -11,6 +11,7 @@ python3 -B -m unittest discover -s tests
 export QA_SIMULATOR=isolated QA_SPLIT_IMAGE_PRICES=1
 for v in 47 custom 53; do python3 -Bu tests/mode_gateway.py "$v" || exit 1; done
 QA_BROWSER=1 python3 -Bu tests/mode_full.py
+python3 -Bu tests/mode_bridge.py
 python3 -Bu tests/edge_upgrade.py
 ```
 

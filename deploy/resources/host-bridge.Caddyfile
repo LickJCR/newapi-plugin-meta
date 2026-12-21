@@ -5,9 +5,22 @@ http:// {
 		method GET HEAD POST
 		path_regexp edge ^/(v1/models|muse/v1/files|(muse/)?v1/videos(/task_[a-zA-Z0-9_-]+(/content)?)?|v1/(tasks/meta-muse-video|video/generations|(tasks|video/generations|responses)/task_[a-zA-Z0-9_-]+(/artifacts(/[a-zA-Z0-9_-]+/content)?)?)|api/(user/(self|[0-9]+)|task|log/(token)?|channel/))$
 	}
+	# Private socket only. Keep pricing read-only. New API still requires
+	# native root authentication for plugin management.
+	@registration expression `(method('GET') && path('/api/plugin/task', '/api/plugin/task/meta-muse-video', '/api/plugin/task/meta-muse-video/versions', '/api/option/model_pricing', '/api/option/model_pricing/issues')) || (method('POST') && path('/api/plugin/task', '/api/plugin/task/meta-muse-video/activate'))`
 	@reveal {
 		method POST
 		path_regexp reveal ^/api/token/([1-9][0-9]*/key|batch/keys)$
+	}
+	handle @registration {
+		reverse_proxy 127.0.0.1:18080 {
+			header_up X-Forwarded-For {http.request.header.X-Edge-IP}
+			header_up X-Real-IP {http.request.header.X-Edge-IP}
+			header_up CF-Connecting-IP {http.request.header.X-Edge-IP}
+			header_up X-Forwarded-Proto https
+			header_up -X-Edge-IP
+			header_up -True-Client-IP
+		}
 	}
 	handle @reveal {
 		reverse_proxy 127.0.0.1:18080 {
