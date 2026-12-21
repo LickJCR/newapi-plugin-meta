@@ -1,0 +1,6 @@
+case,version,responses_206,client_bytes,latency_ms,newapi_rx6,newapi_tx6,resources_rx6,resources_tx6,probe_transport_bytes,probe_body_bytes,unknown,fallbacks,new_reads,shared,brief,early_closes,caddy_pipe,caddy_cancel,newapi_pipe,newapi_cancel,resources_pipe,resources_cancel
+dual,2.3.8,8,16,4049 1153 833 606 927 529 494 586,4527880,34154,76502,6667,72758,4,0,4,,,,4,2,2,0,4,0,0
+dual,2.3.9,8,16,2238 1259 746 1063 792 811 876 852,7842,4634,191807,12185,183599,12,0,0,6,2,4,0,0,0,0,0,0,0
+unbound_history,2.3.8,8,16,1177 952 932 475 529 363 1045 349,19418345,138905,144,136,0,0,2,6,,,,4,4,2,0,4,0,0
+unbound_history,2.3.9,8,16,2671 1004 1860 2927 550 402 718 1125,2344,2060,184236,8791,177540,12,0,0,6,2,3,0,0,0,0,0,0,0
+concurrent,2.3.9,4,8,1558 1798 1926 2769,1353,1112,52582,5382,49478,4,0,0,2,2,1,0,0,0,0,0,0,0

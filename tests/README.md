@@ -4,6 +4,8 @@
 
 `resources/task_routes_test.go` 模拟两条授权渠道，覆盖新旧任务、账号和 Key 隔离、缺失与冲突、重复读、同时播放、拥塞和版本变化。可在 resources 下运行 `go test -race -count=10 -run 'TestBusyPrefixFollowers|TestTaskChannelBusyAndIsolation|TestTaskChannelSharesFactOnly'`。下方完整站测试使用原版临时授权验证 GET 任务查询，并在独立 Caddy 验证内部路由。管理令牌仅存在于测试环境。
 
+用 `python3 -B tests/verify_range239.py` 离线复算[双入口实验](../docs/history/53-多渠道归属与两字节探测.md)的配对窗口。源数据为[脱敏计数](evidence/video-range-239.csv)，不需要任何令牌。旧版空字段代表无此计数。这个脚本只核对记录，不发起请求。
+
 ## 运行模式和完整版回归
 
 使用可丢弃的本地 Docker 环境，准备 Python 3、Node、Playwright 与 Chromium。浏览器只解析本机隔离域名。验证全套管理、热加载、历史版本迁移时需要完整 Git 历史。不要指定生产地址或真实凭据。
