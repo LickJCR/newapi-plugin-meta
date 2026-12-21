@@ -90,6 +90,13 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 		p.count("probe_unknown_channel", 1)
 		return probeFallback
 	}
+	// A retired channel may still serve its original tasks through the host.
+	// Never bypass host authorization or try another channel's proxy or key.
+	if a.vault != nil {
+		if g, ok := a.vault.snapshot().Channels[channel]; ok && g.Blocked {
+			return probeFallback
+		}
+	}
 	origin := p.origin
 	if p.routes != nil {
 		var ok bool

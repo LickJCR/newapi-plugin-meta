@@ -170,7 +170,7 @@ func (a *app) resolveRoute(ctx context.Context, k playKey) int64 {
 
 func (a *app) lookupTask(ctx context.Context, k playKey, creator int64) (int64, time.Duration) {
 	p := a.playback
-	token := readCredential(p.resolver.file)
+	token := a.vault.task(p.resolver.file)
 	if !scopedCredential.MatchString(token) {
 		p.count("lookup_no_auth", 1)
 		return 0, 15 * time.Second

@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"mime"
 	"net"
@@ -14,7 +13,6 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -136,7 +134,11 @@ func (o *probeOrigin) credential(channel int64) string {
 	if channel <= 0 {
 		return ""
 	}
-	return readCredential(filepath.Join(o.folder, fmt.Sprintf("channel-%d.key", channel)))
+	var v *vault
+	if o.pool != nil {
+		v = o.pool.vault
+	}
+	return v.key(channel, o.folder)
 }
 func readCredential(file string) string {
 	st, e := os.Lstat(file)

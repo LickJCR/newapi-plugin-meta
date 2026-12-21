@@ -35,6 +35,7 @@ func defaultPlayLimits() playLimits {
 // All session/bookkeeping fields are guarded by the pool lock. No origin or
 // client I/O under the lock. A published byte prefix is immutable.
 type playPool struct {
+	vault    *vault
 	resolver *taskResolver
 	brief    map[int64]bool
 	preview  *previews

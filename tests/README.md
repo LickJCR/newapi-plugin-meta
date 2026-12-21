@@ -1,5 +1,9 @@
 # 复测说明
 
+## 2.3.10 管理界面与凭据
+
+在下方隔离环境中额外运行 `QA_SIMULATOR=isolated QA_BROWSER=1 python3 -Bu tests/channels_e2e.py` 和 `QA_SIMULATOR=isolated python3 -Bu tests/channel_authorization.py`。前者用 Chromium 和两套模拟凭据完成创建、错误拒绝、接替、两个站内 Key 隔离、双域下载和升级复核。后者仅在一次性 rc.53 模拟账号开启 2FA，校验逐渠道授权、重放拒绝、原生停用与删除。不能向上述脚本传入真实凭据。
+
 ## 2.3.9 原任务渠道和视频前缀
 
 `resources/task_routes_test.go` 模拟两条授权渠道，覆盖新旧任务、账号和 Key 隔离、缺失与冲突、重复读、同时播放、拥塞和版本变化。可在 resources 下运行 `go test -race -count=10 -run 'TestBusyPrefixFollowers|TestTaskChannelBusyAndIsolation|TestTaskChannelSharesFactOnly'`。下方完整站测试使用原版临时授权验证 GET 任务查询，并在独立 Caddy 验证内部路由。管理令牌仅存在于测试环境。

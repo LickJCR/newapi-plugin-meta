@@ -49,7 +49,7 @@ from native import Client, selected_upload
 REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "plugin.js"
 # Plugin-only patches can keep this service release and its image unchanged.
-RESOURCE_VERSION = "2.3.9"
+RESOURCE_VERSION = "2.3.10"
 UPSTREAM = "https://github.com/LickJCR/newapi-plugin-meta.git"
 DEFAULT = "/opt/newapi-meta"
 ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall", "playback-stats", "probe-key", "proxy-token", "task-token", "playback-diagnose")
@@ -478,14 +478,14 @@ def instructions(root, cfg):
     mode = cfg.get("probe_origin", "off")
     print("探测出口", mode, "自适应播放", cfg.get("adaptive", "on"))
     if cfg.get("task_lookup") == "on" and mode != "off" and cfg.get("playback", "on") == "on":
-        print("已启用自动核对任务渠道。令牌到期前请更新 task-token，用 playback-diagnose 检查统计。")
+        print("任务查询已配置。请在主站 /meta-admin/users#channels 验证只读令牌及有效期，用 playback-diagnose 核对实际查询。")
     if mode == "manual":
         print("每次重启后请在主站资源管理页同步渠道与历史，代理仅在内存保留。")
     elif mode in ("inherit", "inherit-ipv6"):
         print("执行 sudo ./meta playback-stats 核对 route_ready 和 proxy_channels。授权失效请重新执行 proxy-token。")
     elif mode == "off":
-        print("可选的代理继承请先用菜单 10 配置 Meta 渠道授权，11 配置只读令牌，再用 4 选择出口。")
-    print("站长页面 /meta-admin/users 。请为站点备份整个专用目录，并另外备份原版 New API。")
+        print("独立探测已关闭。可从站长页面配置凭据，再用菜单 4 选择出口。继承代理另需菜单 11 的专用授权。")
+    print("站长页面 /meta-admin/users#channels 。请分别保管 vault 和 vault-master，普通备份不含凭据。另备份原版 New API。")
 
 
 def archive_path(args):
@@ -521,7 +521,7 @@ def apply(root, cfg, args, restore=None):
     if args.task_lookup == "on":
         require(proposed.get("probe_origin", "off") != "off" and proposed.get("playback", "on") == "on",
                 "请先启用播放和探测出口，可同时指定 --playback on --probe-origin ipv6 等选项")
-    probe_mount(proposed, dict(volumes=[], environment={}, networks=[]), {})
+    probe_mount(proposed, dict(volumes=[], environment={}, networks=[]), {}, web=True)
     version, digest = verify_release()
     body = candidate(root, proposed, REPO)
     cid, _ = network(cfg["container"], cfg["network"])

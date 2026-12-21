@@ -1,6 +1,8 @@
 # 视频播放提速与自动继承渠道代理
 
-适用于原版 New API `v1.0.0-rc.53` 和本站[完整版](full-install.md)。同一份 2.3.9 插件，升级现有 Meta Resources。客户端继续在原域名带站内 Key 访问原下载地址。不接触 New API 数据库，不增加常驻服务。新版[播放副本](playback-previews.md)仅在 Resources 自己的 SQLite 保存播放设置，已有渠道和代理继续按原任务使用。
+**完整版 2.3.10**　请先看[网页管理官方渠道与只读授权](channel-management.md)。已选好播放出口的站点，以后可在主站 /meta-admin/users#channels 新增和接替渠道，维护任务授权。原有命令继续兼容旧文件，网页存储优先。
+
+适用于原版 New API `v1.0.0-rc.53` 和本站[完整版](full-install.md)。同一份 2.3.10 插件，升级现有 Meta Resources。客户端继续在原域名带站内 Key 访问原下载地址。不接触 New API 数据库，不增加常驻服务。新版[播放副本](playback-previews.md)仅在 Resources 自己的 SQLite 保存播放设置，已有渠道和代理继续按原任务使用。
 
 ## 先判断自己需要做什么
 
@@ -58,7 +60,7 @@ sudo ./meta playback-stats
 ```
 
 4. 先看 `task_lookup` 是否为 true。用一条新完成的视频在两个域名各请求 `bytes=0-1`。检查 `lookup_bound`、`probe_cached_channel` 或 `probe_resolved_channel` 的增量，核对两端均返回 206 和原片的前两个字节。开启开关只能说明程序已配置，已有渠道号的历史视频不会触发管理查询。若出现 `lookup_no_auth` 或 `lookup_errors`，查令牌有效期、范围及内部入口的 GET 权限。不要为了调试记录请求头。
-5. 管理令牌到期前执行 `sudo ./meta task-token` 替换，下一次查询会读新文件。确认可用后撤销旧令牌。若要停用，执行 `sudo ./meta upgrade --task-lookup off`，确认统计关闭、专用目录已取消挂载，再到 New API 撤销专用令牌。已核实的渠道号和创建者保留。另加 `--probe-origin off` 可以停用独立取片，回到原版授权下载。自定义安装目录的每条管理命令需带相同的 `--home`。
+5. 管理令牌已通过站长页面保存时请从网页轮换。仅使用旧版文件时，到期前执行 `sudo ./meta task-token` 替换，下一次查询会读新文件。确认可用后撤销旧令牌。若要停用，执行 `sudo ./meta upgrade --task-lookup off`，确认统计关闭、专用目录已取消挂载，再到 New API 撤销专用令牌。已核实的渠道号和创建者保留。另加 `--probe-origin off` 可以停用独立取片，回到原版授权下载。自定义安装目录的每条管理命令需带相同的 `--home`。
 
 **凭据隔离**　任务令牌存放在宿主机 `/etc/newapi-meta-task-auth/<站点标识>/access.token`，root 持有，组 65532，文件 0440，按站点只读挂载到现有 Resources 的 `/run/meta-task`。它与渠道官方 Key、代理读取令牌、客户站内 Key 分开，不写入 SQLite 或一键备份。迁机前先单独准备。已有 `inherit` 和 `inherit-ipv6` 站点若未设置开关，沿用原管理令牌的查询方式。显式开启使用独立令牌，显式关闭停止自动查询。
 
@@ -136,4 +138,4 @@ HEAD 和前两字节探测不会触发高速预读。开启提前生成后，查
 
 只关闭提速、保留当前出口，用 `sudo ./meta upgrade --manual --adaptive off`。停用独立探测用 `sudo ./meta upgrade --manual --probe-origin off`。如需回到之前的固定 IPv6，请先确认原有 IPv6 可用并且站长允许该出口，再选 `--probe-origin ipv6`。运行 `check` 和 `playback-stats` 核对。回退不改动任务或客户价格。
 
-正常升级保留已选出口和现有授权。空目录恢复需重新授权并启用。轮换官方 Key 时按原编号重新运行 `probe-key`。停用后确认容器不再挂载对应目录，在原版安全页面撤销专用令牌。卸载保留宿主机凭据文件，由站长核对站点标识再决定是否移除。请另行安全保管必要凭据。
+正常升级保留已选出口和现有授权。空目录恢复需重新授权并启用。更换官方 Key 请使用站长页接替流程，避免覆盖历史任务所需凭据。停用后确认容器不再挂载对应目录，在原版安全页面撤销专用令牌。卸载保留宿主机凭据文件，由站长核对站点标识再决定是否移除。请另行安全保管必要凭据。

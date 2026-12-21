@@ -7,10 +7,21 @@ http:// {
 	}
 	# Private socket only. Keep pricing read-only. New API still requires
 	# native root authentication for plugin management.
+	@channels expression `(method('GET') && (path('/api/user/access_tokens') || path_regexp('^/api/channel/(fetch_models/)?[1-9][0-9]*$'))) || (method('POST') && (path('/api/channel/') || path_regexp('^/api/channel/[1-9][0-9]*/(key|status)$')))`
 	@registration expression `(method('GET') && path('/api/plugin/task', '/api/plugin/task/meta-muse-video', '/api/plugin/task/meta-muse-video/versions', '/api/option/model_pricing', '/api/option/model_pricing/issues')) || (method('POST') && path('/api/plugin/task', '/api/plugin/task/meta-muse-video/activate'))`
 	@reveal {
 		method POST
 		path_regexp reveal ^/api/token/([1-9][0-9]*/key|batch/keys)$
+	}
+	handle @channels {
+		reverse_proxy 127.0.0.1:18080 {
+			header_up X-Forwarded-For {http.request.header.X-Edge-IP}
+			header_up X-Real-IP {http.request.header.X-Edge-IP}
+			header_up CF-Connecting-IP {http.request.header.X-Edge-IP}
+			header_up X-Forwarded-Proto https
+			header_up -X-Edge-IP
+			header_up -True-Client-IP
+		}
 	}
 	handle @registration {
 		reverse_proxy 127.0.0.1:18080 {

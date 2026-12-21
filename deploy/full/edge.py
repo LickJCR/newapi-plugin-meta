@@ -132,20 +132,25 @@ def probe_folder(cfg, create=False, *, management=False):
     return folder
 
 
-def probe_mount(cfg, res, networks):
+def probe_mount(cfg, res, networks, *, web=False):
     mode = cfg.get("probe_origin", "off")
     if mode == "off" or cfg.get("playback", "on") == "off":
         return
-    directory = probe_folder(cfg)
+    # Empty installs can bind their first key in the browser. Never skip
+    # permission checks when an existing external directory is present.
+    folder = PROBE_ROOT / cfg["site"]
+    legacy = not web or folder.exists() or folder.is_symlink()
+    directory = probe_folder(cfg) if legacy else None
     credential = False
-    for f in directory.iterdir():
+    for f in directory.iterdir() if legacy else ():
         require(re.fullmatch(r"channel-[1-9][0-9]*[.]key", f.name)
                 and not f.is_symlink() and f.is_file() and f.stat().st_uid == 0
                 and f.stat().st_gid == 65532 and f.stat().st_mode & 0o777 == 0o440,
                 "探测目录只能包含受限的渠道密钥文件")
         credential = True
-    require(credential, "请先用 probe-key 配置渠道授权")
-    res["volumes"].append(dict(type="bind", source=str(directory), target="/run/meta-probes",
+    if legacy:
+        require(credential, "请先用 probe-key 配置渠道授权")
+        res["volumes"].append(dict(type="bind", source=str(directory), target="/run/meta-probes",
                                read_only=True, bind={"create_host_path": False}))
     res["environment"]["META_PROBE_ORIGIN"] = mode
     lookup = cfg.get("task_lookup")
@@ -156,7 +161,9 @@ def probe_mount(cfg, res, networks):
     if mode in ("inherit", "inherit-ipv6"):
         grants.append((True, "meta-route", "proxy-token"))
     if lookup == "on":
-        grants.append(("task", "meta-task", "task-token"))
+        old = Path("/etc/newapi-meta-task-auth") / cfg["site"]
+        if not web or old.exists() or old.is_symlink():
+            grants.append(("task", "meta-task", "task-token"))
     for management, target, command in grants:
         auth = probe_folder(cfg, management=management)
         token = auth / "access.token"
@@ -503,7 +510,12 @@ def compose_spec(root, cfg, image):
         )
         res["environment"].update(NEW_API_URL="http://newapi", NEW_API_SOCKET="/run/link/newapi.sock")
         res["volumes"].append(str(link) + ":/run/link:ro")
-    probe_mount(cfg, res, networks)
+    res["volumes"].extend([
+        dict(db, source=str(root / "vault"), target="/run/meta-vault"),
+        dict(db, source=str(root / "vault-master"), target="/run/meta-master", read_only=True),
+    ])
+    res["environment"].update(META_VAULT_SITE=site, META_PRIMARY=cfg["main"], META_COMPAT=cfg["compat"])
+    probe_mount(cfg, res, networks, web=True)
     return dict(services=dict(resources=res, edge=edge), networks=networks)
 
 
@@ -529,6 +541,30 @@ def artifacts(root, cfg, repo, spec, body, *, reuse=False):
     compose(root, cfg, "config", "-q")
 
 
+def vault_paths(root):
+    # These two paths are never part of an application snapshot or restore.
+    folder, wrapping = root / "vault", root / "vault-master"
+    require(not wrapping.is_symlink(), "主密钥目录不能是符号链接")
+    wrapping.mkdir(mode=0o700, exist_ok=True)
+    master = wrapping / "site.key"
+    require(not folder.is_symlink() and not master.is_symlink(), "凭据存储路径不能是符号链接")
+    folder.mkdir(mode=0o700, exist_ok=True)
+    require(folder.is_dir(), "请核对独立凭据目录")
+    if not master.exists():
+        require(not any(folder.iterdir()), "凭据主密钥缺失，请单独恢复原密钥")
+        with master.open("xb") as f:
+            os.fchmod(f.fileno(), 0o600)
+            f.write(os.urandom(32))
+            f.flush()
+            os.fsync(f.fileno())
+    stat = master.stat()
+    require(master.is_file() and stat.st_size == 32 and stat.st_nlink == 1
+            and not (stat.st_mode & 0o037) and stat.st_uid == os.geteuid(),
+            "凭据主密钥或权限异常，停止升级")
+    require(list(wrapping.iterdir()) == [master], "主密钥目录存在未知文件")
+    return folder, wrapping
+
+
 def volume(folder, init=False):
     require(not folder.is_symlink() and folder.is_dir(), "数据目录丢失或为软链接")
     if init:
@@ -540,6 +576,7 @@ def volume(folder, init=False):
             and all(p.is_file() and not p.is_symlink() for p in folder.iterdir()),
             "资源目录中存在未知文件",
         )
+    vault, master = vault_paths(folder.parent)
     # Separate from the database allow-list. No preview media in snapshots.
     cache = folder.parent / "previews"
     require(not cache.is_symlink(), "播放缓存目录不能是软链接")
@@ -556,12 +593,18 @@ def volume(folder, init=False):
         "none",
         "-v",
         str(cache) + ":/previews",
+        "-v", str(vault) + ":/vault",
+        "-v", str(master) + ":/master",
         "-v",
         str(folder) + ":/data",
         "--entrypoint",
         "sh",
         CADDY,
         "-ec",
+        "chown 0:65532 /master; chmod 750 /master; "
+        'if [ "$(stat -c %u:%g:%a /master/site.key)" != 0:65532:440 ]; then '
+        "chown 0:65532 /master/site.key; chmod 440 /master/site.key; fi; "
+        "chown 65532:65532 /vault; chmod 700 /vault; "
         "chown 65532:65532 /data /previews; chmod 700 /data /previews; for f in /data/meta.db*; do "
         '[ ! -f "$f" ] || { chown 65532:65532 "$f"; chmod 600 "$f"; }; done',
     )

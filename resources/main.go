@@ -25,7 +25,7 @@ import (
 )
 
 const model = "muse-video-2.0"
-const version = "2.3.9"
+const version = "2.3.10"
 const maxReply = 3 << 20
 const maxRequest = 96 << 20
 
@@ -37,6 +37,7 @@ var domain = regexp.MustCompile("(?i)^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.
 
 type dict = map[string]any
 type app struct {
+	vault                       *vault
 	db                          *sql.DB
 	base                        *url.URL
 	transport                   *http.Transport
@@ -102,6 +103,9 @@ func (a *app) internal(r *http.Request, method, path string, body []byte) ([]byt
 		return nil, 503
 	}
 	downstream(r, req)
+	if method == "POST" && strings.HasPrefix(path, "/api/channel/") && strings.HasSuffix(path, "/key") {
+		req.Header.Set("X-Security-Proof", r.Header.Get("X-Security-Proof"))
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -434,9 +438,16 @@ func main() {
 	if err != nil {
 		log.Fatal("Identity storage unavailable: ", err)
 	}
+	if site := os.Getenv("META_VAULT_SITE"); site != "" {
+		a.vault, err = openVault("/run/meta-vault", "/run/meta-master/site.key", site, os.Getenv("META_PRIMARY"), os.Getenv("META_COMPAT"))
+		if err != nil {
+			log.Fatal(badVault)
+		}
+	}
 	switch os.Getenv("META_PLAYBACK") {
 	case "", "on":
 		a.playback = newPlayPool(ctx, defaultPlayLimits())
+		a.playback.vault = a.vault
 		a.playback.noBoost = os.Getenv("META_ADAPTIVE") == "off"
 		if mode := os.Getenv("META_PROBE_ORIGIN"); mode != "" && mode != "off" {
 			configured := mode
@@ -449,8 +460,11 @@ func main() {
 			}
 			defer a.playback.origin.close()
 			lookup := os.Getenv("META_TASK_LOOKUP")
-			if lookup == "on" || lookup == "" && (configured == "inherit" || configured == "inherit-ipv6") {
-				authFile := "/run/meta-route/access.token"
+			if lookup == "on" || lookup == "" && (a.vault != nil || configured == "inherit" || configured == "inherit-ipv6") {
+				authFile := ""
+				if configured == "inherit" || configured == "inherit-ipv6" {
+					authFile = "/run/meta-route/access.token"
+				}
 				if lookup == "on" {
 					authFile = "/run/meta-task/access.token"
 				}

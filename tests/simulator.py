@@ -53,7 +53,9 @@ class API(BaseHTTPRequestHandler):
   if self.command!='HEAD':self.wfile.write(raw)
  def error(self,status,code):
   self.reply(status,dict(error=dict(type='invalid_request_error',code=code,message='Simulator '+code,retryable=status>=429)))
- def auth(self):return secrets.compare_digest(self.headers.get('Authorization',''),'Bearer '+KEY)
+ def auth(self):
+  h=self.headers.get('Authorization','')
+  return secrets.compare_digest(h,'Bearer '+KEY) or ((DIR/'rotation').exists() and secrets.compare_digest(h,'Bearer '+KEY+'-next'))
  def do_POST(self):
   if not self.auth():return self.error(401,'invalid_api_key')
   try:
@@ -99,6 +101,8 @@ class API(BaseHTTPRequestHandler):
     if mode=='https-policy-rejected':
      return self.reply(400,dict(error=dict(code='content_policy_violation',message='private-upstream-message')))
    data=dict(id='video_'+secrets.token_hex(10),object='video',type='video',model=M,seconds=str(d['duration']),size=SIZES[d['ratio']],created_at=now(),status='queued')
+   if (DIR/'rotation').exists():
+    (DIR/(data['id']+'.owner')).write_text('next' if self.headers['Authorization'].endswith('-next') else 'original')
    put(dict(data,mode=mode,polls=0))
    return self.reply(200,data)
   except Exception as e:
@@ -110,6 +114,11 @@ class API(BaseHTTPRequestHandler):
   mat=re.fullmatch(r'/v1/videos/(video_[a-f0-9]{20})(/content)?',self.path)
   if not mat:return self.error(404,'not_found')
   with LOCK:
+   if (DIR/'rotation').exists():
+    owner=(DIR/(mat[1]+'.owner')).read_text()
+    if (owner=='next')!=self.headers['Authorization'].endswith('-next'):
+     (DIR/'credential-mismatch').touch()
+     return self.error(403,'wrong credential')
    d=get(mat[1])
    if not d:return self.error(404,'not_found')
    if not mat[2]:

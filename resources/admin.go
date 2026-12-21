@@ -46,17 +46,31 @@ func (a *app) admin(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403)
 		return
 	}
-	b, e := bounded(r.Body, 512)
+	b, e := bounded(r.Body, 12288)
 	var input struct {
-		User    int64
-		Mode    string
-		Sync    bool
-		Preview string
-		Bytes   int
-		Config  previewConfig
-		Plugin  *modeCommand
+		User     int64
+		Mode     string
+		Sync     bool
+		Preview  string
+		Bytes    int
+		Config   previewConfig
+		Plugin   *modeCommand
+		Channels *channelCommand
 	}
 	if e != nil || json.Unmarshal(b, &input) != nil {
+		fail(w, 400)
+		return
+	}
+	if input.Channels != nil {
+		var request struct{ Channels *channelCommand }
+		if !strictBody(b, &request) || request.Channels == nil {
+			fail(w, 400)
+			return
+		}
+		a.channelAdmin(w, r, actor, *request.Channels)
+		return
+	}
+	if len(b) > 512 {
 		fail(w, 400)
 		return
 	}
@@ -125,6 +139,18 @@ func (a *app) admin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Sync && input.User == 0 && input.Mode == "" {
+		if !switchLock.TryLock() {
+			fail(w, 409)
+			return
+		}
+		defer switchLock.Unlock()
+		if a.vault != nil {
+			rows, err := a.inventory(r)
+			if err != nil || a.reconcile(r, rows) != nil {
+				fail(w, 503)
+				return
+			}
+		}
 		if e := a.sync(r.Context(), strings.NewReader(strings.TrimPrefix(auth, "Bearer "))); e != nil {
 			fail(w, 503)
 			return
@@ -174,13 +200,23 @@ body{font:16px/1.6 system-ui;margin:4vh auto;padding:0 20px 60px;max-width:48em;
 .settings input,.settings select{width:100%;box-sizing:border-box}fieldset{padding:0;border:none;margin:1em 0}
 button{margin:.2em .35em .2em 0}button.secondary{background:white;color:#244563}
 #summary,#diagText{white-space:pre-line;font-variant-numeric:tabular-nums;background:#f1f6fd;padding:1em;border-radius:8px}
-#summary:empty,#diagText:empty{display:none}small{color:#47566d}</style>
+#summary:empty,#diagText:empty{display:none}small{color:#47566d}
+#channels{margin:2em 0;border-block:1px solid #dae1eb;padding:0 0 1em;overflow-wrap:anywhere}
+#chRows article{padding:1em;margin:0 0 .75em;border:1px solid #d6e0ef;border-radius:10px}
+#chRows article div,#chHealth{color:#50617b;font-size:.93em}
+#channels details{padding:.9em 0}#channels summary{cursor:pointer;color:#244563}
+#chForm{border-radius:10px;background:#f1f6fd;padding:1em}
+#chForm legend{font-weight:650}#channels input:not([type=checkbox]){box-sizing:border-box;width:100%}
+#channels input[type=checkbox]{display:inline;width:auto}#channels [hidden]{display:none}
+#chResult{white-space:normal}#channels button{cursor:pointer}
+</style>
 <h1>Meta 资源权限</h1><p>沿用本站 New API 站长登录。请先在同一域名的后台登录，再查询要设置的用户。</p>
 <label>New API 用户 ID<input id="uid" type="number" min="1"></label>
 <button id="load">查询用户</button><output id="status" aria-live="polite"></output>
 <label>文件与视频历史<select id="mode" disabled><option value="account">账号级 · 同账号共享</option><option value="token">密钥级 · 仅创建该资源的 Key</option></select></label>
 <p>密钥级会隐藏无法确认创建 Key 的旧资源，并暂停项目共享。恢复账号级后，同账号各把 Key 和原项目授权将重新生效。</p>
 <button id="save" disabled>保存设置</button>
+` + channelPage + `
 <h2>同步历史</h2><p>首次安装、修改渠道域名或补录旧任务时使用。只读取原版管理接口。不会发起生成请求。</p>
 <button id="sync">同步渠道与历史</button><output id="counts" aria-live="polite"></output>
 <section id="plugin">
@@ -239,6 +275,7 @@ let cachedAuth='',until=0;
 function forget(){cachedAuth='';until=0}
 window.addEventListener('pagehide',forget);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)forget()});
+` + channelScript + `
 async function refresh(){
  if(cachedAuth&&Date.now()<until)return cachedAuth;
  const res=await fetch('/api/user/auth/refresh',{method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store'});

@@ -12,7 +12,6 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -188,6 +187,21 @@ func (a *app) routeAPI(ctx context.Context, token, path string, dst any) error {
 	r.Header.Set("Authorization", "Bearer "+token)
 	return a.api(r, path, dst)
 }
+func readChannelFile(folder string, id int64) string {
+	return (*vault)(nil).key(id, folder)
+}
+func fileIDs(folder string) map[int64]bool {
+	ids := map[int64]bool{}
+	files, _ := os.ReadDir(folder)
+	for _, f := range files {
+		if m := channelFile.FindStringSubmatch(f.Name()); m != nil {
+			if id, e := strconv.ParseInt(m[1], 10, 64); e == nil {
+				ids[id] = true
+			}
+		}
+	}
+	return ids
+}
 func (t *routeTable) refresh(ctx context.Context, a *app, token string) error {
 	t.updating.Lock()
 	defer t.updating.Unlock()
@@ -196,24 +210,32 @@ func (t *routeTable) refresh(ctx context.Context, a *app, token string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	files, e := os.ReadDir(t.folder)
+	_, e := os.ReadDir(t.folder)
+	ids := fileIDs(t.folder)
+	if a.vault != nil {
+		if os.IsNotExist(e) {
+			e = nil
+		}
+		for id, g := range a.vault.snapshot().Channels {
+			if g.Blocked {
+				delete(ids, id)
+			} else {
+				ids[id] = true
+			}
+		}
+	}
 	next := map[int64]*probeOrigin{}
 	failures := int64(0)
 	if e != nil || token == "" {
 		failures++
 	} else {
-		for _, file := range files {
-			match := channelFile.FindStringSubmatch(file.Name())
-			if match == nil {
-				continue
-			}
-			id, err := strconv.ParseInt(match[1], 10, 64)
-			if err != nil || readCredential(filepath.Join(t.folder, file.Name())) == "" {
+		for id := range ids {
+			if a.vault.key(id, t.folder) == "" {
 				failures++
 				continue
 			}
 			var row siteRow
-			if a.routeAPI(ctx, token, "channel/"+match[1], &row) != nil {
+			if a.routeAPI(ctx, token, channelPath(id), &row) != nil {
 				failures++
 				continue
 			}

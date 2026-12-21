@@ -40,3 +40,8 @@ deploy/proxy/tunnel/
 *.db-shm
 
 *.binding-key
+
+/vault/
+/vault-master/
+credentials.v1
+.sealed-*
