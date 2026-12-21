@@ -5,10 +5,9 @@ from pathlib import Path
 from statistics import median
 
 
-def main():
-    if not __debug__:
-        raise SystemExit("Assertions must be enabled")
-    path = Path(__file__).parent / "evidence/download-2311.csv"
+def verify(name, archived):
+    path = Path(__file__).parent / "evidence" / name
+    print(name)
     with path.open(encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == 174
@@ -21,7 +20,11 @@ def main():
         key = lane, site, run, sample, kind
         assert key not in cases and 1 <= run <= 5 and sample in ("A", "B")
         assert site in ("main", "compat") and lane in ("loop", "A", "B")
-        assert r["result"] == "ok" and r["edge"] == "matched"
+        assert r["result"] == "ok"
+        if archived and kind == "probe" and r["service"] == "probe_range_satisfied":
+            assert r["edge"] == "probe_sent"
+        else:
+            assert r["edge"] == "matched"
         assert r["route"] == ("loop" if lane == "loop" else "pinned")
         cases[key] = r
         if kind == "serial":
@@ -32,9 +35,13 @@ def main():
         row = cases.pop((lane, site, run, sample, kind))
         assert int(row["http"]) == code and int(row["received"]) == count
         assert int(row["expected"] or "0") == count and row["check"] == check
-        assert row["service"] == ("rejected" if code == 404 else "complete")
+        if archived and kind == "probe":
+            assert row["service"] in ("complete", "probe_range_satisfied", "verified_prefix")
+        else:
+            assert row["service"] == ("rejected" if code == 404 else "complete")
         ms = float(row["total_ms"])
         assert ms > 0
+        assert 0 <= float(row['edge_ms']) <= ms + 1  # independent clocks, rounded durations
         return ms
 
     for lane in ("loop", "A", "B"):
@@ -56,7 +63,13 @@ def main():
     print("HTTP", dict(Counter(x["http"] for x in rows)))
     print("client checks", dict(Counter(x["check"] for x in rows)))
     print("video bytes", sum(int(r["received"]) for r in rows))
+    print("service", dict(Counter(x["service"] for x in rows)))
+    return sizes
 
 
 if __name__ == "__main__":
-    main()
+    if not __debug__:
+        raise SystemExit("Assertions must be enabled")
+    active = verify("download-2311.csv", False)
+    historical = verify("download-2311-archived.csv", True)
+    assert active == historical

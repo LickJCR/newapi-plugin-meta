@@ -6,6 +6,8 @@
 
 客户仍使用原本的请求。已有下载权限的站内 Key 可从两个域名原路访问。详见[分段与诊断](download-check.md)。
 
+如果已经用本次开发期间的 2.3.11 候选版更新过一次，请确认安装目录已包含[封存任务修正](https://github.com/LickJCR/newapi-plugin-meta/commit/8c9b2451f3dc1192c83164276207796f3cbe45d8)。原版后台已激活同一版本插件时，可以在更新本项目代码后运行 `sudo ./meta upgrade --manual`，保持原站的 `--home` 参数，随后执行 `sudo ./meta check`。管理脚本按内容检查 Resources，版本号相同也能应用这次修正。
+
 ## 升级到 2.3.10
 
 已有完整版先核对安装路径和备份，再更新源码运行 `sudo ./meta upgrade` 和 `sudo ./meta check`。第一次升级重建本项目 Resources，重载受管入口，保留同一份插件和原站的模式、数据、价格、渠道。进入主站 `/meta-admin/users#channels`，点「读取渠道与授权」。只读任务授权按[站长说明](channel-management.md)单独验证，旧凭据不会自动变成永久令牌。
