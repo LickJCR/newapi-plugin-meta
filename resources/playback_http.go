@@ -157,6 +157,7 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 	}
 	before := time.Now()
 	type outcome struct {
+		task   []byte
 		done   bool
 		status int
 	}
@@ -166,8 +167,8 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 		p.count("task_checks", 1)
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
 		defer cancel()
-		_, ok, status := a.readVideo(r.Clone(ctx), id)
-		return outcome{ok, status}, nil
+		task, ok, status := a.readVideo(r.Clone(ctx), id)
+		return outcome{task, ok, status}, nil
 	}
 	value, _, shared := p.checks.Do(fmt.Sprintf("%d/%d/%d/%s", key.user, key.token, key.channel, id), check)
 	if shared && !performed {
@@ -189,7 +190,7 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 	}
 	if leader {
 		if spec == "0-1" && p.origin != nil {
-			switch a.openProbe(w, r, c, s) {
+			switch a.openProbe(w, r, c, s, value.(outcome).task) {
 			case probeSent:
 				return
 			case probeStarted: // The bounded origin reader is ready.
@@ -216,7 +217,7 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 		}
 		if s.headers == nil {
 			if tiny && s.prefix != nil {
-				a.sharePrefix(w, r, c, s)
+				a.sharePrefix(w, r, c, s, value.(outcome).task)
 				return
 			}
 			if s.failedOnce() {
@@ -427,9 +428,6 @@ func (s *play) serve(w http.ResponseWriter, r *http.Request, spec string, leader
 	if spec == "0-1" && size > 2 && !s.probe {
 		if d, ok := w.(*downloadWriter); ok {
 			d.cut = true
-		}
-		if s.archived {
-			p.rememberRetired(s)
 		}
 	}
 	p.count("old_prefix_bytes", last+1)

@@ -20,8 +20,10 @@ const playURL = "/v1/videos/task_clip/content"
 const playAlt = "/v1/tasks/task_clip/artifacts/video/content"
 
 type playTest struct {
-	lookup      http.HandlerFunc
-	disposition atomic.Value
+	untagged       atomic.Bool
+	completionTime atomic.Int64
+	lookup         http.HandlerFunc
+	disposition    atomic.Value
 	*app
 	data                                                                            []byte
 	gets, heads, models, tasks, rev, headStatus, taskStatus, revoked, native, short atomic.Int32
@@ -59,6 +61,10 @@ func playbackFixture(t *testing.T, l playLimits, stall bool) *playTest {
 				w.WriteHeader(int(n))
 				return
 			}
+			if n := f.completionTime.Load(); n != 0 {
+				fmt.Fprintf(w, `{"id":"task_clip","model":"muse-video-2.0","status":"completed","object":"video","created_at":100,"completed_at":%d}`, n)
+				return
+			}
 			fmt.Fprint(w, `{"id":"task_clip","model":"muse-video-2.0","status":"completed","object":"video","type":"video"}`)
 		case playURL, playAlt:
 			h := w.Header()
@@ -67,6 +73,9 @@ func playbackFixture(t *testing.T, l playLimits, stall bool) *playTest {
 				h.Set("Content-Disposition", v.(string))
 			}
 			h.Set("ETag", fmt.Sprintf("\"v%d\"", f.rev.Load()))
+			if f.untagged.Load() {
+				h.Del("ETag")
+			}
 			h.Set("Content-Length", strconv.Itoa(len(f.data)))
 			h.Set("Set-Cookie", "forbidden")
 			if r.Method == "HEAD" {

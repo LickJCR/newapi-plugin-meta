@@ -67,7 +67,7 @@ func safeHeaders(src http.Header) http.Header {
 	return h
 }
 
-func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *play) probeResult {
+func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *play, task []byte) probeResult {
 	p := s.pool
 	reject := func(code int) probeResult {
 		switch code {
@@ -94,9 +94,12 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 	// Never bypass host authorization or try another channel's proxy or key.
 	if a.vault != nil {
 		if g, ok := a.vault.snapshot().Channels[channel]; ok && g.Blocked {
-			s.archived = true
-			if a.reuseRetired(w, r, c, s) {
+			stamp := completionOf(task)
+			if a.reuseRetired(w, r, c, s, stamp) {
 				return probeSent
+			}
+			if d, ok := w.(*downloadWriter); ok && s.key.private == nil {
+				d.capture = &retiredWrite{pool: p, key: s.key, stamp: stamp}
 			}
 			return probeFallback
 		}
@@ -224,15 +227,16 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 }
 
 type probePrefix struct {
-	body   []byte
-	h      http.Header
-	size   int64
-	origin *probeOrigin
+	body    []byte
+	h       http.Header
+	size    int64
+	origin  *probeOrigin
+	retired *retiredPrefix
 }
 
 // Followers still need independent task, owner and original media validation.
 // Only an already attached request can see the prefix, never another Key.
-func (a *app) sharePrefix(w http.ResponseWriter, r *http.Request, c caller, s *play) {
+func (a *app) sharePrefix(w http.ResponseWriter, r *http.Request, c caller, s *play, task []byte) {
 	q := s.prefix
 	head := a.playbackHead(r, s)
 	if head.err != nil || head.res == nil {
@@ -246,6 +250,17 @@ func (a *app) sharePrefix(w http.ResponseWriter, r *http.Request, c caller, s *p
 	if !videoRepresentation(head.res) || head.res.ContentLength != q.size || sha256.Sum256([]byte(videoName(head.res.Header))) != s.originTag || (q.origin != nil && q.origin.retired.Load()) {
 		fail(w, 503)
 		return
+	}
+	if q.retired != nil {
+		rev, ok := originalRevision(head.res.Header, head.res.ContentLength, completionOf(task))
+		if !ok || rev != q.retired.revision || !time.Now().Before(q.retired.expires) {
+			fail(w, 503)
+			return
+		}
+		if d, ok := w.(*downloadWriter); ok {
+			d.cached = true
+			d.receipt.Source = 200
+		}
 	}
 	for _, k := range []string{"Content-Type", "ETag", "Last-Modified"} {
 		if head.res.Header.Get(k) != q.h.Get(k) {

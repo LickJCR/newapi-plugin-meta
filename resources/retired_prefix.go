@@ -3,6 +3,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -17,27 +18,61 @@ type retiredPrefix struct {
 	expires  time.Time
 }
 
-func originalRevision(h http.Header, size int64) ([32]byte, bool) {
+// The stock rc.53 content route can omit both HTTP validators. The host has
+// already verified the task ID, model and terminal status. Never use a size,
+// a user-provided filename, or a date on its own as an object identifier.
+type completion struct {
+	Created   int64 `json:"created_at"`
+	Completed int64 `json:"completed_at"`
+}
+
+func completionOf(task []byte) completion {
+	var t completion
+	if json.Unmarshal(task, &t) != nil || t.Created <= 0 || t.Completed < t.Created {
+		return completion{}
+	}
+	return t
+}
+
+func originalRevision(h http.Header, size int64, t completion) ([32]byte, bool) {
 	etag := h.Get("ETag")
 	name, modified := videoName(h), h.Get("Last-Modified")
 	_, dateErr := http.ParseTime(modified)
 	strong := len(etag) > 2 && etag[0] == '"' && etag[len(etag)-1] == '"' && !strings.Contains(etag[1:len(etag)-1], "\"")
+	// Validator-free fallback is limited to completed named MP4 artifacts.
+	named := len(h.Values("ETag")) == 0 && len(h.Values("Last-Modified")) == 0 &&
+		len(name) >= len("video_")+16 && h.Get("Content-Type") == "video/mp4" && t.Created > 0 && t.Completed >= t.Created
 	if size < 2 || len(h.Values("ETag")) > 1 || len(h.Values("Last-Modified")) > 1 ||
-		(!strong && (name == "" || dateErr != nil)) {
+		len(h.Values("Content-Type")) > 1 || len(h.Values("Content-Disposition")) > 1 ||
+		(!strong && !named && (name == "" || dateErr != nil)) {
 		return [32]byte{}, false
 	}
-	return sha256.Sum256([]byte(strings.Join([]string{name, etag, modified, h.Get("Content-Type"), strconv.FormatInt(size, 10)}, "\x00"))), true
+	return sha256.Sum256([]byte(strings.Join([]string{name, etag, modified, h.Get("Content-Type"),
+		strconv.FormatInt(size, 10), strconv.FormatInt(t.Created, 10), strconv.FormatInt(t.Completed, 10)}, "\x00"))), true
 }
-func (p *playPool) rememberRetired(s *play) {
-	rev, ok := originalRevision(s.headers, s.size)
-	if !ok || s.key.private != nil || s.key.channel <= 0 {
+
+// Only the first authorized response can seed a prefix. Capture the bytes
+// actually written, also when the normal playback slot is already occupied.
+type retiredWrite struct {
+	pool  *playPool
+	key   playKey
+	stamp completion
+	bytes [2]byte
+}
+
+func (m *retiredWrite) save(h http.Header) {
+	raw, found := strings.CutPrefix(h.Get("Content-Range"), "bytes 0-1/")
+	size, err := strconv.ParseInt(raw, 10, 64)
+	if !found || len(h.Values("Content-Range")) != 1 || err != nil || raw != strconv.FormatInt(size, 10) || size <= 2 {
 		return
 	}
+	rev, ok := originalRevision(h, size, m.stamp)
+	if !ok || m.key.private != nil || m.key.channel <= 0 {
+		return
+	}
+	p := m.pool
 	p.Lock()
 	defer p.Unlock()
-	if s.failed || s.retired || s.available < 2 || len(s.data) < 2 {
-		return
-	}
 	now := time.Now()
 	if p.prefixes == nil {
 		p.prefixes = make(map[playKey]retiredPrefix)
@@ -50,15 +85,15 @@ func (p *playPool) rememberRetired(s *play) {
 	if len(p.prefixes) >= 128 {
 		return
 	}
-	p.prefixes[s.key] = retiredPrefix{[2]byte{s.data[0], s.data[1]}, rev, now.Add(20 * time.Second)}
+	p.prefixes[m.key] = retiredPrefix{m.bytes, rev, now.Add(20 * time.Second)}
 	p.stats["archived_prefix_saved"]++
 }
 
 // Only reached after identify, owns, a fresh readVideo and a blocked-channel
 // decision. Recheck the native artifact for every hit, including its expiry.
-func (a *app) reuseRetired(w http.ResponseWriter, r *http.Request, c caller, s *play) bool {
+func (a *app) reuseRetired(w http.ResponseWriter, r *http.Request, c caller, s *play, stamp completion) bool {
 	p := s.pool
-	if s.key.private != nil || s.key.channel <= 0 || s.brief {
+	if s.key.private != nil || s.key.channel <= 0 {
 		return false
 	}
 	p.Lock()
@@ -90,7 +125,7 @@ func (a *app) reuseRetired(w http.ResponseWriter, r *http.Request, c caller, s *
 		fail(w, code)
 		return true
 	}
-	rev, valid := originalRevision(res.Header, res.ContentLength)
+	rev, valid := originalRevision(res.Header, res.ContentLength, stamp)
 	if !valid || !videoRepresentation(res) || rev != memo.revision || !time.Now().Before(memo.expires) {
 		p.Lock()
 		delete(p.prefixes, s.key)
@@ -110,7 +145,7 @@ func (a *app) reuseRetired(w http.ResponseWriter, r *http.Request, c caller, s *
 	}
 	h := safeHeaders(res.Header)
 	h.Del("Content-Disposition")
-	s.prefix = &probePrefix{body: memo.bytes[:], h: h, size: res.ContentLength}
+	s.prefix = &probePrefix{body: memo.bytes[:], h: h, size: res.ContentLength, retired: &memo}
 	s.originTag = sha256.Sum256([]byte(videoName(res.Header)))
 	s.handoff()
 	s.cancel()

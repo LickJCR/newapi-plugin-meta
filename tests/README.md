@@ -2,6 +2,8 @@
 
 ## 2.3.11 视频下载
 
+运行 `python3 -B tests/verify_download.py` 可离线复算[正式站脱敏样本](evidence/download-2311.csv)，检查每轮两个并发请求、两段长度、校验结果和跨 Key 拒绝。见[现场条件和限制](../docs/history/55-双线路并发与续传验收.md)。
+
 见[独立测试分组和两份原片的输入格式](../docs/download-check.md)。运行 `python3 -B -m unittest discover -s tests` 以及在 resources 下执行 `go test -race ./...`。隔离完整站用 `QA_SIMULATOR=isolated python3 -Bu tests/full_e2e.py`，验收旧版升级另执行同环境下的 `tests/edge_upgrade.py`。
 
 ## 2.3.10 管理界面与凭据

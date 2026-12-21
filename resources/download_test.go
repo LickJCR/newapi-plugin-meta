@@ -132,8 +132,74 @@ func TestDownloadInterval(t *testing.T) {
 	for _, tag := range []string{"", "W/\"v1\"", "unquoted"} {
 		h := make(http.Header)
 		h.Set("ETag", tag)
-		if _, ok := originalRevision(h, 99); ok {
+		if _, ok := originalRevision(h, 99, completion{}); ok {
 			t.Fatal("weak identity")
+		}
+	}
+}
+
+func TestArchivedStockWithoutValidators(t *testing.T) {
+	for _, busy := range []bool{false, true} {
+		name := "regular"
+		if busy {
+			name = "busy"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := archivedFixture(t)
+			f.untagged.Store(true)
+			f.completionTime.Store(112)
+			f.disposition.Store(`attachment; filename="video_0123456789abcdefghijklmn.mp4"`)
+			p := f.playback
+			if busy {
+				p.limits.streams = 0
+			}
+			first := f.get("a", "0-1")
+			if first.Code != 206 || first.Body.Len() != 2 || p.snapshot()["archived_prefix_saved"] != int64(1) {
+				t.Fatal(first.Code, p.snapshot())
+			}
+			idle := func() { eventuallyPlay(t, func() bool { return p.snapshot()["entries"] == 0 }) }
+			idle()
+			if f.get("b", "0-1").Code != 404 {
+				t.Fatal("other key could read archived video")
+			}
+			f.verify(t, f.request(t.Context(), "a", "meta.test", playURL, "0-1"))
+			if f.gets.Load() != 1 || p.snapshot()["archived_prefix_hits"] != int64(1) || f.media.Load() != 0 {
+				t.Fatal("missing verified hit", p.snapshot())
+			}
+			f.completionTime.Add(1)
+			if f.get("a", "0-1").Code != 206 || f.gets.Load() != 2 {
+				t.Fatal("completion changed")
+			}
+			idle()
+			f.disposition.Store(`attachment; filename="video_0123456789abcdefghijklmZ.mp4"`)
+			if f.get("a", "0-1").Code != 206 || f.gets.Load() != 3 {
+				t.Fatal("file identifier changed")
+			}
+			idle()
+			f.completionTime.Store(0)
+			if f.get("a", "0-1").Code != 206 || f.gets.Load() != 4 {
+				t.Fatal("stamp absent")
+			}
+			idle()
+			if f.get("a", "0-1").Code != 206 || f.gets.Load() != 5 {
+				t.Fatal("missing validator was reused")
+			}
+		})
+	}
+}
+
+func TestArchivedWeakIdentity(t *testing.T) {
+	h := http.Header{"Content-Type": {"video/mp4"}, "Content-Disposition": {`attachment; filename="video_0123456789abcdefghijklmn.mp4"`}}
+	for _, stamp := range []completion{{}, {8, 7}, {0, 9}} {
+		if _, ok := originalRevision(h, 4096, stamp); ok {
+			t.Fatal("invalid task timestamps")
+		}
+	}
+	for k, v := range map[string]string{"Content-Disposition": disposition, "Content-Type": "application/octet-stream", "Last-Modified": "invalid", "ETag": `W/"weak"`} {
+		candidate := h.Clone()
+		candidate.Set(k, v)
+		if _, ok := originalRevision(candidate, 4096, completion{1, 2}); ok {
+			t.Fatal("insufficient revision", k)
 		}
 	}
 }

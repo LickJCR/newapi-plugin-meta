@@ -55,7 +55,6 @@ type playPool struct {
 }
 
 type play struct {
-	archived                           bool
 	brief                              bool         // owns one bounded prefix slot, never the full-stream slot
 	prefix                             *probePrefix // immutable after ready closes, no TTL cache
 	originTag                          [32]byte     // identity check for an authenticated HEAD, without keeping the filename

@@ -63,6 +63,7 @@ func (b *transferBook) summary() dict {
 }
 
 type downloadWriter struct {
+	capture *retiredWrite
 	http.ResponseWriter
 	receipt                              transferReceipt
 	start                                time.Time
@@ -105,6 +106,9 @@ func (d *downloadWriter) Write(p []byte) (int, error) {
 		d.WriteHeader(200)
 	}
 	n, err := d.ResponseWriter.Write(p)
+	if d.capture != nil && n > 0 && n <= len(p) && d.receipt.Written < 2 {
+		copy(d.capture.bytes[d.receipt.Written:], p[:n])
+	}
 	d.receipt.Written += int64(n)
 	if err != nil || n != len(p) {
 		d.writeErr = true
@@ -139,6 +143,9 @@ func (d *downloadWriter) finish(r *http.Request, b *transferBook) {
 		x.Result = "verified_prefix"
 	case d.cut && x.Kind == "probe" && x.Status == 206 && x.Expected == 2 && x.Written == 2:
 		x.Result = "probe_range_satisfied"
+		if d.capture != nil && x.Source == 200 && x.Kind == "probe" {
+			d.capture.save(d.Header())
+		}
 	default:
 		x.Result = "complete"
 	}
