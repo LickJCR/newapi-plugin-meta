@@ -1,4 +1,4 @@
-"""Offline SQLite snapshots. Archives contain data, never executable deployment input."""
+"""Online or stopped SQLite snapshots with the same format-1 reader."""
 
 import contextlib
 import hashlib
@@ -101,31 +101,47 @@ def storage(root):
     return folder
 
 
-def snapshot(root, cfg, action):
-    """Resource service must be stopped. Resolve WAL on a private copy only."""
+def offline_copy(data, folder):
+    """Stopped service only. Resolve WAL on a private copy."""
+    raw = folder / "unmerged"
+    raw.mkdir()
+    for name in (DB, DB + "-wal"):
+        src = data / name
+        if name.endswith("-wal") and not src.exists():
+            continue
+        require(src.is_file() and not src.is_symlink(), "资源目录中缺少 " + name)
+        shutil.copyfile(src, raw / name)
+        (raw / name).chmod(0o600)
+    with (
+        contextlib.closing(sqlite3.connect(raw / DB)) as src,
+        contextlib.closing(sqlite3.connect(folder / DB)) as dst,
+    ):
+        src.execute("PRAGMA trusted_schema=off")
+        src.backup(dst)
+        dst.execute("PRAGMA journal_mode=DELETE")
+
+
+def snapshot(root, cfg, action, *, online=None):
+    """Only an explicit online writer may be used against a running service."""
     data = root / "data"
     backups = storage(root)
     ident = time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + "-" + action + "-" + uuid.uuid4().hex[:8]
     final = backups / (ident + ".tar")
     with tempfile.TemporaryDirectory(dir=root) as work:
         folder = Path(work)
-        raw = folder / "unmerged"
-        raw.mkdir()
-        for name in (DB, DB + "-wal", KEY):
-            src = data / name
-            if name.endswith("-wal") and not src.exists():
-                continue
-            require(src.is_file() and not src.is_symlink(), "资源目录中缺少 " + name)
-            target = (folder if name == KEY else raw) / name
-            shutil.copyfile(src, target)
-            target.chmod(0o600)
-        with (
-            contextlib.closing(sqlite3.connect(raw / DB)) as src,
-            contextlib.closing(sqlite3.connect(folder / DB)) as dst,
-        ):
-            src.execute("PRAGMA trusted_schema=off")
-            src.backup(dst)
-            dst.execute("PRAGMA journal_mode=DELETE")
+        key = data / KEY
+        require(key.is_file() and not key.is_symlink(), "资源目录中缺少 " + KEY)
+        shutil.copyfile(key, folder / KEY)
+        (folder / KEY).chmod(0o600)
+        if online is None:
+            offline_copy(data, folder)
+        else:
+            inputs = [key, root / "site.json", gateway_file(root), root / "runtime/plugin.js"]
+            before = [sha(p) for p in inputs]
+            online(folder / DB)
+            require(before == [sha(p) for p in inputs] and before[0] == sha(folder / KEY),
+                    "在线备份期间配对文件或配置发生变化，请重新检查")
+        (folder / DB).chmod(0o600)
         counts = validate(folder)
         dump(folder / "site.json", cfg)
         shutil.copyfile(gateway_file(root), folder / "Caddyfile")
@@ -146,6 +162,11 @@ def snapshot(root, cfg, action):
         with temp.open("rb") as f:
             os.fsync(f.fileno())
         digest = sha(temp)
+        if online is not None:
+            write(Path(str(temp) + ".sha256"), digest + "  " + temp.name + "\n")
+            check_folder = folder / "verified"
+            check_folder.mkdir()
+            unpack(temp, check_folder, cfg["site"])
         os.replace(temp, final)
         write(Path(str(final) + ".sha256"), digest + "  " + final.name + "\n")
     print("已备份", final, flush=True)

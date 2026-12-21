@@ -25,7 +25,7 @@ import (
 )
 
 const model = "muse-video-2.0"
-const version = "2.3.5"
+const version = "2.3.7"
 const maxReply = 3 << 20
 const maxRequest = 96 << 20
 
@@ -344,10 +344,12 @@ func main() {
 			os.Exit(1)
 		}
 		defer res.Body.Close()
+		var dst io.Writer = io.Discard
 		if path != "/healthz" {
-			if _, e := io.Copy(os.Stdout, res.Body); e != nil {
-				os.Exit(1)
-			}
+			dst = os.Stdout
+		}
+		if _, e := io.Copy(dst, res.Body); e != nil {
+			os.Exit(1)
 		}
 		return
 	}
@@ -358,6 +360,17 @@ func main() {
 		path = "/data/meta.db"
 	}
 	args := os.Args[1:]
+	if len(args) == 1 && args[0] == "snapshot" {
+		if info, e := os.Stdout.Stat(); e != nil || info.Mode()&os.ModeCharDevice != 0 {
+			log.Fatal("snapshot requires a private output stream")
+		}
+		deadline, cancel := context.WithTimeout(ctx, 3*time.Minute)
+		defer cancel()
+		if e := onlineSnapshot(deadline, path, "/previews", os.Stdout); e != nil {
+			log.Fatal("SQLite snapshot failed: ", e)
+		}
+		return
+	}
 	init := len(args) == 1 && args[0] == "init"
 	db, err := openDB(path, init)
 	if err != nil {

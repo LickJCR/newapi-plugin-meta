@@ -29,6 +29,7 @@ from edge import (
     check_cfg,
     check_name,
     compose,
+    compose_spec,
     docker,
     entry_alias,
     guard_gateway,
@@ -47,6 +48,8 @@ from native import Client
 
 REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "plugin.js"
+# Plugin-only patches can keep this service release and its image unchanged.
+RESOURCE_VERSION = "2.3.7"
 UPSTREAM = "https://github.com/LickJCR/newapi-plugin-meta.git"
 DEFAULT = "/opt/newapi-meta"
 ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall", "playback-stats", "playback-diagnose", "probe-key", "proxy-token")
@@ -170,11 +173,15 @@ def verify_release():
     require(match, "无法确认插件版本")
     version = match[1]
     require(
-        'const version = "' + version + '"' in (REPO / "resources/main.go").read_text(),
-        "插件与资源服务版本不一致",
+        'const version = "' + RESOURCE_VERSION + '"' in (REPO / "resources/main.go").read_text(),
+        "资源服务版本与本安装包不一致",
     )
-    digest = hashlib.sha256("".join(sha(p) for p in sorted(targets)).encode()).hexdigest()
-    return version, digest[:12]
+    inputs = {p.name: sha(p) for p in targets if p.parent == REPO / "resources"}
+    return version, fingerprint(inputs)
+
+
+def fingerprint(obj):
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def newcfg(args, old=None):
@@ -300,11 +307,70 @@ def playback_diagnosis(data):
     return "\n".join(lines)
 
 
-def build(version, digest, cfg):
-    name = "local/newapi-meta-" + cfg["site"] + ":" + version + "-" + digest
+def build(name):
     print("构建并测试资源镜像", name, flush=True)
     docker("build", "-q", "-t", name, REPO / "resources", timeout=1500)
-    return name
+
+
+def service_config(spec):
+    service = spec["services"]["resources"]
+    return fingerprint([service, {n: spec["networks"][n] for n in service["networks"]}])
+
+
+def resource_record(root, cid, spec, digest):
+    """Compare both the desired Compose service and its actual Docker runtime.
+
+    Keep the tag target separate from the container image. A rebuild can move
+    a tag, and multi-platform indexes and platform images can have distinct IDs.
+    """
+    item = json.loads(docker("inspect", "--type", "container", cid))[0]
+    live = item["Config"]
+    image = spec["services"]["resources"]["image"]
+    require(live["Image"] == image, "Resources 镜像名称不符")
+    host = item["HostConfig"]
+    settings = {k: host.get(k) for k in (
+        "CapAdd", "CapDrop", "Privileged", "ReadonlyRootfs", "SecurityOpt", "Memory",
+        "MemorySwap", "NanoCpus", "PidsLimit", "RestartPolicy", "PortBindings", "NetworkMode",
+    )}
+    networks = {k: (v.get("NetworkID"), v.get("Aliases")) for k, v in
+                item["NetworkSettings"]["Networks"].items()}
+    volumes = {}
+    for mount in item["Mounts"]:
+        path = Path(mount["Source"])
+        require(mount["Type"] == "bind" and path.is_dir() and not path.is_symlink(),
+                "Resources 挂载来源异常")
+        stat = path.stat()
+        volumes[mount["Destination"]] = (str(path.resolve()), mount["RW"], stat.st_dev, stat.st_ino)
+    require(volumes["/data"][:2] == (str(root / "data"), True)
+            and volumes["/previews"][:2] == (str(root / "previews"), True),
+            "Resources 数据卷不匹配")
+    return dict(build=digest, service=service_config(spec), image=item["Image"],
+                tag=docker("image", "inspect", "-f", "{{.Id}}", image),
+                runtime=fingerprint([live, settings, networks, volumes]))
+
+
+def reusable(root, cfg, cid, spec, digest):
+    last = cfg.get("resource_record")
+    if not last or last.get("build") != digest or last.get("service") != service_config(spec):
+        return False
+    require(service_config(read_json(root / "compose.json")) == last["service"],
+            "Resources 部署配置被手动修改，已保留现场")
+    if resource_record(root, cid, spec, digest) != last:
+        raise ValueError("Resources 镜像、挂载或运行设置漂移，请先检查手动修改")
+    health = docker("inspect", "-f", "{{.State.Health.Status}}", cid)
+    require(health in ("healthy", "starting"), "Resources 未通过 Docker 健康检查")
+    docker("exec", cid, "/meta-resources", "health", timeout=8)
+    return True
+
+
+def online_backup(root, cfg, cid, action):
+    def copy(target):
+        # Connect directly to stdout, never via a TTY, log or in-memory buffer.
+        with target.open("xb") as fp:
+            result = subprocess.run(["docker", "exec", cid, "/meta-resources", "snapshot"],
+                                    stdin=subprocess.DEVNULL, stdout=fp, timeout=240)
+            require(result.returncode == 0, "Resources 在线备份失败，已停止升级")
+    return snapshot(root, cfg, action, online=copy)
 
 
 def start(root, cfg):
@@ -334,6 +400,16 @@ def run_edge(root, cfg):
             time.sleep(2)
 
 
+def probe_body(response):
+    limit = 1 << 20
+    size = response.length
+    require(size is None or size <= limit, "入口检查响应过大")
+    payload = response.read(limit + 1)
+    require(len(payload) <= limit and (size is None or len(payload) == size),
+            "入口检查响应过大或不完整")
+    return payload
+
+
 def probe(cfg, root):
     ssl_ctx = None
     if cfg["mode"] == "local":
@@ -360,10 +436,11 @@ def probe(cfg, root):
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=7)
         with closing(conn):
             conn.request("GET", path, headers={"Host": domain, "X-Real-IP": "127.0.0.1"})
-            r = conn.getresponse()
-            require(r.status == code, f"{domain}{path} 预期 {code}，实际 {r.status}")
-            if path == "/api/status" and code == 200:
-                require(json.loads(r.read())["success"], "原版接口异常")
+            with conn.getresponse() as r:
+                payload = probe_body(r)
+                require(r.status == code, f"{domain}{path} 预期 {code}，实际 {r.status}")
+                if path == "/api/status" and code == 200:
+                    require(json.loads(payload)["success"], "原版接口异常")
     print("本机双域入口、管理页、鉴权及兼容站后台阻断通过")
 
 
@@ -463,7 +540,13 @@ def apply(root, cfg, args, restore=None):
             credential = client.login(auth)
             client.prepare(cfg, auth)
             previous_plugin = client.plugin()
-        image = build(version, digest, cfg)
+        image = "local/newapi-meta-" + cfg["site"] + ":" + RESOURCE_VERSION + "-" + digest[:16]
+        spec = compose_spec(root, proposed, image)
+        reuse = (args.action == "upgrade" and restore is None and not initial
+                 and was_running and cfg.get("active") and cfg.get("initialized")
+                 and reusable(root, cfg, previous["resources"], spec, digest))
+        if not reuse:
+            build(image)
         guard_gateway(root, proposed)
         with tempfile.TemporaryDirectory(dir=root) as work:
             rollback = Path(work)
@@ -477,9 +560,16 @@ def apply(root, cfg, args, restore=None):
             original = root / ("data.previous-" + secrets.token_hex(6))
             preserve_original = False
             stopped = False
+            applying = False
             provisioning = False
             try:
-                if not initial:
+                if reuse:
+                    print("配置及镜像一致，复用现有 Resources，执行在线备份", flush=True)
+                    online_backup(root, cfg, previous["resources"], args.action)
+                    require(owned(cfg) == previous and
+                            reusable(root, cfg, previous["resources"], spec, digest),
+                            "备份期间运行状态发生变化，未切换")
+                elif not initial:
                     stop(root, cfg)
                     stopped = True
                     try:
@@ -491,6 +581,7 @@ def apply(root, cfg, args, restore=None):
                         else:
                             print("原资源数据损坏或缺失。另行保留原目录", original)
                             preserve_original = True
+                applying = True
                 # Record the old playback policy in the pre-upgrade backup.
                 if args.playback:
                     cfg["playback"] = args.playback
@@ -510,11 +601,12 @@ def apply(root, cfg, args, restore=None):
                     data.mkdir()
                 for folder in ("tls", "config"):
                     (root / folder).mkdir(exist_ok=True)
-                artifacts(root, cfg, REPO, image, body)
-                volume(data, initial and not restore)
-                if initial and not restore:
-                    compose(root, cfg, "run", "--rm", "--no-deps", "-T", "resources", "init")
-                start(root, cfg)
+                artifacts(root, cfg, REPO, spec, body, reuse=reuse)
+                if not reuse:
+                    volume(data, initial and not restore)
+                    if initial and not restore:
+                        compose(root, cfg, "run", "--rm", "--no-deps", "-T", "resources", "init")
+                    start(root, cfg)
                 cfg.update(version=version, initialized=True)
                 persist()
                 # Test the mounted file, live route revision and both hosts while
@@ -535,15 +627,21 @@ def apply(root, cfg, args, restore=None):
                         timeout=300,
                     )
                     print(report)
-                cfg["active"] = True
+                active = owned(cfg)["resources"]
+                record = resource_record(root, active, spec, digest)
+                if reuse:
+                    require(previous["resources"] == active and record == cfg["resource_record"],
+                            "Resources 运行状态在升级中改变")
+                cfg.update(active=True, resource_record=record)
                 persist()
                 if (rollback / "compose.json").exists() and (rollback / "runtime/Caddyfile").is_file():
                     (root / "runtime/Caddyfile").unlink(missing_ok=True)
             except BaseException:
                 print("安装或升级未完成，请核对原版后台插件、渠道和计费状态。", file=sys.stderr)
-                if (rollback / "compose.json").exists() and stopped:
-                    print("部署未完成，正在恢复原资源目录及服务配置", flush=True)
-                    stop(root, cfg)
+                if (rollback / "compose.json").exists() and (stopped or applying):
+                    print("部署未完成，正在恢复原服务配置", flush=True)
+                    if not reuse:
+                        stop(root, cfg)
                     if original.exists():
                         if data.exists():
                             os.replace(data, root / ("data.rejected-" + secrets.token_hex(6)))
@@ -565,7 +663,8 @@ def apply(root, cfg, args, restore=None):
                             if p.is_file():
                                 write(root / "runtime" / p.name, p.read_bytes())
                     if was_running:
-                        start(root, cfg)
+                        if not reuse:
+                            start(root, cfg)
                         run_edge(root, cfg)
                     elif not previous and owned(cfg):
                         compose(root, cfg, "down", "--timeout", "35")

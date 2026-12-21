@@ -23,6 +23,27 @@
 | `POST /muse/v1/files` | 保留旧版受限素材入口，不承诺官方文件 API 兼容。本轮未在正式站复测上传。multipart 单文件字段 `file`，可带 `purpose=user_data`。返回本站文件任务 ID。只传给视频请求的 `file_id` |
 | `POST /muse/v1/check` | 视频专用辅助检查，JSON 中仅传视频模型名。走任务路径，可能建检查记录。后台默认检查使用另一条免费路径 |
 
+## 图片格式与 Python SDK 编辑
+
+`muse-image-1.0` 与 `muse-image-2.0` 的生成和编辑都接受 `png`、`jpg`、`jpeg`、`webp` 的任意大小写。插件将 `JpG` 等写法转为 `jpeg`。省略时沿用 [Meta 的 WebP 默认值](https://dev.meta.ai/docs/api-reference/images/schemas)。`output_format` 选择图像编码，`response_format` 控制返回 URL 或 Base64。
+
+在已配置站点地址和站内 Key 的 OpenAI Python 客户端上调用[图片编辑](https://dev.meta.ai/docs/api-reference/images/edit-image)。真实执行会产生费用。
+
+```python
+with open("input.png", "rb") as image:
+    result = client.images.edit(
+        model="muse-image-1.0", image=image, prompt="将背景换成浅蓝色",
+        output_format="jpg",
+        extra_body={"tool_enablement": {
+            "enable_web_search": False,
+            "enable_image_search": False,
+            "enable_shell": True,
+        }},
+    )
+```
+
+SDK 自动生成的方括号字段由插件合并。每个开关只能传一次，勿同时提交整段 JSON 与拆开的字段。Image 2 请省略工具参数或全部填 `False`。按官方约定，打开任一工具会被拒绝。
+
 ## 文本、搜索和图片流
 
 - Chat Completions 需要 `"stream":true,"stream_options":{"include_usage":true}` 才能可靠取得最后一个用量块。读到流结束，留意最后一个块的 `choices` 可能为空。Responses 取 `response.completed` 中的 `response.usage`。Messages 结合 `message_start` 和 `message_delta`，以最后报告的各计数字段为准。不要叠加同一请求的累计快照。

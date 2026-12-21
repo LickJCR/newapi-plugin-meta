@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -60,6 +61,13 @@ def fail_sync(folder):
 
 
 class Migration(Customer):
+    def processes(self):
+        return {
+            name: docker("inspect", "-f",
+                         "{{.Id}} {{.State.StartedAt}} {{.State.Pid}} {{.RestartCount}}", cid)
+            for name, cid in owned(self.service()).items()
+        }
+
     def edge(self):
         return owned(self.service())["edge"]
 
@@ -132,7 +140,7 @@ class Migration(Customer):
         fail_sync(broken_sync)
         with patch.object(full_e2e, "ROOT", broken_sync):
             out = self.run("upgrade", auth=True, fail=True)
-            assert "插件已注册 2.3.5" in out and "已恢复升级前" in out and self.state() == original
+            assert "插件已注册 2.3.7" in out and "已恢复升级前" in out and self.state() == original
         with patch.object(full_e2e, "ROOT", old):
             assert self.ledger() == ledger
         self.access(a, b, f, v)
@@ -145,27 +153,51 @@ class Migration(Customer):
         assert list(path.parent.iterdir()) == [path]
         mounts = json.loads(docker("inspect", "-f", "{{json .Mounts}}", cid))
         assert any(m["Destination"] == "/etc/caddy" and not m["RW"] for m in mounts)
-        assert cfg["version"] == "2.3.5" and self.ledger() == ledger
+        assert cfg["version"] == "2.3.7" and self.ledger() == ledger
         self.access(a, b, f, v)
         print("PASS old to new, directory bind and previous video, file, token, channel and pricing")
         inode = path.stat().st_ino
         directory = path.parent.stat().st_ino
+        live = self.processes()
+        mark = str(int(time.time()))
         for args in [(), ("--manual",)]:
-            assert "复用现有 Caddy" in self.run("upgrade", *args, auth=not args)
+            backups = set((self.home / "backups").glob("*-upgrade-*.tar"))
+            output = self.run("upgrade", *args, auth=not args)
+            assert "复用现有 Caddy" in output and "复用现有 Resources" in output
+            (online,) = set((self.home / "backups").glob("*-upgrade-*.tar")) - backups
+            self.run("verify", online)
             assert path.stat().st_ino == inode and self.edge() == cid
-        print("PASS two consecutive upgrades, same file and gateway")
+            assert self.processes() == live
+        for item in live.values():
+            history = subprocess.check_output(["docker","logs","--since",mark,item.split()[0]],
+                                              stderr=subprocess.STDOUT)
+            assert b"broken pipe" not in history.lower()
+        print("PASS two upgrades, verified online backups, both PIDs and start times unchanged, no broken pipe")
+        # An error after provisioning must not stop the live service or replace its DB.
+        original = self.state()
+        with patch.object(full_e2e, "ROOT", broken_sync):
+            out = self.run("upgrade", auth=True, fail=True)
+            assert "已恢复升级前" in out and "复用现有 Resources" in out
+        assert self.state() == original and self.processes() == live
+        print("PASS failed online sync rolled back configuration without stopping services")
         with patch.object(full_e2e, "ROOT", changed):
             assert "热加载" in self.run("upgrade", "--manual")
-        assert path.parent.stat().st_ino == directory and self.edge() == cid
+        assert path.parent.stat().st_ino == directory and self.processes() == live
         self.request("/qa-live", a, status=204)
         before = self.state()
         print("PASS hot reload observed via HTTPS, same directory and container")
         with patch.object(full_e2e, "ROOT", bad):
             out = self.run("upgrade", "--manual", fail=True)
             assert "已恢复升级前" in out and self.state() == before, out[-300:]
-        assert self.edge() == cid
+        assert self.processes() == live
         self.request("/qa-live", a, status=204)
         print("PASS failed live route restored previous in-memory response")
+        self.request(f, a, "DELETE")
+        self.request(f, a, status=404)
+        self.run("restore", online)
+        self.access(a, b, f, v)
+        assert self.ledger() == ledger
+        print("PASS online archive recovered deleted file, video and token isolation")
         self.run("restore", tar)
         assert self.edge() == cid
         self.request("/qa-live", a, status=404)

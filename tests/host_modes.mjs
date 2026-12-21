@@ -8,7 +8,10 @@ const url = 'data:text/javascript;base64,' + source.toString('base64');
 const forbid = () => assert.fail('No I/O or request-only helper at registration');
 const old = {hasCapability: () => false};
 const task = {...old, fetch: forbid};
-const current = {...task, attachments: forbid, paramOverride: forbid, media: forbid};
+const current = {...task, attachments: forbid, paramOverride: forbid, media: forbid, mediaText: forbid};
+const guarded = helpers => Object.defineProperties({...helpers}, {
+  attachments: {get: forbid}, paramOverride: {get: forbid},
+});
 const profiles = [
   ['no host metadata', undefined, 'video'],
   ['legacy', old, 'video'],
@@ -16,9 +19,12 @@ const profiles = [
   ['json order', {hasCapability: key => key === 'json-order@1'}, 'images'],
   ['duration', {hasCapability: key => key === 'duration-auto@1'}, 'images'],
   ['task', task, 'images'],
-  ['no attachments', {...current, attachments: undefined}, 'images'],
-  ['no override', {...current, paramOverride: undefined}, 'images'],
-  ['no helpers', {...current, attachments: undefined, paramOverride: undefined}, 'images'],
+  ['no attachments', {...current, attachments: undefined}, 'provider'],
+  ['no override', {...current, paramOverride: undefined}, 'provider'],
+  ['no helpers', {...current, attachments: undefined, paramOverride: undefined}, 'provider'],
+  ['guarded provider', guarded(current), 'provider'],
+  ['guarded tasks', guarded(task), 'images'],
+  ['guarded video', guarded(old), 'video'],
   ['partial backport', {...old, media: forbid}, 'images'],
   ['provider', current, 'provider'],
 ];
@@ -33,7 +39,7 @@ try {
     const provider = expected === 'provider';
     const tasks = expected === 'images';
     assert.equal(p.meta.key, 'meta-muse-video', name);
-    assert.equal(p.meta.version, '2.3.5', name);
+    assert.equal(p.meta.version, '2.3.7', name);
     assert.deepEqual(p.meta.models, tasks ? [model, ...images] : [model], name);
     assert.equal(p.meta.relay?.length ?? 0, provider ? 7 : 0, name);
     assert.equal(!!p.meta.channelConfig, provider, name);

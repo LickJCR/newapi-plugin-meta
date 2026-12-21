@@ -24,7 +24,7 @@ case "$(git -C "$NEW_API_SOURCE" rev-parse HEAD)" in
 esac
 test -z "$(git -C "$NEW_API_SOURCE" status --porcelain)"
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/check" "$tmp/usage.json" "$tmp/https.json" "$tmp/images.json" "$tmp/without.js"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/check" "$tmp/usage.json" "$tmp/https.json" "$tmp/images.json" "$tmp/relay-images.json" "$tmp/without.js"; rmdir "$tmp"' EXIT
 (cd "$NEW_API_SOURCE" && go build -mod=readonly -o "$tmp/check" "$ROOT/tests/verify.go")
 python3 -B tests/catalog_cases.py
 python3 -B tests/usage_cases.py > "$tmp/usage.json"
@@ -38,6 +38,8 @@ for suite in tests/fixture.json "$tmp/usage.json" "$tmp/https.json"; do
 done
 if [ "$mode" = provider ]; then
   "$tmp/check" test plugin.js --fixture tests/catalog-fixture.json
+  python3 -B tests/image_cases.py --relay > "$tmp/relay-images.json"
+  "$tmp/check" test plugin.js --fixture "$tmp/relay-images.json"
 elif [ "$mode" = images ]; then
   "$tmp/check" test plugin.js --fixture "$tmp/images.json"
 fi
@@ -45,8 +47,9 @@ if [ "$mode" = provider ]; then
   for missing in attachments paramOverride both; do
     echo "Testing the main upload without $missing"
     python3 -B tests/image_gateway.py mask "$missing" > "$tmp/without.js"
-    EXPECT_META_MODE=images "$tmp/check" routes "$tmp/without.js"
-    "$tmp/check" test "$tmp/without.js" --fixture "$tmp/images.json"
+    EXPECT_META_MODE=provider "$tmp/check" routes "$tmp/without.js"
+    "$tmp/check" test "$tmp/without.js" --fixture tests/catalog-fixture.json
+    "$tmp/check" test "$tmp/without.js" --fixture "$tmp/relay-images.json"
   done
 fi
 test -z "$(git -C "$NEW_API_SOURCE" status --porcelain)"

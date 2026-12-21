@@ -49,12 +49,15 @@ print(json.dumps([r.status,payload]))
 
 
 def masked(src, missing=("attachments", "paramOverride")):
-    # Mask just the feature probes in a temporary upload. No gateway modifications.
-    for name in missing:
-        expr = "typeof utils." + name
-        assert src.count(expr) == 1
-        src = src.replace(expr, "typeof undefined")
-    return src
+    # A test-only host surface for registration. The real hooks stay intact.
+    signature = "function hostMode() {"
+    assert src.count(signature) == 1 and all(name not in src for name in missing)
+    return src.replace(signature, f"""const testHost=utils;
+{signature}
+  const utils=Object.create(null);
+  for(const k of Object.keys(testHost)) {{
+    if(!{json.dumps(missing)}.includes(k)) utils[k]=testHost[k];
+  }}""")
 
 
 class ImageGateway(Customer):
@@ -75,15 +78,14 @@ class ImageGateway(Customer):
             source = masked(source)
         with closing(self.admin()) as client:
             client.login(self.auth)
-            client.activate(source, ("2.3.3" if old_233 else "2.3.2") if previous else "2.3.5")
+            client.activate(source, ("2.3.3" if old_233 else "2.3.2") if previous else "2.3.7")
             record = client.plugin()
             digest = hashlib.sha256(source.encode()).hexdigest()
             assert record["source_hash"] == digest
             meta = record["meta"]
             tasks = not meta.get("relay")
             assert tasks == (
-                simulate_missing
-                or self.stock == STOCK["47"]
+                self.stock == STOCK["47"]
                 or (bool(previous) and not old_233 and self.stock == STOCK["51"])
             )
             self.tasks = tasks
@@ -203,7 +205,7 @@ class ImageGateway(Customer):
         source = (ROOT / "plugin.js").read_text()
         with closing(self.admin()) as c:
             c.login(self.auth)
-            c.activate(source, "2.3.5")
+            c.activate(source, "2.3.7")
             self.tasks = not c.plugin()["meta"].get("relay")
             assert self.tasks == (self.stock == STOCK["47"])
             assert saved == snapshot()

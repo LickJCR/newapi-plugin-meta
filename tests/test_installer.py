@@ -1,6 +1,7 @@
 """Offline safeguards for the isolated Meta Resources installer."""
 
 import hmac
+import http.client
 import io
 import json
 import os
@@ -16,6 +17,7 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "deploy/full"))
 import edge
+import manage
 from archive import DB, KEY, sha, snapshot, unpack, validate, write
 from edge import LABEL, check_cfg, check_name, network, owned, render, snippets, verify_host_bridge
 from manage import locked, preview_receipts, verify_release, playback_diagnosis
@@ -73,6 +75,76 @@ class Offline(unittest.TestCase):
         self.assertEqual(m["counts"]["files"], 1)
         self.assertEqual((self.target / KEY).stat().st_mode & 0o777, 0o600)
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_online_backup_is_verified_before_publish(self):
+        self.seed()
+        (self.root / "site.json").write_text(json.dumps(self.cfg))
+        db = self.data / DB
+        with closing(sqlite3.connect(db)) as writer:
+            writer.execute("PRAGMA journal_mode=WAL")
+            writer.execute("INSERT INTO files VALUES (1)")
+            writer.commit()
+            def copy(dst):
+                with closing(sqlite3.connect(dst)) as out:
+                    writer.backup(out)
+                writer.execute("INSERT INTO files VALUES (2)")
+                writer.commit()
+            path = snapshot(self.root, self.cfg, "upgrade", online=copy)
+            self.assertEqual(writer.execute("SELECT count(*) FROM files").fetchone(), (2,))
+        _, manifest = unpack(path, self.target, self.cfg["site"])
+        self.assertEqual(manifest["counts"]["files"], 1)
+        self.assertEqual(manifest["format"], 1)
+
+    def test_online_failure_does_not_publish(self):
+        self.seed()
+        (self.root / "site.json").write_text(json.dumps(self.cfg))
+        def truncated(dst):
+            dst.write_bytes(b"SQLite")
+        def changed(dst):
+            dst.write_bytes((self.data / DB).read_bytes())
+            (self.data / KEY).write_bytes(os.urandom(32))
+        for write_copy in (truncated, changed):
+            with self.assertRaises((ValueError, sqlite3.DatabaseError)):
+                snapshot(self.root, self.cfg, "upgrade", online=write_copy)
+            self.assertEqual(list((self.root / "backups").iterdir()), [])
+
+    def test_probe_drains_all_four_responses_including_denials(self):
+        replies = []
+        for status, data in ((200, b'{"success":true}'), (200, b'x' * 16027),
+                             (401, b'unauthorized'), (404, b'not found')):
+            sock = Mock()
+            sock.makefile.return_value = io.BytesIO(
+                f"HTTP/1.1 {status} test\r\nContent-Length: {len(data)}\r\n\r\n".encode() + data)
+            response = http.client.HTTPResponse(sock)
+            response.begin()
+            replies.append(response)
+        with patch("manage.http.client.HTTPConnection") as client:
+            client.return_value.getresponse.side_effect = replies
+            manage.probe(self.cfg, self.root)
+        self.assertEqual([r.length for r in replies], [0] * 4)
+
+    def test_probe_limits_and_truncation(self):
+        for size, payload in [(20, b"truncated"), (None, b"x" * ((1 << 20) + 1)), (1 << 22, b"")]:
+            r = Mock(length=size)
+            r.read.return_value = payload
+            with self.assertRaises(ValueError):
+                manage.probe_body(r)
+
+    def test_reuse_excludes_gateway_but_checks_data_and_actual_runtime(self):
+        spec = edge.compose_spec(self.root, self.cfg, "test")
+        (self.root / "compose.json").write_text(json.dumps(spec))
+        stamp = dict(service=manage.service_config(spec), build="a", image="original")
+        self.cfg["resource_record"] = stamp
+        spec["services"]["edge"]["image"] = "changed"
+        with patch("manage.docker", return_value="healthy"), patch("manage.resource_record") as inspect:
+            inspect.return_value = stamp
+            self.assertTrue(manage.reusable(self.root, self.cfg, "test", spec, "a"))
+            self.assertFalse(manage.reusable(self.root, self.cfg, "test", spec, "b"))
+            inspect.return_value = dict(stamp, image="changed")
+            with self.assertRaisesRegex(ValueError,"漂移"):
+                manage.reusable(self.root, self.cfg, "test", spec, "a")
+            spec["services"]["resources"]["environment"]["META_PLAYBACK"] = "off"
+            self.assertFalse(manage.reusable(self.root, self.cfg, "test", spec, "a"))
 
     def test_wrong_site(self):
         self.seed()
@@ -442,7 +514,7 @@ class Offline(unittest.TestCase):
     def test_release(self):
         version, digest = verify_release()
         self.assertRegex(version, r"^\d+\.\d+\.\d+$")
-        self.assertEqual(len(digest), 12)
+        self.assertEqual(len(digest), 64)
 
 
 if __name__ == "__main__":

@@ -424,18 +424,9 @@ def candidate(root, cfg, repo):
     return body
 
 
-def artifacts(root, cfg, repo, image, body):
-    folder = root / "runtime"
-    folder.mkdir(exist_ok=True)
+def compose_spec(root, cfg, image):
+    """Render the desired topology without touching the running site's files."""
     gateway = root / "edge-config"
-    gateway.mkdir(mode=0o700, exist_ok=True)
-    changed = write(gateway / "Caddyfile", body)
-    cfg["edge_sha256"] = hashlib.sha256(body.encode()).hexdigest()
-    print("入口配置已更新" if changed else "入口配置未变，保留原文件")
-    write(folder / "plugin.js", (repo / "plugin.js").read_bytes())
-    if cfg["mode"] == "proxy":
-        snippets(cfg, folder)
-        snippets(cfg, folder, bridge=True)
     site = cfg["site"]
     shared = dict(
         restart="unless-stopped", labels={LABEL: site}, security_opt=["no-new-privileges:true"]
@@ -487,9 +478,6 @@ def artifacts(root, cfg, repo, image, body):
     if cfg.get("host_bridge"):
         link = root / "config" / "meta-link"
         require(not link.is_symlink(), "私有套接字目录不能是软链接")
-        link.mkdir(exist_ok=True)
-        os.chown(link, 0, 65532)
-        link.chmod(0o750)
         # Only the official gateway uses the host network. Resources never joins the database network.
         edge.pop("ports")
         edge.pop("networks")
@@ -503,7 +491,28 @@ def artifacts(root, cfg, repo, image, body):
         res["environment"].update(NEW_API_URL="http://newapi", NEW_API_SOCKET="/run/link/newapi.sock")
         res["volumes"].append(str(link) + ":/run/link:ro")
     probe_mount(cfg, res, networks)
-    dump(root / "compose.json", dict(services=dict(resources=res, edge=edge), networks=networks))
+    return dict(services=dict(resources=res, edge=edge), networks=networks)
+
+
+def artifacts(root, cfg, repo, spec, body, *, reuse=False):
+    folder = root / "runtime"
+    folder.mkdir(exist_ok=True)
+    gateway = root / "edge-config"
+    gateway.mkdir(mode=0o700, exist_ok=True)
+    changed = write(gateway / "Caddyfile", body)
+    cfg["edge_sha256"] = hashlib.sha256(body.encode()).hexdigest()
+    print("入口配置已更新" if changed else "入口配置未变，保留原文件")
+    write(folder / "plugin.js", (repo / "plugin.js").read_bytes())
+    if cfg["mode"] == "proxy":
+        snippets(cfg, folder)
+        snippets(cfg, folder, bridge=True)
+    if cfg.get("host_bridge") and not reuse:
+        link = root / "config" / "meta-link"
+        require(not link.is_symlink(), "私有套接字目录不能是软链接")
+        link.mkdir(exist_ok=True)
+        os.chown(link, 0, 65532)
+        link.chmod(0o750)
+    dump(root / "compose.json", spec)
     compose(root, cfg, "config", "-q")
 
 

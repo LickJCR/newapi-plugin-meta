@@ -40,11 +40,12 @@ const STANDARD = [
 // An indistinguishable legacy runtime must still be able to load video tasks.
 function hostMode() {
   if(typeof utils==="undefined" || !utils) return "video";
-  const attachments=typeof utils.attachments==="function";
-  const override=typeof utils.paramOverride==="function";
-  if(attachments && override) return "provider";
-  if(attachments || override || typeof utils.fetch==="function" ||
-    typeof utils.media==="function" || typeof utils.mediaText==="function") return "images";
+  // Stock rc.50 introduced the media pair with provider relay. A backport
+  // can expose the same relay without the optional request helpers.
+  const media=typeof utils.media==="function";
+  const mediaText=typeof utils.mediaText==="function";
+  if(media && mediaText) return "provider";
+  if(media || mediaText || typeof utils.fetch==="function") return "images";
   if(typeof utils.hasCapability==="function") {
     for(const name of ["json-order@1","duration-auto@1"]) {
       try { if(utils.hasCapability(name)===true) return "images"; }
@@ -74,7 +75,7 @@ const providerMeta = providerHost ? {
     STANDARD.map(([path,models])=>({incoming_path:path,upstream_path:path,models,converter:"plugin"}))),
 } : {};
 export const meta = {
-  apiVersion: 1, key: "meta-muse-video", version: "2.3.5",
+  apiVersion: 1, key: "meta-muse-video", version: "2.3.7",
   name: "Meta", author: {name: "Muse integration"},
   description: providerHost ? {en:"Meta relay and video tasks. Choose priced models from the live catalog. Voice models are catalog only.",zh:"自动识别为转发模式。支持动态目录、文字、图片和视频。语音仅展示。"} :
     imageTasks ? {en:"Meta video and synchronous image tasks. Set per-model task prices.",zh:"自动识别为图片与视频任务模式。图片按张、视频按秒配置任务价格。"} :
@@ -212,6 +213,30 @@ function searchCount(items) {
 function searchTools(count,preview) {
   return {web_search:preview?0:count,web_search_preview:preview?count:0};
 }
+const IMAGE_TOOLS=["enable_image_search","enable_web_search","enable_shell"];
+function imageFormat(value) {
+  const fmt=typeof value==="string"?value.toLowerCase():"";
+  if(fmt==="jpg") return "jpeg";
+  return ["png","jpeg","webp"].includes(fmt)?fmt:"";
+}
+// SDK multipart uses one field per boolean. Only consume the three named
+// edit flags. The relay sends a JSON form part, tasks send a JSON object.
+function editTools(fields) {
+  const prefix="tool_enablement[";
+  let tools;
+  for(const field of Object.keys(fields)) {
+    if(!field.startsWith(prefix)) continue;
+    const name=field.slice(prefix.length,-1);
+    check(field.endsWith("]") && IMAGE_TOOLS.includes(name),"Unsupported tool_enablement field");
+    check(!has(fields,"tool_enablement"),"Conflicting tool_enablement fields");
+    const v=fields[field];
+    check(v==="true" || v==="false","Expected a single boolean tool_enablement value");
+    if(!tools) tools={};
+    tools[name]=v==="true";
+    delete fields[field];
+  }
+  return tools;
+}
 function imageRequest(req) {
   check(IMAGE_MODELS.includes(req.model),"Unknown image model");
   // Image 2 refuses stream=true. Fetch one ordinary reply and emit only
@@ -226,14 +251,24 @@ function imageRequest(req) {
       seen[f.field]=n+1;
       return {field:f.field,from:n ? f.field+"#"+n : f.field};
     });
-    out.form={fields:Object.assign({},req.form.fields),files};
+    out.form={fields:Object.assign(Object.create(null),req.form.fields),files};
+    const tools=editTools(out.form.fields);
+    if(tools) out.form.fields.tool_enablement=JSON.stringify(tools);
     if(bridge) out.form.fields.stream="false";
   } else {
     check(object(req.body),"Image JSON expected");
     out.body=Object.assign({},req.body);
     if(bridge) out.body.stream=false;
   }
-  if(bridge) delete (out.body || out.form.fields).partial_images;
+  const fields=out.body || out.form.fields;
+  if(has(fields,"output_format")) {
+    const fmt=imageFormat(fields.output_format);
+    // convertRequest exceptions become host 500s. Leave invalid values for
+    // Meta's 400 and only restore the public field name on that response.
+    if(fmt) fields.output_format=fmt;
+    else out.state.invalidImageFormat=true;
+  }
+  if(bridge) delete fields.partial_images;
   return out;
 }
 function imageResponse(ctx,raw) {
@@ -356,6 +391,8 @@ function recoverCatalog(state,newIDs) {
 function relayConvertResponse(ctx,resp) {
   const test=ctx && ctx.path===TEST_PATH && ctx.state && ctx.state.testCatalog===true;
   if(ctx && !test && [TEST_PATH,"/v1/messages",RESPONSES,GENERATE,EDIT].includes(ctx.path)) {
+    if(resp.status===400 && ctx.state && ctx.state.invalidImageFormat)
+      return {error:{status:400,code:"invalid_value",type:"invalid_request_error",message:"Invalid output_format"}};
     if(resp.status<200 || resp.status>=300) return relayFailure(resp.status,resp.body);
     if(ctx.path!==RESPONSES && ctx.state && ctx.state.image) return imageResponse(ctx,resp.body);
     if(ctx.state && ctx.state.search) {
@@ -887,13 +924,19 @@ function imageTaskBody(ctx,raw,files,action,ingress) {
   if(out.response_format===undefined) out.response_format=second?"b64_json":"url";
   check(out.response_format==="b64_json" || (!second && out.response_format==="url"),"Use b64_json for Muse Image 2");
   check(out.size===undefined || (typeof out.size==="string" && /^(auto|[1-9]\d{0,4}x[1-9]\d{0,4})$/.test(out.size)),"Invalid image size");
-  check(out.output_format===undefined || ["webp","png","jpeg"].includes(out.output_format),"Invalid output format");
+  if(has(out,"output_format")) {
+    out.output_format=imageFormat(out.output_format);
+    check(out.output_format,"Invalid output_format");
+  }
   check(out.safety_identifier===undefined || (typeof out.safety_identifier==="string" && /^[a-zA-Z0-9_-]{1,64}$/.test(out.safety_identifier)),"Invalid safety_identifier");
-  if(second) for(const k of ["temperature","tool_enablement","reasoning_strength","moderation","user"])
+  if(second) for(const k of ["temperature","reasoning_strength","moderation","user"])
     check(!has(out,k),"Unsupported Image 2 field: "+k);
   if(out.tool_enablement!==undefined) {
-    requireFields(out.tool_enablement,["enable_image_search","enable_web_search","enable_shell"]);
-    for(const k of Object.keys(out.tool_enablement)) check(typeof out.tool_enablement[k]==="boolean","Expected boolean tool choice");
+    requireFields(out.tool_enablement,IMAGE_TOOLS);
+    for(const k of Object.keys(out.tool_enablement)) {
+      check(typeof out.tool_enablement[k]==="boolean","Expected boolean tool choice");
+      check(!second || !out.tool_enablement[k],"Unsupported Image 2 field: tool_enablement");
+    }
   }
   if(out.temperature!==undefined) check(typeof out.temperature==="number" && out.temperature>=0 && out.temperature<=2,"Invalid temperature");
   const refs=[];
@@ -951,10 +994,19 @@ const imageProtocol={
     check(ctx.operation==="generate" || ctx.operation==="edit","Unsupported image operation");
     const action=ctx.operation==="edit"?"image_edit":"image_generation";
     const raw=b.kind==="json"?b.value:{};
-    if(b.kind==="multipart") for(const k of Object.keys(b.fields||{})) {
-      const values=b.fields[k];
-      check(IMG_FIELDS.includes(k) && values.length===1,"Unsupported or repeated image field");
-      raw[k]=["temperature","tool_enablement","images"].includes(k)?parseJSON(values[0]):values[0];
+    if(b.kind==="multipart") {
+      const fields=Object.create(null);
+      for(const k of Object.keys(b.fields||{})) {
+        const values=b.fields[k];
+        check(Array.isArray(values) && values.length===1,"Unsupported or repeated image field");
+        fields[k]=values[0];
+      }
+      const tools=ctx.operation==="edit" && editTools(fields);
+      if(tools) raw.tool_enablement=tools;
+      for(const k of Object.keys(fields)) {
+        check(IMG_FIELDS.includes(k),"Unsupported or repeated image field");
+        raw[k]=["temperature","tool_enablement","images"].includes(k)?parseJSON(fields[k]):fields[k];
+      }
     }
     return {kind:"submit",model:ctx.model,action,requestBody:imageTaskBody(ctx,raw,b.files||[],action,true)};
   },

@@ -1,10 +1,12 @@
 # New API Plugin for Meta
 
-**New API Meta 接入插件 · v2.3.5**　[唯一安装文件 plugin.js](plugin.js) · [查看识别结果](docs/compatibility.md) · [完整版安装教程](docs/full-install.md) · [升级与回退](docs/upgrade.md) · [验收记录](docs/verification.md)
+**New API Meta 接入插件 · v2.3.7**　[唯一安装文件 plugin.js](plugin.js) · [查看识别结果](docs/compatibility.md) · [完整版安装教程](docs/full-install.md) · [升级与回退](docs/upgrade.md) · [验收记录](docs/verification.md)
 
 原版 rc.53 的三种方案共用一个 `plugin.js`，都保留原版 New API 的账号、令牌、渠道、分组、计费和日志，无需改源码或定制镜像。部署由站长完成。**如果你只拿到了站内 Key，直接看[客户端怎么填](#选择客户端地址)**。
 
 **所有版本都下载同一个 [plugin.js](plugin.js)。** 在「插件 → 已安装 → 上传插件」激活 Meta 后，看插件说明里的识别结果。无需先查 New API 版本，也无需运行脚本。下方三种部署方案以 rc.53 转发模式为例。
+
+**2.3.7 已包含 2.3.6 的图片修复。** 两款图片接受 `JpG` 等混合大小写，编辑时可直接使用 [Python SDK 的工具参数](docs/usage.md#图片格式与-python-sdk-编辑)。完整版首次更新会替换旧版 Resources。之后再执行[一键升级](docs/full-install.md#升级)，若配置和运行环境未变，Caddy 和 Resources 都继续运行，仍会自动生成并校验资源备份。
 
 | 插件说明显示的模式 | 站长下一步 |
 |---|---|
@@ -12,7 +14,7 @@
 | 图片与视频任务模式 | 按需添加 `muse-image-1.0`、`muse-image-2.0` 和 `muse-video-2.0`，按[任务定价](docs/compatibility.md)设置图片张数和视频秒数 |
 | 仅视频模式 | 只添加 `muse-video-2.0`，按[视频教程](docs/compatibility.md#原版-rc47-的视频检查)设置秒数及检查权限 |
 
-识别的是宿主插件接口。上游 Key 权限、客户能用哪些模型、分组和价格仍由站长设置。若从 2.3.2 的任务模式升级后显示转发模式，请核对[图片定价切换](docs/upgrade.md)。
+识别的是宿主插件接口。上游 Key 权限、客户能用哪些模型、分组和价格仍由站长设置。若升级后从图片任务模式变为转发模式，请核对[图片定价切换](docs/upgrade.md)。
 
 ## 三种方案怎么选
 
@@ -75,7 +77,7 @@
 ### 安装与配置
 
 1. **保存插件。** 打开当前版本的 [plugin.js](plugin.js)。在 GitHub 可点右上角「Download raw file」。如果浏览器显示代码，选择「另存为」，文件名用 `plugin.js`。核对[文件摘要](SHA256SUMS)。无需把文件放进 Docker。
-2. **上传并启用。** 用超级管理员登录，进入「插件」`/task-plugins`，确认「启用插件」已打开，点「已安装 → 上传插件」，选择文件并上传。若未自动激活，启用并激活 **Meta 2.3.5**，确认标识为 `meta-muse-video`，状态已注册。
+2. **上传并启用。** 用超级管理员登录，进入「插件」`/task-plugins`，确认「启用插件」已打开，点「已安装 → 上传插件」，选择文件并上传。若未自动激活，启用并激活 **Meta 2.3.7**，确认标识为 `meta-muse-video`，状态已注册。
 3. **接入官方渠道。** 进入「渠道」`/channels` →「创建渠道」，搜索并选择 **Meta**，按下表填写并保存。第一次建议只开 `muse-video-2.0`。已有 Meta 官方渠道时，直接编辑原渠道。
 4. **先定价，再分发。** 打开「系统设置 → 计费与支付 → 模型定价」，按[视频计费示例](#视频怎么收费)填模型表达式和插件覆盖项，另设零价检查。开放文字、图片或工具前，逐项核对[模型和工具价格](docs/billing.md)。
 5. **检查后交给客户。** 启用渠道，按[检查连接](#检查连接)验证目录。客户在主站「API 密钥」`/keys` →「创建 API 密钥」，等待分组选项加载完，选好分组和额度，核对名称再点「保存更改」，再查看或复制站内 Key。把主站地址和模型名交给客户，官方 Key 留在后台。
@@ -333,8 +335,8 @@ tier("720p", (u("seconds") + u("input_video_seconds")) * 0.08)
 
 | 现象 | 优先检查 |
 |---|---|
-| 上传提示未知字段 `channelConfig` | 确认下载的是 2.3.5 的根目录文件，核对[宿主兼容表](docs/compatibility.md) |
-| 上传提示未知字段 `upstreamError` 或只能用视频 | 2.3.5 不再声明该可选字段。若只显示视频，请核对[宿主能力](docs/compatibility.md) |
+| 上传提示未知字段 `channelConfig` | 确认下载的是 2.3.7 的根目录文件，核对[宿主兼容表](docs/compatibility.md) |
+| 上传提示未知字段 `upstreamError` 或只能用视频 | 2.3.7 不声明该可选字段。若只显示视频，请核对[宿主能力](docs/compatibility.md) |
 | 官方目录偶尔为空或少了视频 | 保存并重开渠道，确认团队、Key、模型权限和出口。不要用空结果覆盖已有勾选 |
 | 目录能读取，生成却返回 HTTP 402 | 核对 [Meta 团队账单](docs/error-handling.md)。目录通过只验证了当前目录访问。主站标准视频接口的详细提示需同步更新已有 Resources |
 | 后台可见，客户的 `/v1/models` 没有 | 检查模型是否已加入并保存、渠道启用、分组、令牌白名单及价格 |

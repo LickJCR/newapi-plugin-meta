@@ -2,6 +2,20 @@
 
 隔离测试只用合成输入。`samples` 是通过测试画面和合成声音生成的 4 秒 H.264/AAC 视频、PNG 和 WAV，不能用于证明生成质量。不要把真实 Key 放进此目录。
 
+## 2.3.7 免重启与在线备份
+
+在独立工作目录按下方入口迁移步骤运行两套完整版演练。先执行以下检查。
+
+```bash
+node tests/host_modes.mjs
+python3 -B -m unittest discover -s tests
+(cd resources && go test -count=1 -race ./... && go vet ./...)
+```
+
+`edge_upgrade.py` 比较两次重复升级前后 Caddy、Resources 的容器 ID、PID、启动时间和重启计数。检查每一份在线包和本轮日志，注入同步失败后再核对进程和路由。删除模拟文件并从在线包恢复，复测历史、文件、密钥隔离和旧版备份。真实站点只在独立临时目录复核归档，切勿覆盖线上数据库做演练。
+
+`resources/snapshot_test.go` 在持续写入的 WAL 数据库上反复生成快照，并从独立文件验证内容与完整性。入口探测的异常响应、超长和截断用例见 `test_installer.py`。
+
 ## 2.3.5 入口迁移回归
 
 在完整 Git 检出中使用下方完整版演练的隔离环境。不要在生产数据目录运行。需要能从本地 Git 读取 `6e65854`，浅克隆先补齐该提交。以下测试不会连接 Meta 官方。
@@ -230,11 +244,11 @@ QA_SIMULATOR=isolated python3 -Bu tests/full_e2e.py
 准备未修改的 [New API 源码](https://github.com/QuantumNous/new-api)，版本选 v1.0.0-rc.38 至 rc.53 之间的任一已发布标签，及其要求的 Go 环境、Python 3。将 `NEW_API_SOURCE` 指向该检出目录。执行 `sh scripts/check.sh`。第一次构建可能拉取 Go 依赖。测试工具在临时目录构建，结束后清除，脚本前后确认原版工作树无修改。
 
 - [verify.go](verify.go) 是本项目的测试入口，引用原版运行时，仓库不包含宿主源码。
-- `fixture.json` 覆盖 125 个视频和任务钩子用例。`catalog_cases.py` 生成 151 个目录、目标校验、错误、凭据隔离、搜索与图片用例，生成物为 `catalog-fixture.json`。
+- `fixture.json` 覆盖 125 个视频和任务钩子用例。`catalog_cases.py` 生成 167 个目录、目标校验、错误、凭据隔离、搜索与图片用例，生成物为 `catalog-fixture.json`。
 - [usage_cases.py](usage_cases.py) 另生成 39 个用量优先级、独立回退、非法输入、状态及响应白名单用例。本版[离线和隔离摘要](evidence/usage-210.txt)按宿主分段。
 - [离线结果](evidence/offline.txt) 记录 2.0.2。2.0.3 的双版本结果见[兼容性验证](../docs/history/22-原版rc47兼容修复.md)。
 
-同一个安装文件在 16 个版本检查字段、路由注册和撤销。共用 125 项基础、39 项用量、112 项 HTTP(S) 与错误用例。rc.38 至 rc.41 保守启用视频。rc.42 至 rc.49 另测 79 项图片任务。rc.50 至 rc.53 另测 167 项转发与目录用例，并分别模拟缺少任一个或两个辅助函数，每种再测 79 项图片任务。运行 `node tests/host_modes.mjs` 用同一份 JS 字节检查 11 组全局工具环境。
+同一个安装文件在 16 个版本检查字段、路由注册和撤销。共用 125 项基础、39 项用量、112 项 HTTP(S) 与错误用例。rc.38 至 rc.41 保守启用视频。rc.42 至 rc.49 另测 126 项图片任务。rc.50 至 rc.53 另测 167 项转发与目录用例和 36 项图片转发用例，并分别模拟缺少任一个或两个辅助函数，每种重新检查转发和图片。运行 `node tests/host_modes.mjs` 用同一份 JS 字节检查 14 组全局工具环境，含禁止读取两个属性的环境。
 
 ### 复测两个图片模型和 HTTP 素材
 
@@ -248,7 +262,7 @@ QA_SIMULATOR=isolated python3 -Bu tests/image_gateway.py 51 --simulate-missing
 QA_SIMULATOR=isolated python3 -Bu tests/image_gateway.py 53 --simulate-missing
 ```
 
-`--simulate-missing` 只替换临时上传中的特性探测，仍用官方二进制。前三组都读取根目录的原始文件，并验证后台回读摘要。另可在以上命令的版本号后追加 `--upgrade-from /path/to/old/plugin.js` 测试升级。仅接受已记录摘要的历史 2.3.2 文件，rc.51 用当时的任务版，rc.47 和 rc.53 用当时的通用版。可加环境变量 `QA_SPLIT_IMAGE_PRICES=1` 测试升级前分开设置普通及任务表达式。日常安装与测试不需要旧文件。[测试明细](evidence/host-modes-233.txt) · [限制](../docs/history/46-单文件自动识别.md)
+`--simulate-missing` 只在临时上传的识别函数内提供缺少两个辅助函数的工具集合，仍用官方二进制。2.3.7 的 rc.51、rc.53 模拟组应继续注册转发模式。前三组都读取根目录的原始文件，并验证后台回读摘要。另可在以上命令的版本号后追加 `--upgrade-from /path/to/old/plugin.js` 测试升级。仅接受已记录摘要的历史 2.3.2 文件，rc.51 用当时的任务版，rc.47 和 rc.53 用当时的通用版。可加环境变量 `QA_SPLIT_IMAGE_PRICES=1` 测试升级前分开设置普通及任务表达式。日常安装与测试不需要旧文件。[测试明细](evidence/host-modes-233.txt) · [限制](../docs/history/46-单文件自动识别.md)
 
 2.3.4 加入模拟上游 402 的检查。转发模式分别请求 Chat、Messages、Responses、图片生成和编辑的普通与流式 HTTP 错误。核对无内部链接、无净扣额，再核对成功 Chat 和 Messages 的流式扣费。旧任务模式只验证增强视频的 402。可从本地 Git 取出旧文件后复测升级。
 
@@ -332,7 +346,7 @@ node tests/caddy-compatibility.mjs
 仅限一次性隔离栈。请先阅读[第 32 章](../docs/history/32-独立SQLite与逐用户隔离.md)和[安装与迁移](../docs/resources.md)。这里的账号、主机、站点和令牌全部为测试夹具。
 
 1. 在 `resources` 执行 `go mod verify`、`go test -race ./...` 和 `go vet ./...`。Go 用例覆盖单把和批量绑定、旧令牌补绑、并发去重、密钥配对、只读路由、丢失数据库、跨 Key 读取和引用、历史日志缺失与冲突、重跑同步、成员权限、无关模型透传及导入回滚。
-2. 在根目录执行 `docker build -t local/newapi-meta-resources:2.3.5 resources` 和 `docker compose -f deploy/resources/compose.yaml config -q`。用 `caddy adapt --config deploy/resources/Caddyfile.example --adapter caddyfile --validate` 校验入口。宿主网络模式另校验 `host-bridge.Caddyfile` 与覆盖文件。独立的测试 Docker 私网只连接资源服务、New API、测试入口，禁止解析生产上游。另让原版 rc.53 通过测试专用网络连接 PostgreSQL 和项目的 TLS 模拟上游。不要让资源服务获得 PostgreSQL 凭据。
+2. 在根目录执行 `docker build -t local/newapi-meta-resources:2.3.7 resources` 和 `docker compose -f deploy/resources/compose.yaml config -q`。用 `caddy adapt --config deploy/resources/Caddyfile.example --adapter caddyfile --validate` 校验入口。宿主网络模式另校验 `host-bridge.Caddyfile` 与覆盖文件。独立的测试 Docker 私网只连接资源服务、New API、测试入口，禁止解析生产上游。另让原版 rc.53 通过测试专用网络连接 PostgreSQL 和项目的 TLS 模拟上游。不要让资源服务获得 PostgreSQL 凭据。
 3. 建立两位测试用户，第一位创建两把可调用视频的令牌，第二位创建一把。为原版配置已定价的模拟 Meta 视频渠道、两个测试域名。可保留旧请求处理实例。第二位用户的令牌先经主站查看一次完成绑定。先用第一位用户两把令牌分别在原版提交一条合成的四秒文生视频，待成功后通过站长同步历史。
 4. 旧版测试表用[2.2 版本](https://github.com/LickJCR/newapi-plugin-meta/blob/v2.2.0/resources/schema.sql)的临时私有表结构。导入演练数据为第一位用户的文件 `file-123456789012345678901234`、两位成员都可复用文件的项目 `demo`、一条对该文件的分享。按[迁移手册](../docs/resource-migration.md)导出并导入。站内资源模式初始为账号级。
 5. 在隔离测试 Caddy 将主站 `gateway.example.com` 和兼容站 `meta.example.com` 绑定到同一回环 HTTP 端口，仅走本机测试。给 [resource_isolation.py](resource_isolation.py) 注入 `QA_SIMULATOR=isolated`、`QA_CADDY_PORT`、两把同账号令牌 `QA_OWNER` 和 `QA_ROTATED`、另一账号的 `QA_OTHER`、数字 ID `QA_UID` 和 `QA_OTHER_UID`、临时站长会话 `QA_DASHBOARD`。令牌含站内 Key 前缀，站长会话不含 Bearer。执行 `python3 -B tests/resource_isolation.py`。脚本会进行模拟编辑及续写、切换策略并清理本轮上传文件，不接触 SQL。

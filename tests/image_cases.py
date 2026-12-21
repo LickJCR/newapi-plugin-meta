@@ -1,8 +1,10 @@
-"""Generate offline fixtures for the task-image path using the official Go plugin host."""
+"""Generate offline image fixtures for task and provider hosts."""
 
 import json
+import sys
 
 cases = []
+relay = []
 decode = "protocols/openai_image/decodeRequest"
 render = "protocols/openai_image/render"
 base = "https://api.meta.ai"
@@ -27,6 +29,13 @@ def job(fields, action="image_generation"):
     return dict(kind="submit", action=action, model=model, requestBody=fields)
 
 
+def convert(label, op, req, result, hook="convertRequest", **context):
+    path = "/v1/images/" + op
+    row = dict(name=model + " " + label, hook=hook, args=[dict(path=path, **context), req])
+    row["expectedError" if isinstance(result, str) else "expected"] = result
+    relay.append(row)
+
+
 for model in ("muse-image-1.0", "muse-image-2.0"):
     v2 = model.endswith("2.0")
     body = dict(model=model, prompt="A paper flower")
@@ -42,6 +51,28 @@ for model in ("muse-image-1.0", "muse-image-2.0"):
     )
     headers = {"Content-Type": "application/json", "Authorization": "Bearer fixture"}
     case("defaults", decode, [request(body)], job(out))
+    state = dict(image=True, bridge=False)
+    for fmt, expected in [("JPG", "jpeg"), ("JpEg", "jpeg"), ("PnG", "png"), ("weBP", "webp")]:
+        for op in ("generations", "edits"):
+            editing = op == "edits"
+            payload = dict(body, output_format=fmt)
+            result = dict(out, output_format=expected)
+            if editing:
+                payload["images"] = result["images"] = [dict(image_url=image)]
+            case(op + " " + fmt, decode, [request(payload, "edit" if editing else "generate")],
+                 job(result, "image_edit" if editing else "image_generation"))
+            convert(op + " " + fmt, op, dict(model=model, body=payload),
+                    dict(body=dict(payload, output_format=expected), stream=False, state=state))
+    for bad in ["gif", " jpg", "", None, 1, ["jpg"]]:
+        case("invalid format " + str(bad), decode,
+             [request(dict(body, output_format=bad))], "output_format")
+    invalid = dict(state, invalidImageFormat=True)
+    bad_body = dict(body, output_format="gif")
+    convert("invalid format", "generations", dict(model=model, body=bad_body),
+            dict(body=bad_body, stream=False, state=invalid))
+    convert("invalid format 400", "generations", dict(status=400, body="private"),
+            dict(error=dict(status=400, code="invalid_value", type="invalid_request_error",
+                            message="Invalid output_format")), "convertResponse", state=invalid)
     case("ten", decode, [request(dict(body, n=10))], job(dict(out, n=10)))
     case(
         "submit",
@@ -102,7 +133,7 @@ for model in ("muse-image-1.0", "muse-image-2.0"):
         case(
             "no tools",
             decode,
-            [request(dict(body, tool_enablement={}))],
+            [request(dict(body, tool_enablement=dict(enable_shell=True)))],
             "Unsupported Image 2",
         )
     else:
@@ -154,6 +185,37 @@ for model in ("muse-image-1.0", "muse-image-2.0"):
                 method="POST", url=base + "/v1/images/edits", headers=headers, body=edit
             ),
         )
+    tools = dict(enable_web_search=False, enable_image_search=False, enable_shell=not v2)
+    sdk = {f"tool_enablement[{k}]": json.dumps(v) for k, v in tools.items()}
+    encoded = json.dumps(tools, sort_keys=True, separators=(",", ":"))
+    incoming = dict(body, output_format="JpG", **sdk)
+    normalized = dict(body, output_format="jpeg", tool_enablement=encoded)
+    expected_edit = dict(edit, output_format="jpeg", tool_enablement=tools)
+
+    def form_case(label, fields, error=None, relay_error=None):
+        values = {k: v if isinstance(v, list) else [v] for k, v in fields.items()}
+        case(label, decode, [dict(operation="edit", model=model, body=dict(form, fields=values))],
+             error or job(expected_edit, "image_edit"))
+        converted = dict(fields=normalized, files=[dict(field=field, **{"from": field})])
+        convert(label, "edits", dict(model=model, form=dict(fields=fields, files=[file])),
+                relay_error or error or dict(form=converted, state=state, stream=False))
+
+    form_case("SDK edit", incoming)
+    form_case("JSON form field", normalized)
+    case("SDK edit submitted", "buildSubmitRequest",
+         [dict(ctx, action="image_edit", files=[file], requestBody=expected_edit)],
+         dict(method="POST", url=base + "/v1/images/edits", headers=headers, body=expected_edit))
+    form_case("conflict", dict(incoming, tool_enablement=encoded), "Conflicting")
+    for key in ["unknown", "__proto__", "enable_shell][x"]:
+        form_case("unknown " + key, dict(incoming, **{f"tool_enablement[{key}]": "false"}), "Unsupported")
+    form_case("non-boolean", dict(incoming, **{"tool_enablement[enable_shell]": "1"}), "boolean")
+    duplicate = dict(incoming, **{"tool_enablement[enable_shell]": ["true", "false"]})
+    form_case("duplicate", duplicate, "repeated", "boolean")
+    if v2:
+        enabled = dict(incoming, **{"tool_enablement[enable_shell]": "true"})
+        values = {k: [v] for k, v in enabled.items()}
+        case("SDK no shell on Image 2", decode,
+             [dict(operation="edit", model=model, body=dict(form, fields=values))], "tool_enablement")
     case(
         "unbound file",
         "buildSubmitRequest",
@@ -204,4 +266,4 @@ for model in ("muse-image-1.0", "muse-image-2.0"):
         "artifact_not_found",
     )
 
-print(json.dumps(dict(cases=cases)))
+print(json.dumps(dict(cases=relay if "--relay" in sys.argv else cases)))
