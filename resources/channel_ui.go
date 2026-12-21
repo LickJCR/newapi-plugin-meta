@@ -71,6 +71,10 @@ const channelScript = `
     action('验证码同步',()=>act('authorize',{method:'2fa'}));
     action('通行密钥同步',()=>act('authorize',{method:'passkey'}))
    }
+   if(row.status===2&&d.probe&&(row.state==='已封存'||row.historical)){
+    const question=row.historical?'封存这条渠道的独立历史读取权限？':'只授权本站 Resources 使用原渠道凭据检查已有成片并读取真实视频前缀？不会启用渠道。确认旧 Key 仍受信任，泄露或撤销时请保持封存。';
+    action(row.historical?'彻底封存':'退役，仅历史读取',()=>{if(confirm(question))act(row.historical?'seal':'history')})
+   }
    if(row.status===1)action('更换密钥',()=>show(row));
    if([1,2].includes(row.status)){
     const label=row.status===1?'停用':'启用';

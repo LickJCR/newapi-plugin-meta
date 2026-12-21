@@ -9,6 +9,9 @@ from full_e2e import Customer, ROOT, MODEL
 def site(q):
     q.create()
     q.install()
+    # Exercise the same history switch as a full installation. Only the
+    # mock does I/O here. The two-byte probe itself has a Go fixture.
+    q.run("upgrade","--probe-origin","direct",auth=True)
     uid, key, other = q.issue()
     folder = q.folder / "state-meta"
     (folder / "rotation").touch()
@@ -65,6 +68,17 @@ def site(q):
         channels={c["id"]:c for c in admin("list")["channels"]}
         assert channels[row["id"]]["status"]==2 and channels[new]["status"]==1
         assert channels[new]["previous"]==row["id"]
+        oldrow = channels[row["id"]]
+        oldopts = dict(id=row["id"],revision=oldrow["revision"])
+        assert not oldrow["historical"]
+        admin("history",409,id=new,revision=channels[new]["revision"])
+        assert result["probe"]
+        admin("history",**oldopts)
+        historic=next(x for x in admin("list")["channels"] if x["id"]==row["id"])
+        assert historic["historical"] and historic["status"]==2 and base not in json.dumps(historic)
+        admin("seal",**oldopts)
+        assert not next(x for x in admin("list")["channels"] if x["id"]==row["id"])["historical"]
+        print("PASS explicit history grant, active channel rejection, reseal")
         time.sleep(7)
         q.mode(uid,"token")
         def original():

@@ -169,7 +169,7 @@ class Migration(Customer):
         fail_sync(broken_sync)
         with patch.object(full_e2e, "ROOT", broken_sync):
             out = self.run("upgrade", auth=True, fail=True)
-            assert "插件已注册 2.3.11" in out and "已恢复升级前" in out and self.state() == original
+            assert "插件已注册 2.3.12" in out and "已恢复升级前" in out and self.state() == original
         with patch.object(full_e2e, "ROOT", old):
             assert self.ledger() == ledger
         self.access(a, b, f, v)
@@ -182,7 +182,7 @@ class Migration(Customer):
         assert list(path.parent.iterdir()) == [path]
         mounts = json.loads(docker("inspect", "-f", "{{json .Mounts}}", cid))
         assert any(m["Destination"] == "/etc/caddy" and not m["RW"] for m in mounts)
-        assert cfg["version"] == "2.3.11" and self.ledger() == ledger
+        assert cfg["version"] == "2.3.12" and self.ledger() == ledger
         self.access(a, b, f, v)
         print("PASS old to new, directory bind and previous video, file, token, channel and pricing")
         inode = path.stat().st_ino
@@ -208,13 +208,13 @@ class Migration(Customer):
         # stay at their actual versions. Never upload this fixture to a real site.
         fixture = broken_sync / "plugin.js"
         before = hashlib.sha256(fixture.read_bytes()).hexdigest()
-        fixture.write_text(fixture.read_text().replace('version: "2.3.11"', 'version: "2.3.12"'))
+        fixture.write_text(fixture.read_text().replace('version: "2.3.12"', 'version: "2.3.13"'))
         sums = broken_sync / "SHA256SUMS"
         sums.write_text(sums.read_text().replace(before, hashlib.sha256(fixture.read_bytes()).hexdigest()))
         with patch.object(full_e2e, "ROOT", broken_sync):
             out = self.run("upgrade", auth=True, fail=True)
             assert "已恢复升级前" in out and "复用现有 Resources" in out
-            assert "插件已注册 2.3.12" in out and "复用现有 Caddy" in out
+            assert "插件已注册 2.3.13" in out and "复用现有 Caddy" in out
         assert self.state() == original and self.processes() == live
         assert self.ledger() == ledger
         print("PASS failed online sync rolled back configuration without stopping services")

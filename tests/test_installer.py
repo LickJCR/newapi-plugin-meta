@@ -297,6 +297,26 @@ class Offline(unittest.TestCase):
         self.assertIn("索引成功 2", report)
         self.assertNotIn("must-never-leak", report)
 
+    def test_joined_download_receipts(self):
+        leader = dict(id="first", status=206, written=2, result="complete")
+        joined = dict(id="resume", opened_by="first", status=206, written=100, result="complete",
+                      elapsed_ms=1100, wait_data_ms=1020, diagnosis="origin_wait")
+        data = {"downloads": {"recent": [leader, joined]}}
+        record = dict(download_id="first", logger="http.log.access.meta_download_bridge",
+                      duration=1.009, status=200, size=8888, method="GET")
+        manage.download_receipts(json.dumps(record), "bridge", data)
+        self.assertEqual(joined["bridge_ms"], 1009)
+        self.assertNotIn("bridge_bytes", joined)
+        record.update(download_id="resume", logger="http.log.access.preview_compat",
+                      status=206, size=100, duration=1.117)
+        manage.download_receipts(json.dumps(record), "compat", data)
+        self.assertEqual((joined["edge_ms"], joined["edge_result"]), (1117, "matched"))
+        self.assertIn("等待上游数据", manage.slow_downloads([joined]))
+        joined.update(diagnosis="normal", elapsed_ms=75)
+        self.assertIn("入口到客户", manage.slow_downloads([joined]))
+        joined.update(edge_result="edge_mismatch", edge_ms=45)
+        self.assertIn("入口交付异常", manage.slow_downloads([joined]))
+
     def test_edge_receipts(self):
         row = {"logger": "http.log.access.preview_main", "size": 42, "status": 206}
         lines = "\n".join(json.dumps(r) for r in (row, dict(row, size=-1), dict(row, size=1, status=499),

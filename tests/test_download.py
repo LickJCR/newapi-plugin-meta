@@ -29,6 +29,19 @@ def reply(headers, body, status=200):
 
 
 class Downloads(unittest.TestCase):
+    def test_probe_only(self):
+        from unittest.mock import patch
+        from check_download import probe_pair
+        with patch("check_download.fetch", return_value=True) as f:
+            self.assertTrue(probe_pair("main.test", None, {}, {"key":"other"}, "test"))
+            self.assertEqual([v.args[5] for v in f.call_args_list], ["probe","probe","cross_key"])
+            self.assertEqual([v.kwargs["wrong"] for v in f.call_args_list], [None, None, "other"])
+            self.assertTrue(all(v.kwargs["span"] == (0,1) for v in f.call_args_list))
+            f.reset_mock()
+            f.return_value=False
+            self.assertFalse(probe_pair("main.test",None,{},{"key":"other"},"test"))
+            self.assertEqual(f.call_count, 1)
+
     def test_partial_read(self):
         r = reply("Content-Length: 5968103", b"0"*131072)
         digest = hashlib.sha256()

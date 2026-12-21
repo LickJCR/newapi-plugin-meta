@@ -109,6 +109,11 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 	}
 	s, leader := p.attach(key, full && p.preview.policy(c.uid) == "off", tiny)
 	if s == nil {
+		if full && key.channel > 0 {
+			if b, done, status := a.readVideo(r, id); status == 200 && done {
+				armPrefix(w, p, key, completionOf(b))
+			}
+		}
 		if tiny {
 			// Never amplify a saturated two-byte request into a full stock GET.
 			p.count("probe_capacity", 1)
@@ -188,6 +193,9 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 		fail(w, status)
 		return
 	}
+	if key.channel > 0 && key.private == nil && (spec == "" || strings.HasPrefix(spec, "0-")) {
+		armPrefix(w, p, key, completionOf(value.(outcome).task))
+	}
 	if leader {
 		if spec == "0-1" && p.origin != nil {
 			switch a.openProbe(w, r, c, s, value.(outcome).task) {
@@ -214,6 +222,9 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 		case <-s.ready:
 		case <-r.Context().Done():
 			return
+		}
+		if s.flow != nil {
+			linkReader(w, s, "")
 		}
 		if s.headers == nil {
 			if tiny && s.prefix != nil {
@@ -268,6 +279,7 @@ func (a *app) openPlayback(w http.ResponseWriter, r *http.Request, s *play, spec
 		})
 	})
 	p.count("media_gets", 1)
+	f := linkReader(w, s, "host")
 	before := time.Now()
 	res, err := a.playOrigin(s.ctx, r, "GET", spec)
 	p.elapsed("stock_media_headers", before)
@@ -294,8 +306,9 @@ func (a *app) openPlayback(w http.ResponseWriter, r *http.Request, s *play, spec
 		if s.browserIntro(r, spec, res.ContentLength) {
 			end = p.limits.probe
 		}
+		s.noStore = noPrefix(res.Header)
 		if s.start(res.ContentLength, h, end) {
-			go s.fill(res.Body)
+			go s.fill(&countedSource{ReadCloser: res.Body, flow: f, size: res.ContentLength})
 			return true
 		}
 	}
@@ -360,6 +373,9 @@ func (a *app) confirmPlayback(w http.ResponseWriter, r *http.Request, s *play, p
 		}
 		return false
 	}
+	if d, ok := w.(*downloadWriter); ok && noPrefix(res.Header) {
+		d.capture = nil
+	}
 	same := videoRepresentation(res) && res.ContentLength == s.size && s.matchesOrigin(res.Header)
 	for _, name := range []string{"Content-Type", "Last-Modified", "ETag"} {
 		same = same && res.Header.Get(name) == s.headers.Get(name)
@@ -410,6 +426,16 @@ func (s *play) serve(w http.ResponseWriter, r *http.Request, spec string, leader
 		return
 	}
 	h.Set("Content-Length", strconv.FormatInt(last-first+1, 10))
+	if spec == "0-1" {
+		if d, ok := w.(*downloadWriter); ok && d.capture != nil && d.capture.revision == nil {
+			if rev, valid := originalRevision(h, size, d.capture.stamp); valid {
+				d.capture.revision = &rev
+			} else {
+				d.capture = nil
+			}
+		}
+		h.Del("Content-Disposition")
+	}
 	if spec == "" {
 		w.WriteHeader(200)
 	} else {

@@ -4,6 +4,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -54,19 +55,46 @@ func originalRevision(h http.Header, size int64, t completion) ([32]byte, bool) 
 // Only the first authorized response can seed a prefix. Capture the bytes
 // actually written, also when the normal playback slot is already occupied.
 type retiredWrite struct {
-	pool  *playPool
-	key   playKey
-	stamp completion
-	bytes [2]byte
+	pool     *playPool
+	key      playKey
+	stamp    completion
+	bytes    [2]byte
+	revision *[32]byte
 }
 
+func noPrefix(h http.Header) bool {
+	for _, v := range h.Values("Cache-Control") {
+		if strings.Contains(strings.ToLower(v), "no-store") {
+			return true
+		}
+	}
+	return false
+}
+func armPrefix(w http.ResponseWriter, p *playPool, key playKey, stamp completion) {
+	if d, ok := w.(*downloadWriter); ok && key.channel > 0 && key.private == nil {
+		d.capture = &retiredWrite{pool: p, key: key, stamp: stamp}
+	}
+}
 func (m *retiredWrite) save(h http.Header) {
-	raw, found := strings.CutPrefix(h.Get("Content-Range"), "bytes 0-1/")
-	size, err := strconv.ParseInt(raw, 10, 64)
-	if !found || len(h.Values("Content-Range")) != 1 || err != nil || raw != strconv.FormatInt(size, 10) || size <= 2 {
-		return
+	var size int64
+	if len(h.Values("Content-Range")) == 0 {
+		n, e := strconv.ParseInt(h.Get("Content-Length"), 10, 64)
+		if e != nil || n <= 2 {
+			return
+		}
+		size = n
+	} else {
+		var last int64
+		raw := h.Get("Content-Range")
+		if n, e := fmt.Sscanf(raw, "bytes 0-%d/%d", &last, &size); n != 2 || e != nil || last < 1 || size <= last || size <= 2 || len(h.Values("Content-Range")) != 1 ||
+			raw != fmt.Sprintf("bytes 0-%d/%d", last, size) || h.Get("Content-Length") != strconv.FormatInt(last+1, 10) {
+			return
+		}
 	}
 	rev, ok := originalRevision(h, size, m.stamp)
+	if m.revision != nil {
+		rev, ok = *m.revision, true
+	}
 	if !ok || m.key.private != nil || m.key.channel <= 0 {
 		return
 	}
@@ -82,7 +110,7 @@ func (m *retiredWrite) save(h http.Header) {
 			delete(p.prefixes, k)
 		}
 	}
-	if len(p.prefixes) >= 128 {
+	if _, exists := p.prefixes[m.key]; !exists && len(p.prefixes) >= 128 {
 		return
 	}
 	p.prefixes[m.key] = retiredPrefix{m.bytes, rev, now.Add(20 * time.Second)}
@@ -126,7 +154,7 @@ func (a *app) reuseRetired(w http.ResponseWriter, r *http.Request, c caller, s *
 		return true
 	}
 	rev, valid := originalRevision(res.Header, res.ContentLength, stamp)
-	if !valid || !videoRepresentation(res) || rev != memo.revision || !time.Now().Before(memo.expires) {
+	if noPrefix(res.Header) || !valid || !videoRepresentation(res) || rev != memo.revision || !time.Now().Before(memo.expires) {
 		p.Lock()
 		delete(p.prefixes, s.key)
 		p.stats["archived_prefix_invalid"]++
@@ -156,4 +184,26 @@ func (a *app) reuseRetired(w http.ResponseWriter, r *http.Request, c caller, s *
 	}
 	s.prefix.write(w, p)
 	return true
+}
+
+// A separate operator decision is required for every retired channel. The
+// public key accessor remains closed. Call only after owner + native task checks.
+func (a *app) validHistory(k playKey, t completion, g grant) bool {
+	return a.vault != nil && k.channel > 0 && k.user > 0 && k.token > 0 && k.kind == "video" &&
+		g.Blocked && g.HistoryAt > 0 && g.Created > 0 && t.Created >= g.Created &&
+		t.Completed >= t.Created && t.Completed <= g.HistoryAt && validStaticKey(g.Key) &&
+		a.vault.snapshot().Channels[k.channel] == g
+}
+func (a *app) stopChannelReads(id int64) {
+	p := a.playback
+	if p == nil {
+		return
+	}
+	p.Lock()
+	defer p.Unlock()
+	for k, s := range p.sessions {
+		if k.channel == id {
+			s.retireLocked(true)
+		}
+	}
 }

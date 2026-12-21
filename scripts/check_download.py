@@ -93,7 +93,7 @@ def fetch(host, dial, item, lane, run, kind, span=None, digest=None, verify=None
             row["route_checked"] = True
             mark()
         stage = "headers"
-        headers = {"User-Agent":"Meta-Delivery-Check/2.3.11", "Accept-Encoding":"identity",
+        headers = {"User-Agent":"Meta-Delivery-Check/2.3.12", "Accept-Encoding":"identity",
                    "Authorization":"Bearer " + (wrong or item["key"])}
         if span:
             lo, hi = span
@@ -154,6 +154,15 @@ def validate(cfg):
     return items
 
 
+def probe_pair(host, dial, item, other, lane, verify=None, report=emit):
+    """One cold candidate, a repeat and a denial. Confirm cold status on the server."""
+    for index, wrong in enumerate((None, None, other["key"]), 1):
+        if not fetch(host, dial or host, item, lane, index, "cross_key" if wrong else "probe",
+                     span=(0, 1), wrong=wrong, verify=verify, report=report):
+            return False
+    return True
+
+
 def exercise(cfg, rounds, lane, dial=None, verify=None, report=emit):
     samples = validate(cfg)
     check(1 <= rounds <= 20, "rounds")
@@ -183,7 +192,10 @@ def exercise(cfg, rounds, lane, dial=None, verify=None, report=emit):
 
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--rounds", type=int, default=5)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--rounds", type=int, default=5)
+    mode.add_argument("--probe-only", action="store_true",
+                      help="Two 0-1 reads and a cross-key check per host. No full download.")
     route=parser.add_mutually_exclusive_group()
     route.add_argument("--loopback", action="store_true")
     route.add_argument("--dial-via", choices=("main","compat"), help="Use only for two names of the same origin. Keeps TLS SNI and HTTP Host.")
@@ -194,7 +206,13 @@ if __name__ == "__main__":
         dial="127.0.0.1" if args.loopback else None
         if args.dial_via:
             dial=cfg["hosts"][int(args.dial_via=="compat")]
-        passed=exercise(cfg,args.rounds,"loop" if args.loopback else (args.dial_via or "normal"),dial)
+        lane="loop" if args.loopback else (args.dial_via or "normal")
+        if args.probe_only:
+            items=cfg["samples"]
+            passed=all(probe_pair(host,dial,items[i],items[1-i],lane)
+                       for i,host in enumerate(cfg["hosts"]))
+        else:
+            passed=exercise(cfg,args.rounds,lane,dial)
     except (Fault, ValueError, TypeError, KeyError):
         sys.exit("Invalid private test configuration")
     sys.exit(0 if passed else 1)

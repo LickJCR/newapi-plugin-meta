@@ -90,7 +90,7 @@ class ImageGateway(Customer):
             source = masked(source)
         with closing(self.admin()) as client:
             client.login(self.auth)
-            client.activate(source, ("2.3.3" if old_233 else "2.3.2") if previous else ("2.3.11-images.1" if custom else "2.3.11"))
+            client.activate(source, ("2.3.3" if old_233 else "2.3.2") if previous else ("2.3.12-images.1" if custom else "2.3.12"))
             record = client.plugin()
             digest = hashlib.sha256(source.encode()).hexdigest()
             assert record["source_hash"] == digest
@@ -217,7 +217,7 @@ class ImageGateway(Customer):
         source = (ROOT / "plugin.js").read_text()
         with closing(self.admin()) as c:
             c.login(self.auth)
-            c.activate(source, "2.3.11")
+            c.activate(source, "2.3.12")
             self.tasks = not c.plugin()["meta"].get("relay")
             assert self.tasks == (self.stock == STOCK["47"])
             assert saved == snapshot()

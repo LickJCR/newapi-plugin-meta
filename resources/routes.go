@@ -217,7 +217,7 @@ func (t *routeTable) refresh(ctx context.Context, a *app, token string) error {
 			e = nil
 		}
 		for id, g := range a.vault.snapshot().Channels {
-			if g.Blocked {
+			if g.Blocked && g.HistoryAt == 0 {
 				delete(ids, id)
 			} else {
 				ids[id] = true
@@ -230,14 +230,28 @@ func (t *routeTable) refresh(ctx context.Context, a *app, token string) error {
 		failures++
 	} else {
 		for id := range ids {
-			if a.vault.key(id, t.folder) == "" {
+			g := grant{}
+			if a.vault != nil {
+				g = a.vault.snapshot().Channels[id]
+			}
+			historical := g.Blocked && g.HistoryAt > 0 && validStaticKey(g.Key)
+			if !historical && a.vault.key(id, t.folder) == "" {
 				failures++
 				continue
 			}
-			var row siteRow
-			if a.routeAPI(ctx, token, channelPath(id), &row) != nil {
+			var info channelInfo
+			if a.routeAPI(ctx, token, channelPath(id), &info) != nil {
 				failures++
 				continue
+			}
+			row := info.siteRow
+			if historical {
+				if row.Status != 2 || g.Created != info.Created || !a.vault.official(info) {
+					failures++
+					continue
+				}
+				// Construct only the outbound transport. v.key still rejects disabled grants.
+				row.Status = 1
 			}
 			origin, err := t.client(id, row)
 			if err != nil {

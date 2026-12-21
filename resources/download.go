@@ -21,6 +21,7 @@ const downloadHeader = "X-Meta-Download-Id"
 
 type downloadContext struct{}
 type transferReceipt struct {
+	flowSample
 	ID       string `json:"id"`
 	Time     int64  `json:"unix_ms"`
 	Status   int    `json:"status"`
@@ -63,7 +64,11 @@ func (b *transferBook) summary() dict {
 }
 
 type downloadWriter struct {
-	capture *retiredWrite
+	capture                       *retiredWrite
+	flow                          *readFlow
+	play                          *play
+	offset                        int64
+	waitTime, writeTime, maxWrite time.Duration
 	http.ResponseWriter
 	receipt                              transferReceipt
 	start                                time.Time
@@ -87,6 +92,7 @@ func (a *app) observeDownload(w http.ResponseWriter, r *http.Request) (*download
 	return d, r.WithContext(context.WithValue(r.Context(), downloadContext{}, d.receipt.ID))
 }
 func (d *downloadWriter) Flush() {
+	defer d.sent(time.Now())
 	if e := http.NewResponseController(d.ResponseWriter).Flush(); e != nil && !errors.Is(e, http.ErrNotSupported) {
 		d.writeErr = true
 	}
@@ -102,6 +108,7 @@ func (d *downloadWriter) WriteHeader(code int) {
 	d.ResponseWriter.WriteHeader(code)
 }
 func (d *downloadWriter) Write(p []byte) (int, error) {
+	defer d.sent(time.Now())
 	if d.receipt.Status == 0 {
 		d.WriteHeader(200)
 	}
@@ -143,12 +150,14 @@ func (d *downloadWriter) finish(r *http.Request, b *transferBook) {
 		x.Result = "verified_prefix"
 	case d.cut && x.Kind == "probe" && x.Status == 206 && x.Expected == 2 && x.Written == 2:
 		x.Result = "probe_range_satisfied"
-		if d.capture != nil && x.Source == 200 && x.Kind == "probe" {
-			d.capture.save(d.Header())
-		}
+
 	default:
 		x.Result = "complete"
 	}
+	if d.capture != nil && !d.cached && x.Written >= 2 && (x.Result == "complete" || x.Result == "probe_range_satisfied") && (x.Status == 206 || x.Status == 200) {
+		d.capture.save(d.Header())
+	}
+	d.measure(&x)
 	b.add(x)
 	if aborted != nil {
 		panic(aborted)

@@ -157,7 +157,8 @@ func (a *app) reconcile(r *http.Request, rows map[int64]channelInfo) error {
 	for id, g := range v.snapshot().Channels {
 		ch, ok := rows[id]
 		blocked := !ok || ch.Status != 1 || ch.Created != g.Created
-		if blocked != g.Blocked {
+		if blocked != g.Blocked || g.HistoryAt > 0 && (!ok || ch.Status != 2 || ch.Created != g.Created) {
+			g.HistoryAt = 0
 			g.Blocked = blocked
 			changes[id] = g
 		}
@@ -216,13 +217,15 @@ func (a *app) listChannels(r *http.Request) (dict, error) {
 			switch {
 			case g.Created != row.Created:
 				state = "编号冲突，已锁定"
+			case g.Blocked && g.HistoryAt > 0:
+				state = "退役 · 历史只读"
 			case g.Blocked:
 				state = "已封存"
 			default:
 				state = "已同步"
 			}
 		}
-		list = append(list, dict{"id": id, "name": row.Name, "group": row.Group, "status": row.Status, "state": state, "previous": g.Previous, "revision": row.revision(), "models": row.Models})
+		list = append(list, dict{"id": id, "name": row.Name, "group": row.Group, "status": row.Status, "state": state, "historical": g.Blocked && g.HistoryAt > 0, "previous": g.Previous, "revision": row.revision(), "models": row.Models})
 	}
 	missing := 0
 	for id := range d.Channels {
@@ -330,9 +333,11 @@ func (a *app) setChannelStatus(r *http.Request, row channelInfo, status int) err
 			log.Printf("meta admin channel=%d waiting for native route cache", row.ID)
 		}
 	}
+	defer a.stopChannelReads(row.ID)
 	return a.vault.change(func(d *grants) {
 		if g, ok := d.Channels[row.ID]; ok {
 			g.Blocked = status != 1
+			g.HistoryAt = 0
 			d.Channels[row.ID] = g
 		}
 	})
@@ -445,7 +450,7 @@ func (a *app) manageChannel(r *http.Request, cmd channelCommand) (dict, error) {
 		return a.rotateGrant(r, cmd.Secret)
 	case "create", "rotate":
 		return a.createChannel(r, cmd)
-	case "authorize", "check", "disable", "enable":
+	case "authorize", "check", "disable", "enable", "history", "seal":
 	default:
 		return nil, stale
 	}
@@ -454,6 +459,38 @@ func (a *app) manageChannel(r *http.Request, cmd channelCommand) (dict, error) {
 		return nil, stale
 	}
 	switch cmd.Action {
+	case "history", "seal":
+		// A separate, explicit root action. Never change host routing or expose a key.
+		g, ok := a.vault.snapshot().Channels[ch.ID]
+		if !ok || !g.Blocked || ch.Status != 2 || g.Created != ch.Created {
+			return nil, stale
+		}
+		message := "渠道保持停用，独立历史读取已封存"
+		if cmd.Action == "history" {
+			if g.HistoryAt != 0 || !validStaticKey(g.Key) || a.playback == nil || a.playback.origin == nil || !slices.Contains(strings.Split(ch.Models, ","), model) {
+				return nil, stale
+			}
+			if rt := a.playback.routes; rt != nil {
+				copy := ch.siteRow
+				copy.Status = 1
+				o, e := rt.client(ch.ID, copy)
+				if e != nil || o == nil {
+					return nil, errors.New("请先明确原渠道代理或可信出口，未授权历史读取")
+				}
+				if rt.lookup(ch.ID) != o {
+					o.close()
+				}
+			}
+			g.HistoryAt = time.Now().Unix()
+			message = "仅允许原渠道已有成片只读探测。渠道保持停用，不能提交新任务"
+		} else {
+			g.HistoryAt = 0
+		}
+		if e := a.vault.change(func(d *grants) { d.Channels[ch.ID] = g }); e != nil {
+			return nil, badVault
+		}
+		a.stopChannelReads(ch.ID)
+		return dict{"message": message}, nil
 	case "authorize":
 		var result struct{ Key string }
 		if cmd.Proof == "" || strings.ContainsAny(cmd.Proof, "\n\r ") || a.managementPost(r, channelPath(ch.ID)+"/key", dict{}, cmd.Proof, &result) != nil {

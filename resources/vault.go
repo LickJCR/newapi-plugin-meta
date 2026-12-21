@@ -17,10 +17,11 @@ import (
 // The data volume, SQLite and the normal backup contain neither this file nor
 // the wrapping key. A lost or invalid sealed file must not resurrect old grants.
 type grant struct {
-	Key      string
-	Created  int64
-	Blocked  bool
-	Previous int64
+	Key       string
+	Created   int64
+	Blocked   bool
+	HistoryAt int64 `json:",omitempty"`
+	Previous  int64
 }
 type grants struct {
 	Channels map[int64]grant

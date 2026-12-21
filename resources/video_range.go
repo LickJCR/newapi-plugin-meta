@@ -98,8 +98,32 @@ func (a *app) forwardVideo(w http.ResponseWriter, r *http.Request, opened *http.
 			}
 		}
 	}
+	var f *readFlow
+	if r.Method == "GET" {
+		if d, ok := w.(*downloadWriter); ok && opened != nil && d.flow != nil {
+			f = d.flow
+			f.mu.Lock()
+			f.path = "forward"
+			f.mu.Unlock()
+		} else {
+			f = linkReader(w, nil, "forward")
+		}
+	}
 	rp.ModifyResponse = func(resp *http.Response) error {
 		h := resp.Header
+		// Do not expose the original artifact name or upstream cookies on the
+		// private early-close path. Capture the authenticated revision before stripping.
+		h.Del("Set-Cookie")
+		if spec == "0-1" && validator == "" {
+			if d, ok := w.(*downloadWriter); ok && d.capture != nil {
+				if rev, valid := originalRevision(h, resp.ContentLength, d.capture.stamp); valid && resp.StatusCode == 200 {
+					d.capture.revision = &rev
+				} else {
+					d.capture = nil
+				}
+			}
+			h.Del("Content-Disposition")
+		}
 		trackSource(w, resp.StatusCode, nil)
 		if resp.StatusCode == 206 && !validPartial(resp, spec) {
 			if d, ok := w.(*downloadWriter); ok {
@@ -108,6 +132,10 @@ func (a *app) forwardVideo(w http.ResponseWriter, r *http.Request, opened *http.
 			return fmt.Errorf("invalid native video interval")
 		}
 		if a.playback != nil && r.Method == "GET" && (resp.StatusCode == 200 || resp.StatusCode == 206) {
+			if d, ok := w.(*downloadWriter); ok && noPrefix(h) {
+				d.capture = nil
+			}
+			resp.Body = &countedSource{ReadCloser: resp.Body, flow: f, size: resp.ContentLength}
 			resp.Body = &directVideoBody{ReadCloser: resp.Body, writer: w, pool: a.playback, size: resp.ContentLength}
 			if resp.StatusCode == 206 {
 				a.playback.count("native_206", 1)

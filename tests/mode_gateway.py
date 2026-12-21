@@ -9,7 +9,7 @@ from pathlib import Path
 
 from image_gateway import IMAGES, KEY, ROOT, STOCK, ImageGateway, custom_host
 
-VERSION = "2.3.11"
+VERSION = "2.3.12"
 PATH = "plugin/task/" + KEY
 
 

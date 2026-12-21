@@ -90,18 +90,18 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 		p.count("probe_unknown_channel", 1)
 		return probeFallback
 	}
-	// A retired channel may still serve its original tasks through the host.
-	// Never bypass host authorization or try another channel's proxy or key.
+	// A sealed credential stays unavailable to general route selection.
+	var history grant
 	if a.vault != nil {
 		if g, ok := a.vault.snapshot().Channels[channel]; ok && g.Blocked {
 			stamp := completionOf(task)
 			if a.reuseRetired(w, r, c, s, stamp) {
 				return probeSent
 			}
-			if d, ok := w.(*downloadWriter); ok && s.key.private == nil {
-				d.capture = &retiredWrite{pool: p, key: s.key, stamp: stamp}
+			if !a.validHistory(s.key, stamp, g) {
+				return probeFallback
 			}
-			return probeFallback
+			history = g
 		}
 	}
 	origin := p.origin
@@ -117,6 +117,13 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 		}
 	}
 	credential := origin.credential(channel)
+	historical := history.HistoryAt > 0
+	if historical {
+		credential = history.Key
+	}
+	allowed := func() bool {
+		return !origin.retired.Load() && (!historical || a.validHistory(s.key, completionOf(task), history))
+	}
 	if credential == "" {
 		p.count("probe_key_missing", 1)
 		return probeFallback
@@ -147,6 +154,9 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 		return probeFallback
 	}
 	before = time.Now()
+	if !allowed() {
+		return reject(403)
+	}
 	cdn, status := origin.metadata(s.ctx, id, credential, p)
 	p.elapsed("metadata", before)
 	if status == 0 && origin.viaProxy {
@@ -165,6 +175,18 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 		s.finish(false)
 		return probeSent
 	}
+	if historical {
+		if status != 200 || !allowed() {
+			return reject(403)
+		}
+		cdn = ""
+		p.count("history_probes", 1)
+	}
+	path := "official"
+	if historical {
+		path = "history"
+	}
+	f := linkReader(w, s, path)
 	res, err := origin.media(s.ctx, p, id, credential, cdn)
 	if err != nil {
 		trackSource(w, 0, err)
@@ -180,6 +202,22 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 		res.Body.Close()
 		return reject(res.StatusCode)
 	}
+	// The public response deliberately strips the provider filename. Bind
+	// remembered bytes to the revision of the authenticated original HEAD.
+	if d, ok := w.(*downloadWriter); ok && d.capture != nil {
+		if rev, valid := originalRevision(head.Header, head.ContentLength, d.capture.stamp); valid {
+			d.capture.revision = &rev
+		} else {
+			d.capture = nil
+		}
+	}
+	s.noStore = noPrefix(res.Header) || noPrefix(head.Header)
+	if s.noStore {
+		if d, ok := w.(*downloadWriter); ok {
+			d.capture = nil
+		}
+	}
+	res.Body = &countedSource{ReadCloser: res.Body, flow: f, size: res.ContentLength}
 	prefix, err := readPrefix(res.Body)
 	if err != nil {
 		trackSource(w, res.StatusCode, err)
@@ -188,6 +226,11 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 	}
 	p.count("origin_bytes", 2)
 	p.count("probe_body_bytes", 2)
+	if historical {
+		if d, ok := w.(*downloadWriter); ok {
+			d.cut = true
+		}
+	}
 	// The authorized HEAD defines the representation. Never forward CDN
 	// response headers, Set-Cookie or a provider task identifier.
 	h := safeHeaders(head.Header)
@@ -195,7 +238,7 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 	s.originTag = sha256.Sum256([]byte(id))
 	// Only HTTP/2 can keep the stream open with a small per-stream receive
 	// window. Do not reserve a full allocation for the two-byte response.
-	if res.StatusCode == 200 && res.ProtoMajor == 2 && head.ContentLength > 2 && s.key.private == nil &&
+	if !historical && res.StatusCode == 200 && res.ProtoMajor == 2 && head.ContentLength > 2 && s.key.private == nil &&
 		s.begin(head.ContentLength, h, 2, prefix) {
 		var boost upgradeStream
 		if cdn == "" && head.ContentLength > 1<<20 && !p.noBoost {
@@ -215,10 +258,10 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 	if status := a.owns(r.Context(), c, s.key.task); status != 0 {
 		return reject(status)
 	}
-	if s.ctx.Err() != nil || origin.retired.Load() {
+	if s.ctx.Err() != nil || !allowed() {
 		return reject(503)
 	}
-	s.prefix = &probePrefix{body: prefix, h: h, size: head.ContentLength, origin: origin}
+	s.prefix = &probePrefix{body: prefix, h: h, size: head.ContentLength, origin: origin, historyAt: history.HistoryAt}
 	s.handoff()
 	s.cancel()
 	p.count("probe_oneshot", 1)
@@ -227,17 +270,25 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 }
 
 type probePrefix struct {
-	body    []byte
-	h       http.Header
-	size    int64
-	origin  *probeOrigin
-	retired *retiredPrefix
+	body      []byte
+	h         http.Header
+	size      int64
+	origin    *probeOrigin
+	retired   *retiredPrefix
+	historyAt int64
 }
 
 // Followers still need independent task, owner and original media validation.
 // Only an already attached request can see the prefix, never another Key.
 func (a *app) sharePrefix(w http.ResponseWriter, r *http.Request, c caller, s *play, task []byte) {
 	q := s.prefix
+	if q.historyAt > 0 {
+		g := a.vault.snapshot().Channels[s.key.channel]
+		if g.HistoryAt != q.historyAt || !a.validHistory(s.key, completionOf(task), g) {
+			fail(w, 403)
+			return
+		}
+	}
 	head := a.playbackHead(r, s)
 	if head.err != nil || head.res == nil {
 		fail(w, 503)
@@ -271,6 +322,18 @@ func (a *app) sharePrefix(w http.ResponseWriter, r *http.Request, c caller, s *p
 	if status := a.owns(r.Context(), c, s.key.task); status != 0 {
 		fail(w, status)
 		return
+	}
+	if d, ok := w.(*downloadWriter); ok && d.capture != nil {
+		if rev, valid := originalRevision(head.res.Header, head.res.ContentLength, d.capture.stamp); valid {
+			d.capture.revision = &rev
+		} else {
+			d.capture = nil
+		}
+	}
+	if s.noStore || noPrefix(head.res.Header) {
+		if d, ok := w.(*downloadWriter); ok {
+			d.capture = nil
+		}
 	}
 	q.write(w, s.pool)
 }

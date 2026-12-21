@@ -55,6 +55,8 @@ type playPool struct {
 }
 
 type play struct {
+	flow                               *readFlow
+	noStore                            bool
 	brief                              bool         // owns one bounded prefix slot, never the full-stream slot
 	prefix                             *probePrefix // immutable after ready closes, no TTL cache
 	originTag                          [32]byte     // identity check for an authenticated HEAD, without keeping the filename
@@ -102,7 +104,7 @@ func (p *playPool) snapshot() dict {
 	// interval. The difference can be negative after a probe or early exit.
 	out["estimated_saved_bytes"] = p.stats["old_prefix_bytes"] - p.stats["origin_bytes"]
 	for _, k := range []string{
-		"media_gets", "starts", "joins", "hits", "probe_pauses", "abandoned", "expired",
+		"history_probes", "media_gets", "starts", "joins", "hits", "probe_pauses", "abandoned", "expired",
 		"invalidated", "errors", "timeouts", "denied", "bypass", "native_206",
 		"head_checks", "task_checks", "origin_bytes", "served_bytes", "client_stops",
 		"direct_bytes", "direct_early_closes", "archived_prefix_saved", "archived_prefix_invalid", "archived_prefix_hits",
@@ -409,11 +411,14 @@ func (s *play) readStream(body io.ReadCloser, boost upgradeStream) {
 			if offset >= limit {
 				ch := s.changed
 				p.stats["probe_pauses"]++
+				s.flow.pausedAt(time.Now())
 				p.Unlock()
 				select {
 				case <-s.ctx.Done():
+					s.flow.pausedAt(time.Time{})
 					return
 				case <-ch:
+					s.flow.pausedAt(time.Time{})
 					continue
 				}
 			}
@@ -433,12 +438,15 @@ func (s *play) readStream(body io.ReadCloser, boost upgradeStream) {
 			p.Unlock()
 			if need {
 				body.Close()
+				switched := time.Now()
 				body = boost(s.ctx, s.data[:offset])
+				s.flow.add(switched, 0, false)
 				boost = nil
 				if body == nil {
 					p.count("boost_errors", 1)
 					return
 				}
+				body = &countedSource{ReadCloser: body, flow: s.flow, size: s.size, read: offset}
 				p.count("boosts", 1)
 			}
 		}
@@ -464,6 +472,14 @@ func (s *play) readStream(body io.ReadCloser, boost upgradeStream) {
 func (s *play) write(ctx context.Context, w http.ResponseWriter, start, end int64) error {
 	p := s.pool
 	p.Lock()
+	d, _ := w.(*downloadWriter)
+	if d != nil {
+		d.offset = start
+		d.receipt.Buffered = max(int64(0), s.available-start)
+		if s.noStore {
+			d.capture = nil
+		}
+	}
 	if end > s.want {
 		// A contiguous follow-up of at least 32 KiB proves actual playback.
 		// Never turn a lone HEAD, metadata request or two-byte probe into a download.
@@ -497,8 +513,12 @@ func (s *play) write(ctx context.Context, w http.ResponseWriter, start, end int6
 			return ctx.Err()
 		}
 		if start >= until {
+			waiting := time.Now()
 			select {
 			case <-ch:
+				if d != nil {
+					d.waitTime += time.Since(waiting)
+				}
 				continue
 			case <-ctx.Done():
 				return ctx.Err()

@@ -63,8 +63,8 @@ def test_site(q):
         assert state(q) == old
         for _ in range(2):
             q.run("upgrade", auth=True)
-            assert q.service()["version"] == "2.3.11-provider.1"
-            assert c.plugin()["meta"]["version"] == "2.3.11-provider.1"
+            assert q.service()["version"] == "2.3.12-provider.1"
+            assert c.plugin()["meta"]["version"] == "2.3.12-provider.1"
             assert state(q) == old and owned(q.service()) == proc
             assert (
                 'const RUN_MODE = "provider";'
@@ -74,9 +74,9 @@ def test_site(q):
             "PASS repeated upgrades preserve manual choice, containers, channel, tokens, price"
         )
         select("auto")
-        assert state(q) == old and c.plugin()["meta"]["version"] == "2.3.11"
+        assert state(q) == old and c.plugin()["meta"]["version"] == "2.3.12"
         q.run("upgrade", auth=True)
-        assert q.service()["version"] == "2.3.11" and owned(q.service()) == proc
+        assert q.service()["version"] == "2.3.12" and owned(q.service()) == proc
         print("PASS rollback to auto retained")
     q.run("check")
     uid, a, b = q.issue()

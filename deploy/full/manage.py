@@ -49,7 +49,7 @@ from native import Client, selected_upload
 REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "plugin.js"
 # Plugin-only patches can keep this service release and its image unchanged.
-RESOURCE_VERSION = "2.3.11"
+RESOURCE_VERSION = "2.3.12"
 UPSTREAM = "https://github.com/LickJCR/newapi-plugin-meta.git"
 DEFAULT = "/opt/newapi-meta"
 ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall", "playback-stats", "probe-key", "proxy-token", "task-token", "playback-diagnose")
@@ -272,6 +272,10 @@ def preview_receipts(lines, site):
 def download_receipts(lines, site, data):
     """Merge only bounded, correlated, numeric access data. No raw header export."""
     rows = {r["id"]: r for r in data.get("downloads", {}).get("recent", [])}
+    readers = {}
+    for rec in rows.values():
+        if rec.get("opened_by"):
+            readers.setdefault(rec["opened_by"], []).append(rec)
     logger = "http.log.access." + ("meta_download_bridge" if site == "bridge" else "preview_" + site)
     for line in lines.splitlines():
         try:
@@ -280,6 +284,11 @@ def download_receipts(lines, site, data):
             continue
         if not isinstance(v, dict) or v.get("logger") != logger or not isinstance(v.get("download_id"), str):
             continue
+        duration = v.get("duration")
+        ms = round(duration * 1000, 2) if type(duration) in (int, float) and 0 <= duration <= 86400 else None
+        if site == "bridge" and v.get("method") == "GET" and ms is not None:
+            for linked in readers.get(v["download_id"], []):
+                linked["bridge_ms"] = ms
         r = rows.get(v["download_id"])
         if r is None or not all(type(v.get(k)) is int and v[k] >= 0 for k in ("status", "size")):
             continue
@@ -287,6 +296,8 @@ def download_receipts(lines, site, data):
             if v.get("method") == "GET":
                 r.update(bridge_status=v["status"], bridge_bytes=v["size"])
             continue
+        if ms is not None:
+            r["edge_ms"] = ms
         r.update(site=site, edge_status=v["status"], edge_bytes=v["size"])
         if v["status"] != r["status"] or v["size"] != r["written"]:
             r["edge_result"] = "edge_mismatch"
@@ -318,6 +329,34 @@ def playback_stats(root, cfg):
     return json.dumps(data, separators=(",", ":"))
 
 
+def slow_downloads(recent):
+    labels = {"origin_wait": "等待上游数据", "downstream_wait": "向下游写出阻塞",
+              "mixed": "读写均有阻塞", "unknown": "证据不足", "short_read": "已完成短读取",
+              "downstream_cancel": "下游取消", "downstream_write": "下游写入异常",
+              "upstream_short": "上游未读完", "upstream_timeout": "上游超时",
+              "edge_mismatch": "入口交付异常", "edge_wait": "入口到客户耗时偏高"}
+    result = []
+    for r in recent:
+        elapsed = r.get("elapsed_ms", 0)
+        edge = r.get("edge_ms", 0)
+        outcome = r.get("diagnosis", "unknown")
+        if r.get("edge_result") == "edge_mismatch":
+            outcome = "edge_mismatch"
+        elif max(elapsed, edge) < 1000:
+            continue
+        elif edge - elapsed >= 1000 and outcome in ("normal", "unknown"):
+            outcome = "edge_wait"
+        result.append(
+            f"下载 {r.get('id','-')} · 原片 {r.get('origin_id','-')} · {labels.get(outcome, outcome)}"
+            f" · 路径 {r.get('source_path','-')} · 入口 {r.get('edge_ms','-')} ms · 服务 {elapsed} ms"
+            f" · 本次等数据 {r.get('wait_data_ms',0)} / 写出 {r.get('client_write_ms',0)} ms"
+            f" · 共享读取 {r.get('origin_read_ms',0)} / 最长读取 {r.get('origin_max_gap_ms',0)} / 主动暂停 {r.get('origin_pause_ms',0)} ms"
+            f" · 缓冲 {r.get('buffer_at_start',0)} → {r.get('buffer_at_end',0)} B")
+        if len(result) == 8:
+            break
+    return "\n".join(result) or "最近样本无慢下载或入口异常"
+
+
 def playback_diagnosis(data):
     """Read the running service only. Never initiate playback or expose credentials."""
     preview = data.get("preview", {})
@@ -342,6 +381,7 @@ def playback_diagnosis(data):
         f"\n最近 {len(recent)} 条记录中，入口确认两字节 {sum(x.get('edge_result')=='probe_sent' for x in recent)} · "
         f"入口字节或状态不同 {sum(x.get('edge_result')=='edge_mismatch' for x in recent)}"
     )
+    probes += f"\n退役只读探测 {data.get('history_probes', 0)} · 近期慢请求与入口异常（最多 8 条）\n" + slow_downloads(recent)
     if not preview.get("available"):
         return probes + "\n播放副本未启用。"
 

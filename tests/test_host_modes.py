@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "deploy/full"))
 from native import Client, selected_upload, split_release
 
 source = (ROOT / "plugin.js").read_text()
-base = "2.3.11"
+base = "2.3.12"
 
 
 def record(version, content):
@@ -49,11 +49,11 @@ class RunModeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             selected_upload(source, base, record("2.3.12-provider.1", source))
         for bad in (
-            "2.3.11-forced",
-            "2.3.11-images.2",
+            "2.3.12-forced",
+            "2.3.12-images.2",
             "-1.2.3",
-            "2.3.11-auto.1",
-            "2.3.11-images.1\n",
+            "2.3.12-auto.1",
+            "2.3.12-images.1\n",
         ):
             with self.assertRaises(ValueError):
                 split_release(bad)
@@ -69,12 +69,12 @@ class RunModeTest(unittest.TestCase):
         c.prepare.return_value = fake
         c.channels.return_value = [fake]
         cfg = {"channel": 2, "site": "example", "created_plugin": False}
-        Client.provision(c, cfg, {}, source, "2.3.11-images.1", lambda: None)
+        Client.provision(c, cfg, {}, source, "2.3.12-images.1", lambda: None)
         c.activate.assert_called_once()
         c.api.assert_not_called()
         fake["test_model"] = "muse-catalog-check"
         with self.assertRaises(ValueError):
-            Client.provision(c, cfg, {}, source, "2.3.11-images.1", lambda: None)
+            Client.provision(c, cfg, {}, source, "2.3.12-images.1", lambda: None)
         c.activate.assert_called_once()
 
     def test_conflict_before_writing(self):

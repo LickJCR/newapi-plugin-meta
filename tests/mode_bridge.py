@@ -33,7 +33,7 @@ name='plugin/task/meta-muse-video'
 for method,path in [('GET','channel/1'),('GET','channel/fetch_models/1'),('POST','channel/'),('POST','channel/1/status'),('POST','channel/1/key')]:
     code,body=request(method,path,{},authenticated=False)
     assert code in (401,403) or (code==200 and not json.loads(body)['success']),(method,path,code)
-for path in ['user/access_tokens','task?platform=meta-muse-video&task_id=task_example&page_size=2','option/model_pricing?model=muse-video-2.0','option/model_pricing/issues','plugin/task',name,name+'/versions',name+'?version=2.3.11']:
+for path in ['user/access_tokens','task?platform=meta-muse-video&task_id=task_example&page_size=2','option/model_pricing?model=muse-video-2.0','option/model_pricing/issues','plugin/task',name,name+'/versions',name+'?version=2.3.12']:
     success('GET',path)
 for method,path in [('DELETE','channel/1'),('PUT','channel/'),('POST','user/access_tokens'),('POST','channel/1/balance'),('DELETE','task'),('GET','option/'),('POST','option/model_pricing'),('PATCH','option/model_pricing'),('DELETE',name+'/versions/missing'),('POST',name+'/status'),('POST','plugin/task/other/activate'),('GET','plugin/task/other')]:
     assert request(method,path)[0]==404,(method,path)
@@ -43,7 +43,7 @@ for method,path in [('POST','plugin/task'),('GET',name),('POST',name+'/activate'
 forced=source.replace('const RUN_MODE = "auto";','const RUN_MODE = "provider";')
 data=success('POST','plugin/task',{'source':forced})
 assert not data['plugin']['active']
-for v in ('2.3.11-provider.1','2.3.11'):
+for v in ('2.3.12-provider.1','2.3.12'):
     success('POST',name+'/activate',{'version':v})
     assert success('GET',name)['meta']['version']==v
 print('PASS private Unix socket, authenticated price and version reads, upload, activate, rollback, blocked writes, unrelated plugin, anonymous access')
@@ -59,7 +59,7 @@ if __name__=="__main__":
             source=(ROOT/"plugin.js").read_text()
             with closing(q.admin()) as c:
                 auth=c.login(q.auth)
-                c.activate(source,"2.3.11")
+                c.activate(source,"2.3.12")
                 path=q.folder/"Caddyfile"
                 template=(ROOT/"deploy/resources/host-bridge.Caddyfile").read_text()
                 path.write_text("{\n admin off\n}\n"+template.replace("127.0.0.1:18080","127.0.0.1:3000"))
@@ -68,7 +68,7 @@ if __name__=="__main__":
                     "mkdir -p /config/meta-link;exec caddy run --config /etc/caddy/Caddyfile"],text=True).strip()
                 subprocess.run(["docker","run","--rm","-i","--network","none","--volumes-from",cid+":ro",
                     "python:3.13-slim-trixie","python","-B","-c",CLIENT],input=json.dumps([auth,source]),text=True,timeout=100,check=True)
-                assert c.plugin()["meta"]["key"]==KEY and c.plugin()["meta"]["version"]=="2.3.11"
+                assert c.plugin()["meta"]["key"]==KEY and c.plugin()["meta"]["version"]=="2.3.12"
         finally:
             if cid:
                 subprocess.run(["docker","stop",cid],stdout=subprocess.DEVNULL,timeout=25)
