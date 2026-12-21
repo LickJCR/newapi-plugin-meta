@@ -1,5 +1,6 @@
 """Offline safeguards for the isolated Meta Resources installer."""
 
+import errno
 import hmac
 import http.client
 import io
@@ -9,9 +10,12 @@ import sqlite3
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 from contextlib import closing
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from threading import Thread
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,6 +102,13 @@ class Offline(unittest.TestCase):
     def test_online_failure_does_not_publish(self):
         self.seed()
         (self.root / "site.json").write_text(json.dumps(self.cfg))
+        def full(dst):
+            dst.write_bytes(b"partial")
+            raise OSError(errno.ENOSPC, "simulated full disk")
+        with self.assertRaises(OSError) as failure:
+            snapshot(self.root, self.cfg, "upgrade", online=full)
+        self.assertEqual(failure.exception.errno, errno.ENOSPC)
+        self.assertEqual(list((self.root / "backups").iterdir()), [])
         def truncated(dst):
             dst.write_bytes(b"SQLite")
         def changed(dst):
@@ -129,6 +140,48 @@ class Offline(unittest.TestCase):
             r.read.return_value = payload
             with self.assertRaises(ValueError):
                 manage.probe_body(r)
+
+    def test_slow_chunked_probe(self):
+        # Delay the last part until after the probe has received the status.
+        # Each request must stay open through the terminating zero chunk.
+        completed = []
+        checks = [
+            (self.cfg["main"], "/api/status", 200),
+            (self.cfg["main"], "/meta-admin/users", 200),
+            (self.cfg["compat"], "/v1/files", 401),
+            (self.cfg["compat"], "/api/status", 404),
+        ]
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                host, path, code = checks[len(completed)]
+                if (self.headers["Host"], self.path) != (host, path):
+                    self.send_error(500)
+                    return
+                self.send_response(code)
+                self.send_header("Transfer-Encoding", "chunked")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                for body in (b'{"success":true}', b" " * 8192, b" " * 8192):
+                    time.sleep(0.01)
+                    self.wfile.write(b"%x\r\n" % len(body) + body + b"\r\n")
+                self.wfile.write(b"0\r\n\r\n")
+                completed.append((host, path, code))
+
+        with HTTPServer(("127.0.0.1", 0), Handler) as server:
+            worker = Thread(target=server.serve_forever, args=(0.02,), daemon=True)
+            worker.start()
+            try:
+                manage.probe(dict(self.cfg, port=server.server_port), self.root)
+            finally:
+                server.shutdown()
+                worker.join(timeout=2)
+        self.assertEqual(completed, checks)
 
     def test_reuse_excludes_gateway_but_checks_data_and_actual_runtime(self):
         spec = edge.compose_spec(self.root, self.cfg, "test")

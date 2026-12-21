@@ -14,7 +14,7 @@ python3 -B -m unittest discover -s tests
 
 `edge_upgrade.py` 比较两次重复升级前后 Caddy、Resources 的容器 ID、PID、启动时间和重启计数。检查每一份在线包和本轮日志，注入同步失败后再核对进程和路由。删除模拟文件并从在线包恢复，复测历史、文件、密钥隔离和旧版备份。真实站点只在独立临时目录复核归档，切勿覆盖线上数据库做演练。
 
-`resources/snapshot_test.go` 在持续写入的 WAL 数据库上反复生成快照，并从独立文件验证内容与完整性。入口探测的异常响应、超长和截断用例见 `test_installer.py`。
+`resources/snapshot_test.go` 在持续写入的 WAL 数据库上反复生成快照，并从独立文件验证内容与完整性。模拟空间不足、配对变化、入口探测的异常响应、超长和截断用例见 `test_installer.py`。运行 `python3 -B tests/verify_receipts.py` 可核算[两款图片的八笔脱敏记录](evidence/live-237.csv)。该脚本不向上游发请求，记录中的 `bytes` 指解码后的文件大小。
 
 ## 2.3.5 入口迁移回归
 

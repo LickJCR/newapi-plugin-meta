@@ -217,3 +217,24 @@ for row in rows:
 total = sum(charge(row) for row in rows)
 assert total == 480038
 print('PASS 235, both domains, 2 videos, 2 chats, 1 adjustment, net', total, 'USD', total/units)
+
+# The image rate is per delivered image. Logged tokens are diagnostic, and
+# do not contribute to this site's image price.
+with (root / 'evidence/live-237.csv').open(encoding='utf-8') as f:
+    rows = list(csv.DictReader(f))
+assert len(rows) == 8
+assert {(r['entry'], r['model'], r['case']) for r in rows} == {
+    (entry, model, case) for entry in ('main', 'compat')
+    for model in images for case in ('generate', 'edit')
+}
+total = 0
+for row in rows:
+    expected = {'jpg': 'JPEG', 'png': 'PNG'}[row['output_format'].lower()]
+    assert row['decoded_format'] == expected
+    assert min(int(row[k]) for k in ('width', 'height', 'bytes', 'input_tokens', 'output_tokens')) > 0
+    assert Decimal(row['elapsed_seconds']) > 0 and row['images'] == '1'
+    priced = dict(row, cached_tokens='0', search_queries='0', input_seconds='0', output_seconds='0')
+    assert charge(priced) == int(row['charged_quota']) == 5000
+    total += int(row['charged_quota'])
+assert total == 40000
+print('PASS 237, both domains, both image models, 4 generations, 4 edits, net', total, 'USD', total/units)

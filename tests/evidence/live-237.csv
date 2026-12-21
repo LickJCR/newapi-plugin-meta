@@ -1,0 +1,9 @@
+entry,model,case,output_format,decoded_format,width,height,bytes,elapsed_seconds,input_tokens,output_tokens,images,charged_quota
+main,muse-image-1.0,generate,JpG,JPEG,1920,1280,381494,11.74,9792,673,1,5000
+main,muse-image-1.0,edit,PnG,PNG,2048,1152,3703190,70.47,12286,1055,1,5000
+compat,muse-image-1.0,generate,JpG,JPEG,1920,1280,392283,9.15,9862,748,1,5000
+compat,muse-image-1.0,edit,jPg,JPEG,2048,1152,788256,38.42,21504,1966,1,5000
+main,muse-image-2.0,generate,JpG,JPEG,1408,1760,437501,9.44,2458,10836,1,5000
+main,muse-image-2.0,edit,PnG,PNG,2048,1152,4362739,22.66,13024,10681,1,5000
+compat,muse-image-2.0,generate,JpG,JPEG,1792,1344,439318,9.73,2463,10545,1,5000
+compat,muse-image-2.0,edit,jPg,JPEG,2048,1152,816624,14.89,12945,10537,1,5000

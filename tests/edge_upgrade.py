@@ -7,7 +7,9 @@ import shutil
 import subprocess
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 import full_e2e
@@ -61,6 +63,33 @@ def fail_sync(folder):
 
 
 class Migration(Customer):
+    def upgrade_with_traffic(self, args, key, fp, vp):
+        sample = (ROOT / "tests/samples/sample.mp4").read_bytes()
+        done = Event()
+
+        def traffic():
+            reads = 0
+            while not done.wait(0.25):
+                path = vp if reads % 2 else fp
+                assert self.request(path + "/content", key) == sample
+                if reads == 0:
+                    temp = self.upload(key)
+                    assert self.request(temp + "/content", key) == sample
+                    self.request(temp, key, "DELETE")
+                reads += 1
+            return reads
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            worker = pool.submit(traffic)
+            try:
+                output = self.run("upgrade", *args, auth=not args)
+            finally:
+                done.set()
+            reads = worker.result()
+            assert reads >= 2
+            print("PASS concurrent upload, read, delete and", reads, "file/video downloads")
+            return output
+
     def processes(self):
         return {
             name: docker("inspect", "-f",
@@ -162,7 +191,7 @@ class Migration(Customer):
         mark = str(int(time.time()))
         for args in [(), ("--manual",)]:
             backups = set((self.home / "backups").glob("*-upgrade-*.tar"))
-            output = self.run("upgrade", *args, auth=not args)
+            output = self.upgrade_with_traffic(args, a, f, v)
             assert "复用现有 Caddy" in output and "复用现有 Resources" in output
             (online,) = set((self.home / "backups").glob("*-upgrade-*.tar")) - backups
             self.run("verify", online)
@@ -175,10 +204,19 @@ class Migration(Customer):
         print("PASS two upgrades, verified online backups, both PIDs and start times unchanged, no broken pipe")
         # An error after provisioning must not stop the live service or replace its DB.
         original = self.state()
+        # Simulate a plugin-only update. The service code, image and settings
+        # stay at their actual versions. Never upload this fixture to a real site.
+        fixture = broken_sync / "plugin.js"
+        before = hashlib.sha256(fixture.read_bytes()).hexdigest()
+        fixture.write_text(fixture.read_text().replace('version: "2.3.7"', 'version: "2.3.8"'))
+        sums = broken_sync / "SHA256SUMS"
+        sums.write_text(sums.read_text().replace(before, hashlib.sha256(fixture.read_bytes()).hexdigest()))
         with patch.object(full_e2e, "ROOT", broken_sync):
             out = self.run("upgrade", auth=True, fail=True)
             assert "已恢复升级前" in out and "复用现有 Resources" in out
+            assert "插件已注册 2.3.8" in out and "复用现有 Caddy" in out
         assert self.state() == original and self.processes() == live
+        assert self.ledger() == ledger
         print("PASS failed online sync rolled back configuration without stopping services")
         with patch.object(full_e2e, "ROOT", changed):
             assert "热加载" in self.run("upgrade", "--manual")
