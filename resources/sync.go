@@ -201,12 +201,12 @@ func (a *app) sync(ctx context.Context, reader io.Reader) error {
 			return errors.New("ambiguous task response, no updates written")
 		}
 		seen[t.Task] = true
-		switch t.Action {
-		case "text_to_video", "image_to_video", "video_extension", "audio_to_video", "video_edit":
+		switch {
+		case videoAction(t.Action):
 			t.kind = "video"
-		case "muse_upload":
+		case t.Action == "muse_upload":
 			t.kind = "file"
-		case "muse_check":
+		case t.Action == "muse_check":
 			return nil
 		default:
 			return errors.New("unrecognized Meta task type, no updates written")

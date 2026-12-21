@@ -36,7 +36,7 @@ func probeFixtureFor(t *testing.T, mode string) *probeFixture {
 	if mode == "pause" {
 		l.grace = 250 * time.Millisecond
 	}
-	f := &probeFixture{playTest: playbackFixture(t, l, false)}
+	f := &probeFixture{playTest: playbackFixture(t, l, mode == "held-native")}
 	if strings.HasPrefix(mode, "slow") {
 		f.data = bytes.Repeat(f.data, 4)
 	}
@@ -80,6 +80,13 @@ func probeFixtureFor(t *testing.T, mode string) *probeFixture {
 				t.Error("unexpected endpoint")
 			}
 			f.media.Add(1)
+			if mode == "held-native" {
+				select {
+				case <-f.gate:
+				case <-r.Context().Done():
+					return
+				}
+			}
 		case "media.fbcdn.net":
 			if r.Header.Get("Authorization") != "" || r.URL.RawQuery != "fixture=local" {
 				t.Error("credential or query error")
@@ -115,7 +122,7 @@ func probeFixtureFor(t *testing.T, mode string) *probeFixture {
 			w.Write(f.data[:2])
 			return
 		}
-		if mode == "cdn-native" || mode == "native" || mode == "wrong-range" {
+		if mode == "cdn-native" || mode == "native" || mode == "held-native" || mode == "wrong-range" {
 			cr := "bytes 0-1/"
 			if mode == "wrong-range" {
 				cr = "bytes 1-2/"

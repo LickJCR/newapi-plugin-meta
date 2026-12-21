@@ -255,38 +255,3 @@ func (t *routeTable) run(ctx context.Context, a *app) {
 		}
 	}
 }
-
-// For tasks captured before an admin sync, resolve the exact channel once.
-// Never infer the serving channel from group order or try several credentials.
-func (a *app) resolveRoute(ctx context.Context, k playKey) int64 {
-	if k.channel > 0 {
-		return k.channel
-	}
-	t := a.playback.routes
-	if t == nil {
-		return a.probeChannel(ctx, k)
-	}
-	if !t.automatic() || !taskID.MatchString(k.task) {
-		return 0
-	}
-	defer a.playback.elapsed("resolve_route", time.Now())
-	var answer struct {
-		Total int
-		Items []taskRow
-	}
-	if a.routeAPI(ctx, t.readToken(), "task?platform="+pluginKey+"&page_size=2&task_id="+url.QueryEscape(k.task), &answer) != nil || answer.Total != 1 || len(answer.Items) != 1 {
-		return 0
-	}
-	task := answer.Items[0]
-	if task.Task != k.task || task.Platform != pluginKey || task.User != k.user || task.Status != "SUCCESS" || task.Channel <= 0 {
-		return 0
-	}
-	res, e := a.db.ExecContext(ctx, "update video set channel_id=? where id=? and owner_id=? and kind='video' and channel_id in (0,?) and exists (select 1 from sites where channel_id=?)", task.Channel, k.task, k.user, task.Channel, task.Channel)
-	if e != nil {
-		return 0
-	}
-	if n, e := res.RowsAffected(); e != nil || n != 1 {
-		return 0
-	}
-	return task.Channel
-}

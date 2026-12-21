@@ -49,10 +49,10 @@ from native import Client, selected_upload
 REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "plugin.js"
 # Plugin-only patches can keep this service release and its image unchanged.
-RESOURCE_VERSION = "2.3.8"
+RESOURCE_VERSION = "2.3.9"
 UPSTREAM = "https://github.com/LickJCR/newapi-plugin-meta.git"
 DEFAULT = "/opt/newapi-meta"
-ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall", "playback-stats", "playback-diagnose", "probe-key", "proxy-token")
+ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall", "playback-stats", "probe-key", "proxy-token", "task-token", "playback-diagnose")
 
 
 def parser():
@@ -75,6 +75,7 @@ def parser():
     p.add_argument("--channel", type=int, help="已有官方 Meta 渠道的编号")
     p.add_argument("--playback", choices=("on", "off"), help="安装或升级时设置短时播放缓冲")
     p.add_argument("--adaptive", choices=("on", "off"), help="正式播放自适应提速，默认开启")
+    p.add_argument("--task-lookup", choices=("on", "off"), help="自动核实任务渠道，需先用 task-token 保存 log:read 令牌")
     p.add_argument("--probe-origin", choices=("ipv6", "direct", "off", "inherit", "inherit-ipv6", "manual"),
                    help="探测出口。inherit 跟随 SOCKS5H，inherit-ipv6 无代理时允许 IPv6，manual 由站长同步")
     p.add_argument("--manual", action="store_true", help="只部署配套服务，原版后台由站长自行设置")
@@ -117,6 +118,12 @@ def probe_key(cfg, channel):
     require(channel > 0, "渠道编号应为正整数")
     folder = probe_folder(cfg, create=True)
     save_credential(folder, f"channel-{channel}.key", f"输入渠道 {channel} 的 Meta 官方 Key（不回显） ")
+
+
+def task_token(cfg):
+    require(os.geteuid() == 0, "请使用 sudo 配置任务归属查询")
+    folder = probe_folder(cfg, create=True, management="task")
+    save_credential(folder, "access.token", "原版专用管理令牌（仅 log:read，不回显） ")
 
 
 def proxy_token(cfg):
@@ -277,12 +284,24 @@ def playback_stats(root, cfg):
 def playback_diagnosis(data):
     """Read the running service only. Never initiate playback or expose credentials."""
     preview = data.get("preview", {})
-    if not data.get("enabled") or not preview.get("available"):
-        return "播放副本未启用，请检查播放缓冲和资源服务版本。"
+    probes = (
+        f"自动核对任务渠道 {'开' if data.get('task_lookup') else '关'} · 补全 {data.get('lookup_bound', 0)} · "
+        f"查询错误 {data.get('lookup_errors', 0)} · 凭据缺失 {data.get('lookup_no_auth', 0)} · "
+        f"归属冲突 {data.get('lookup_mismatch', 0)}\n"
+        f"两字节请求 {data.get('probe_requests', 0)} · 新读取 {data.get('probe_new', 0)} · "
+        f"复用 {data.get('probe_reused', 0)} · 忙时独立读取 {data.get('probe_brief', 0)} · "
+        f"渠道未确认 {data.get('probe_unknown_channel', 0)} · 普通路径 {data.get('probe_stock_fallbacks', 0)} · "
+        f"并发已满 {data.get('probe_capacity', 0)} · 取消 {data.get('probe_client_stops', 0)}"
+    )
+    if not data.get("enabled"):
+        return "播放缓冲未启用，请检查资源服务版本。"
+    if not preview.get("available"):
+        return probes + "\n播放副本未启用。"
+
     config = preview.get("config", {})
     tuning = config.get("tuning", {})
     lines = [
-        "站点播放诊断 · 服务端统计",
+        "站点播放诊断 · 服务端统计", probes,
         f"编码 {tuning.get('profile') or '自动'} · 首次刷新 {tuning.get('burst_kib') or '自动'} · "
         f"原片校验复用 {tuning.get('check_seconds', 0)} 秒 · 版本链接 {'开' if tuning.get('ready_links') else '关'}",
         f"跳转发送 {tuning.get('flow') or '自动'} · 分批 {preview.get('paced_tails', 0)} · "
@@ -458,6 +477,8 @@ def instructions(root, cfg):
     print("主站", cfg["main"], "兼容域名", cfg["compat"])
     mode = cfg.get("probe_origin", "off")
     print("探测出口", mode, "自适应播放", cfg.get("adaptive", "on"))
+    if cfg.get("task_lookup") == "on" and mode != "off" and cfg.get("playback", "on") == "on":
+        print("已启用自动核对任务渠道。令牌到期前请更新 task-token，用 playback-diagnose 检查统计。")
     if mode == "manual":
         print("每次重启后请在主站资源管理页同步渠道与历史，代理仅在内存保留。")
     elif mode in ("inherit", "inherit-ipv6"):
@@ -493,10 +514,13 @@ def backup(root, cfg, reason, resume=True):
 def apply(root, cfg, args, restore=None):
     # Validate external mounts before stopping a working service.
     proposed = dict(cfg)
-    for field in ("adaptive", "probe_origin", "playback"):
+    for field in ("adaptive", "probe_origin", "playback", "task_lookup"):
         if getattr(args, field, None):
             proposed[field] = getattr(args, field)
     check_cfg(proposed)
+    if args.task_lookup == "on":
+        require(proposed.get("probe_origin", "off") != "off" and proposed.get("playback", "on") == "on",
+                "请先启用播放和探测出口，可同时指定 --playback on --probe-origin ipv6 等选项")
     probe_mount(proposed, dict(volumes=[], environment={}, networks=[]), {})
     version, digest = verify_release()
     body = candidate(root, proposed, REPO)
@@ -591,6 +615,8 @@ def apply(root, cfg, args, restore=None):
                     cfg["playback"] = args.playback
                 if args.adaptive:
                     cfg["adaptive"] = args.adaptive
+                if args.task_lookup:
+                    cfg["task_lookup"] = args.task_lookup
                 if args.probe_origin:
                     cfg["probe_origin"] = args.probe_origin
                 if not (root / "site.json").exists():
@@ -721,7 +747,7 @@ def main():
     try:
         args = parser().parse_args()
         if not args.action:
-            print("1 检测  2 安装  3 检查  4 升级  5 备份  6 验证备份  7 恢复  8 卸载  9 播放统计  10 渠道探测授权  11 自动代理授权")
+            print("1 检测  2 安装  3 检查  4 升级  5 备份  6 验证备份  7 恢复  8 卸载  9 播放统计  10 渠道探测授权  11 自动代理授权  12 任务查询授权  13 播放诊断")
             num = int(ask("选择操作"))
             require(1 <= num <= len(ACTIONS), "无效选项")
             args.action = ACTIONS[num - 1]
@@ -732,6 +758,10 @@ def main():
                 if choice != "0":
                     args.probe_origin = ("inherit", "inherit-ipv6", "manual", "ipv6", "direct", "off")[int(choice)-1]
                     args.playback = "on" if choice != "6" else args.playback
+                lookup = ask("自动识别任务渠道 1 开启（须先完成菜单 12） 2 关闭，回车保留", "0")
+                require(lookup in ("0", "1", "2"), "无效选项")
+                if lookup != "0":
+                    args.task_lookup = "on" if lookup == "1" else "off"
                 adaptive = ask("自适应播放 1 开启 2 关闭，回车保留原设置", "0")
                 require(adaptive in ("0", "1", "2"), "无效选项")
                 if adaptive != "0":
@@ -754,6 +784,7 @@ def main():
         require(not args.manual or not args.credentials_stdin, "手动模式不接受凭据")
         require(not args.playback or action in ("install", "upgrade"), "播放开关仅用于安装或升级")
         require(not args.adaptive or action == "upgrade", "请用 upgrade 调整播放提速")
+        require(not args.task_lookup or action == "upgrade", "请在配置 task-token 后用 upgrade 启用任务查询")
         require(not args.probe_origin or action == "upgrade", "请在配置 probe-key 后用 upgrade 选择出口")
         if args.latest:
             require(action == "upgrade", "--latest 仅用于升级")
@@ -768,6 +799,8 @@ def main():
                     cmd.extend(["--playback", args.playback])
                 if args.adaptive:
                     cmd.extend(["--adaptive", args.adaptive])
+                if args.task_lookup:
+                    cmd.extend(["--task-lookup", args.task_lookup])
                 if args.probe_origin:
                     cmd.extend(["--probe-origin", args.probe_origin])
                 for flag in ("--manual", "--credentials-stdin"):
@@ -789,6 +822,10 @@ def main():
                 check_cfg(cfg)
                 owned(cfg)
                 require(not args.recover, "已有站点请直接 restore")
+                if action == "task-token":
+                    require(cfg.get("initialized"), "请先完成安装")
+                    task_token(cfg)
+                    return
                 if action == "proxy-token":
                     require(cfg.get("initialized"), "请先完成安装")
                     proxy_token(cfg)

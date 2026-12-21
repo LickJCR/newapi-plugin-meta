@@ -20,6 +20,7 @@ const playURL = "/v1/videos/task_clip/content"
 const playAlt = "/v1/tasks/task_clip/artifacts/video/content"
 
 type playTest struct {
+	lookup      http.HandlerFunc
 	disposition atomic.Value
 	*app
 	data                                                                            []byte
@@ -37,6 +38,10 @@ func playbackFixture(t *testing.T, l playLimits, stall bool) *playTest {
 		f.unblock()
 	}
 	f.app, _ = bindingTestApp(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/task" && f.lookup != nil {
+			f.lookup(w, r)
+			return
+		}
 		if r.URL.RawQuery != "" || r.Header.Get("Authorization") == "" || r.Header.Get("X-User-ID") != "" || r.Header.Get("Cookie") != "" {
 			t.Error("missing credential or untrusted header/grant")
 		}

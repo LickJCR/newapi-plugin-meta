@@ -3,6 +3,7 @@
 import os
 import subprocess
 import tempfile
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -62,8 +63,8 @@ def test_site(q):
         assert state(q) == old
         for _ in range(2):
             q.run("upgrade", auth=True)
-            assert q.service()["version"] == "2.3.8-provider.1"
-            assert c.plugin()["meta"]["version"] == "2.3.8-provider.1"
+            assert q.service()["version"] == "2.3.9-provider.1"
+            assert c.plugin()["meta"]["version"] == "2.3.9-provider.1"
             assert state(q) == old and owned(q.service()) == proc
             assert (
                 'const RUN_MODE = "provider";'
@@ -73,14 +74,34 @@ def test_site(q):
             "PASS repeated upgrades preserve manual choice, containers, channel, tokens, price"
         )
         select("auto")
-        assert state(q) == old and c.plugin()["meta"]["version"] == "2.3.8"
+        assert state(q) == old and c.plugin()["meta"]["version"] == "2.3.9"
         q.run("upgrade", auth=True)
-        assert q.service()["version"] == "2.3.8" and owned(q.service()) == proc
+        assert q.service()["version"] == "2.3.9" and owned(q.service()) == proc
         print("PASS rollback to auto retained")
     q.run("check")
     uid, a, b = q.issue()
     file = q.upload(a)
     video = q.generate(a)
+    # Official scoped read, no channel:read and no browser headers on lookup.
+    with closing(q.admin()) as c:
+        c.login(q.auth)
+        ctx = dict(scopes=["log:read"], expires_at=int(time.time())+3600)
+        proof = c.api("POST","verify",dict(method="password", scope="access_token.generate",
+            context=ctx, password=q.auth["password"]))
+        c.headers["X-Security-Proof"] = proof["proof_token"]
+        result = c.api("POST","user/access_tokens",dict(name="task-qa", **ctx))
+        assert result["item"]["scopes"] == ["log:read"]
+    with closing(q.admin()) as c:
+        c.headers["Authorization"] = "Bearer " + result["token"]
+        task = video.split("/")[-1]
+        answer = c.api("GET","task?platform=meta-muse-video&page_size=2&task_id="+task)
+        assert answer["total"] == 1 and len(answer["items"]) == 1
+        row = answer["items"][0]
+        assert row["task_id"] == task and row["user_id"] == uid and row["channel_id"] > 0
+        assert row["platform"] == "meta-muse-video" and row["status"] == "SUCCESS"
+        assert row["action"] == "text_to_video", row["action"]
+        print("PASS scoped task read and exact successful origin")
+
     q.access(a, b, file, video, share=True)
     q.mode(uid, "token")
     q.access(a, b, file, video)

@@ -91,22 +91,43 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 	if private {
 		key.private = new(byte)
 	}
+	tiny := spec == "0-1" && p.origin != nil
 	if spec == "0-1" {
 		p.count("probe_requests", 1)
-		if p.routes != nil && key.channel == 0 {
+		if key.channel > 0 {
+			p.count("probe_cached_channel", 1)
+		} else if p.resolver != nil {
 			key.channel = a.resolveRoute(r.Context(), key)
+			if key.channel > 0 {
+				p.count("probe_resolved_channel", 1)
+			}
+		}
+		if r.Context().Err() != nil {
+			p.count("probe_client_stops", 1)
+			return
 		}
 	}
-	s, leader := p.attach(key, full && p.preview.policy(c.uid) == "off")
+	s, leader := p.attach(key, full && p.preview.policy(c.uid) == "off", tiny)
 	if s == nil {
-		if spec == "0-1" && p.origin != nil {
-			p.count("probe_fallbacks", 1)
+		if tiny {
+			// Never amplify a saturated two-byte request into a full stock GET.
+			p.count("probe_capacity", 1)
+			w.Header().Set("Retry-After", "1")
+			fail(w, 503)
+			return
 		}
 		p.count("bypass", 1)
 		a.videoContent(w, r)
 		return
 	}
 	defer s.release()
+	if tiny {
+		if leader {
+			p.count("probe_new", 1)
+		} else {
+			p.count("probe_reused", 1)
+		}
+	}
 	if leader && full {
 		// Reuse a cold download for encoding, but keep ordinary API reads
 		// independent. In particular, do not mask native 206 on the next GET.
@@ -174,7 +195,8 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 			case probeStarted: // The bounded origin reader is ready.
 			default:
 				p.count("probe_fallbacks", 1)
-				if private {
+				p.count("probe_stock_fallbacks", 1)
+				if private || s.brief {
 					s.finish(false)
 					a.videoContent(w, r)
 					return
@@ -193,9 +215,16 @@ func (a *app) playContent(w http.ResponseWriter, r *http.Request, c caller, id s
 			return
 		}
 		if s.headers == nil {
+			if tiny && s.prefix != nil {
+				a.sharePrefix(w, r, c, s)
+				return
+			}
 			if s.failedOnce() {
 				fail(w, 503)
 				return
+			}
+			if tiny {
+				p.count("probe_stock_fallbacks", 1)
 			}
 			p.count("bypass", 1)
 			a.videoContent(w, r)

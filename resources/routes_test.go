@@ -85,7 +85,7 @@ func TestChannelIsolationRefresh(t *testing.T) {
 			if r.URL.Query().Get("task_id") != "task_clip" || r.URL.Query().Get("platform") != pluginKey {
 				t.Error("unscoped job lookup")
 			}
-			record = dict{"items": []dict{{"task_id": "task_clip", "status": "SUCCESS", "user_id": 1, "platform": pluginKey, "channel_id": 7}}, "total": 1}
+			record = dict{"items": []dict{{"task_id": "task_clip", "action": "text_to_video", "status": "SUCCESS", "user_id": 1, "platform": pluginKey, "channel_id": 7}}, "total": 1}
 		default:
 			t.Error("unrelated route")
 		}
@@ -96,6 +96,7 @@ func TestChannelIsolationRefresh(t *testing.T) {
 	a.playback = p
 	rt := &routeTable{mode: "inherit", pool: p, folder: folder, authFile: auth}
 	p.routes = rt
+	p.resolver = newTaskResolver(auth)
 	if err := rt.refresh(ctx, a, "ignored"); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +104,7 @@ func TestChannelIsolationRefresh(t *testing.T) {
 	if x == nil || y == nil || x == y || x.fingerprint == y.fingerprint {
 		t.Fatal("shared proxy")
 	}
-	if _, err := a.db.Exec("insert into sites values (7,'main.test','meta.test'); insert into video(id,owner_id,token_id,created_at,status) values ('task_clip',1,6,1,'SUCCESS')"); err != nil {
+	if _, err := a.db.Exec("insert into sites values (0,'main.test','meta.test'),(7,'main.test','meta.test'); insert into video(id,owner_id,token_id,created_at,status) values ('task_clip',1,6,1,'SUCCESS')"); err != nil {
 		t.Fatal(err)
 	}
 	if a.resolveRoute(ctx, playKey{user: 2, task: "task_clip"}) != 0 || a.resolveRoute(ctx, playKey{user: 1, task: "task_clip"}) != 7 {

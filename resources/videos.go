@@ -62,6 +62,9 @@ func (a *app) capture(ctx context.Context, b []byte, c caller) error {
 	}
 	// Only a successful submit can bind a new ID. A read never claims ownership.
 	_, err := a.db.ExecContext(ctx, "insert into video(id,owner_id,token_id,created_at,status,kind) values(?,?,?,?,?,?)", j.ID, c.uid, c.tid, j.Created, jobStatus(j.Status), kind)
+	if err == nil && kind == "video" && jobStatus(j.Status) == "SUCCESS" {
+		a.queueTaskChannel(ctx, j.ID)
+	}
 	return err
 }
 func (a *app) refresh(ctx context.Context, id string, b []byte) {
@@ -69,7 +72,12 @@ func (a *app) refresh(ctx context.Context, id string, b []byte) {
 	if json.Unmarshal(b, &j) != nil || j.ID != id || j.Model != model || j.Status == "" {
 		return
 	}
-	_, _ = a.db.ExecContext(ctx, "update video set status=? where id=? and status not in ('SUCCESS','FAILURE') and status<>?", jobStatus(j.Status), id, jobStatus(j.Status))
+	result, err := a.db.ExecContext(ctx, "update video set status=? where id=? and status not in ('SUCCESS','FAILURE') and status<>?", jobStatus(j.Status), id, jobStatus(j.Status))
+	if err == nil && jobStatus(j.Status) == "SUCCESS" && a.playback != nil && a.playback.resolver != nil {
+		if n, e := result.RowsAffected(); e == nil && n > 0 {
+			a.queueTaskChannel(ctx, id)
+		}
+	}
 }
 
 func (a *app) owns(ctx context.Context, c caller, id string) int {

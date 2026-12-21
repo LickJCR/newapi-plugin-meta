@@ -121,8 +121,10 @@ sudo ./meta playback-stats
 
 ### 运行规则
 
+2.3.9 在普通下载已占满时，允许同一账号额外使用一个只取前缀的名额，全站最多四个。它只保留真实两个字节，不占整片额度。同账号、同 Key、同任务和渠道的重叠读取可复用，后到的请求仍需独立核对授权 HEAD 和视频版本。若轻量名额也用满，返回 503 和 `Retry-After: 1`，避免为两个字节发起整片下载。普通连续播放沿用原缓冲。
+
 1. 同一把站内 Key 已经在播放这条视频时，重新核验权限后复用已有字节。冷探测只处理单个无条件 `bytes=0-1`。其他分段继续使用正常播放流程。显式 `Cache-Control: no-store` 的双字节请求单独读取，读到即关，不等后续播放。
-2. 原版确认站内 Key、任务状态和下载权限。Resources 复查归属及隔离方式。只解析原版授权 HEAD 返回的规范 `video_….mp4` 文件名，不接受客户指定的上游 ID 或地址。继承模式可以通过原版任务接口查询所属渠道。无法确认归属时交给原版，站长也可手动同步。不轮询其他渠道的 Key。
+2. 原版确认站内 Key、任务状态和下载权限。Resources 复查归属及隔离方式。只解析原版授权 HEAD 返回的规范 `video_….mp4` 文件名，不接受客户指定的上游 ID 或地址。2.3.9 起，固定出口和继承模式均可[自动核对任务渠道](playback-routing.md#自动核对任务渠道)。无法确认归属时交给原版，站长也可手动同步。不轮询其他渠道的 Key。
 3. 用对应渠道凭据在固定的 `https://api.meta.ai` 上核实任务 ID、模型和完成状态。若官方 [视频对象](https://dev.meta.ai/docs/api-reference/videos/schemas)提供符合限制的 CDN 地址，优先请求该地址。仅接受允许的 HTTPS CDN 子域、公共地址、默认端口和带查询串的链接。CDN 请求不携带官方 Key、客户凭据或 Cookie，不追随跳转。经渠道代理的独立读取只访问官方 API。没有可用链接时走[官方内容接口](https://dev.meta.ai/docs/api-reference/videos/download-video-content)。对客链接始终指向本站。
 4. 真实 `206` 必须匹配请求范围、长度和元数据。整片 `200` 只取真实前两个字节，HTTP/2 使用 32 KiB 单流接收窗口，等候续读约 2 秒。符合预算的播放器继续请求时可复用同一条流，前两个字节仍保留给播放器。HTTP/1.1、明确禁止复用或不适合保留的成片读够即关。实际收包受网络及服务器影响。进入正式播放且确认小窗口过慢时，可[切换一次高速流](playback-routing.md#播放为什么有时还需要等)，切换前核验已读字节。
 5. 无法确认所属渠道、原版缺少规范文件名等情况可回到原版下载。继承模式下已知渠道的代理连接失败、授权失效或快照过期时，专用探测拒绝继续，不会转为直连。已明确拒绝授权、任务不匹配、短读、错位分段等应停止交付，不从旧缓冲取数据。原版任务过期或被删除后无法继续使用旧成片。这里不提交生成任务、不调整客户价格，也不把日志错误全局隐藏。
@@ -202,6 +204,10 @@ sudo ./meta playback-stats
 | `probe_metadata`、`probe_cdn`、`probe_content`、`probe_native` | 官方元数据、CDN 和官方内容请求次数，以及成功使用原生 206 次数 |
 | `probe_http2`、`probe_http1`、`probe_resumes`、`probe_stops` | 媒体协议、继续原流读取、主动结束探测的次数。主动结束和上游异常分开计数 |
 | `probe_body_bytes`、`probe_transport_bytes`、`probe_unread_bytes` | 专用连接读取的视频正文（含后续播放）、资源传输层读取量（含 TLS 和元数据，不含原版 HEAD）、只取两字节后放弃的整片剩余正文估算。都不能直接视为公网节省量 |
+| `task_lookup`、`lookup_requests`、`lookup_bound` | 任务核对开关、实际管理查询次数和补全次数 |
+| `lookup_no_auth`、`lookup_errors`、`lookup_not_unique`、`lookup_mismatch`、`lookup_pending` | 文件缺失或格式无效、查询错误、结果数异常、归属冲突、上游尚未成功 |
+| `probe_new`、`probe_reused`、`probe_brief`、`probe_capacity` | 新建、复用、忙时轻量读取、两类并发名额均用满。轻量读取计入新建 |
+| `probe_cached_channel`、`probe_resolved_channel`、`probe_stock_fallbacks`、`probe_client_stops` | 渠道已知、当次补全、走普通路径、探测中观察到客户端离开。不能用业务计数代替容器错误日志 |
 | `probe_fallbacks`、`probe_key_missing`、`probe_unknown_channel`、`probe_unknown_media` | 退回普通路径、授权文件缺失或权限不对、渠道未确定、HEAD 元信息不满足 |
 | `probe_cdn_skipped`、`probe_denied`、`probe_errors` | CDN 不适用、授权或可用性拒绝、其他专用读取失败。检查原渠道和文件是否对应，不要公开打印官方响应 |
 | `starts`、`joins`、`hits` | 开始缓冲、加入正在读取的流、复用已完成内容的次数。区间越界也可能利用同一长度信息返回 416 |

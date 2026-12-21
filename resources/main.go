@@ -25,7 +25,7 @@ import (
 )
 
 const model = "muse-video-2.0"
-const version = "2.3.8"
+const version = "2.3.9"
 const maxReply = 3 << 20
 const maxRequest = 96 << 20
 
@@ -448,6 +448,15 @@ func main() {
 				log.Fatal(err)
 			}
 			defer a.playback.origin.close()
+			lookup := os.Getenv("META_TASK_LOOKUP")
+			if lookup == "on" || lookup == "" && (configured == "inherit" || configured == "inherit-ipv6") {
+				authFile := "/run/meta-route/access.token"
+				if lookup == "on" {
+					authFile = "/run/meta-task/access.token"
+				}
+				a.playback.resolver = newTaskResolver(authFile)
+				go a.runTaskResolver(ctx)
+			}
 			if configured != mode {
 				a.playback.routes = &routeTable{pool: a.playback, mode: configured, folder: probeDirectory, authFile: "/run/meta-route/access.token"}
 				go a.playback.routes.run(ctx, a)

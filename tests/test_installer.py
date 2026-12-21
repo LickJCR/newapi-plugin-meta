@@ -501,6 +501,15 @@ class Offline(unittest.TestCase):
                 self.assertTrue(all(v["read_only"] for v in res["volumes"]))
                 self.assertEqual("probe6" in networks, mode == "inherit-ipv6")
                 self.assertNotIn(token, json.dumps(res))
+            for lookup in ("on", "off"):
+                res = dict(volumes=[], environment={}, networks=[])
+                probe_mount(dict(cfg, probe_origin="ipv6", task_lookup=lookup), res, {})
+                self.assertEqual(res["environment"]["META_TASK_LOOKUP"], lookup)
+                paths = [v["target"] for v in res["volumes"] if v["read_only"]]
+                self.assertEqual(paths, ["/run/meta-probes"] + (["/run/meta-task"] if lookup=="on" else []))
+                self.assertNotIn(token, json.dumps(res))
+        with self.assertRaises(ValueError):
+            check_cfg(dict(cfg, task_lookup="unsupported"))
         with self.assertRaises(ValueError):
             check_cfg(dict(cfg, adaptive="unsupported"))
 

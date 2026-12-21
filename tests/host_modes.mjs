@@ -39,7 +39,7 @@ try {
     const provider = expected === 'provider';
     const tasks = expected === 'images';
     assert.equal(p.meta.key, 'meta-muse-video', name);
-    assert.equal(p.meta.version, '2.3.8', name);
+    assert.equal(p.meta.version, '2.3.9', name);
     assert.deepEqual(p.meta.models, tasks ? [model, ...images] : [model], name);
     assert.equal(p.meta.relay?.length ?? 0, provider ? 7 : 0, name);
     assert.equal(!!p.meta.channelConfig, provider, name);
@@ -74,7 +74,7 @@ try {
   globalThis.utils=new Proxy({}, {get(){reads++; throw Error('unexpected host probe')}});
   for(const m of ['images','video','provider']) {
     const p=await forced(m);
-    assert.equal(p.meta.version,'2.3.8-'+m+'.1');
+    assert.equal(p.meta.version,'2.3.9-'+m+'.1');
     assert.match(p.meta.description.zh,/^手动指定为/);
     assert.equal(p.meta.key,'meta-muse-video');
     assert.equal(p.meta.relay?.length??0,m==='provider'?7:0);

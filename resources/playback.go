@@ -35,7 +35,9 @@ func defaultPlayLimits() playLimits {
 // All session/bookkeeping fields are guarded by the pool lock. No origin or
 // client I/O under the lock. A published byte prefix is immutable.
 type playPool struct {
-	preview *previews
+	resolver *taskResolver
+	brief    map[int64]bool
+	preview  *previews
 	sync.Mutex
 	ctx            context.Context
 	limits         playLimits
@@ -51,7 +53,9 @@ type playPool struct {
 }
 
 type play struct {
-	originTag                          [32]byte // identity check for an authenticated HEAD, without keeping the filename
+	brief                              bool         // owns one bounded prefix slot, never the full-stream slot
+	prefix                             *probePrefix // immutable after ready closes, no TTL cache
+	originTag                          [32]byte     // identity check for an authenticated HEAD, without keeping the filename
 	pool                               *playPool
 	key                                playKey
 	ctx                                context.Context
@@ -68,7 +72,7 @@ type play struct {
 }
 
 func newPlayPool(ctx context.Context, l playLimits) *playPool {
-	p := &playPool{ctx: ctx, limits: l, sessions: make(map[playKey]*play), fetching: make(map[int64]bool), stats: make(map[string]int64)}
+	p := &playPool{ctx: ctx, limits: l, sessions: make(map[playKey]*play), fetching: make(map[int64]bool), brief: make(map[int64]bool), stats: make(map[string]int64)}
 	context.AfterFunc(ctx, func() {
 		p.Lock()
 		defer p.Unlock()
@@ -110,6 +114,12 @@ func (p *playPool) snapshot() dict {
 	for _, k := range []string{"route_failed_channels", "route_ready", "proxy_retries", "proxy_requests", "proxy_errors", "proxy_channels", "route_channels", "route_syncs", "route_sync_errors", "route_changes", "task_joins", "prefetch", "boosts", "boost_errors", "boost_replayed_bytes", "prefetch_continuations", "origin_reuse", "browser_intros"} {
 		out[k] = p.stats[k]
 	}
+	out["task_lookup"] = p.resolver != nil
+	out["probe_brief_active"] = len(p.brief)
+	for _, k := range []string{"lookup_queue_full", "lookup_backoff", "lookup_busy", "lookup_shared", "lookup_no_auth", "lookup_requests", "lookup_errors", "lookup_not_unique", "lookup_mismatch", "lookup_pending", "lookup_bound",
+		"probe_new", "probe_reused", "probe_brief", "probe_capacity", "probe_no_origin", "probe_head_unsupported", "probe_metadata_unavailable", "probe_oneshot", "probe_stock_fallbacks", "probe_client_stops", "probe_cached_channel", "probe_resolved_channel"} {
+		out[k] = p.stats[k]
+	}
 	timings := dict{}
 	for name, samples := range p.timings {
 		timings[name] = samples.summary()
@@ -127,17 +137,17 @@ func (p *playPool) snapshot() dict {
 // before we know whether the server honors Range. A waiter cannot read data
 // until its own authenticated origin checks have succeeded.
 func (p *playPool) acquire(k playKey) (*play, bool) {
-	return p.attach(k, false)
+	return p.attach(k, false, false)
 }
 
-func (p *playPool) attach(k playKey, existingOnly bool) (*play, bool) {
+func (p *playPool) attach(k playKey, existingOnly, probe bool) (*play, bool) {
 	p.Lock()
 	defer p.Unlock()
 	if p.ctx.Err() != nil {
 		return nil, false
 	}
 	if s := p.sessions[k]; s != nil {
-		if existingOnly && !s.probe {
+		if existingOnly && !s.probe || s.brief && !probe {
 			return nil, false
 		}
 		s.refs++
@@ -147,12 +157,22 @@ func (p *playPool) attach(k playKey, existingOnly bool) (*play, bool) {
 		}
 		return s, false
 	}
-	if existingOnly || len(p.sessions) >= p.limits.entries || len(p.fetching) >= p.limits.streams || p.fetching[k.user] || p.reserved >= p.limits.total {
+	if existingOnly {
 		return nil, false
+	}
+	brief := len(p.sessions) >= p.limits.entries || len(p.fetching) >= p.limits.streams || p.fetching[k.user] || p.reserved >= p.limits.total
+	if brief {
+		if !probe || len(p.brief) >= 4 || p.brief[k.user] {
+			return nil, false
+		}
+		p.brief[k.user] = true
+		p.stats["probe_brief"]++
+	} else {
+		p.fetching[k.user] = true
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
 	s := &play{pool: p, key: k, refs: 1, loading: true, ctx: ctx, cancel: cancel, ready: make(chan struct{}), changed: make(chan struct{})}
-	p.sessions[k], p.fetching[k.user] = s, true
+	p.sessions[k], s.brief = s, brief
 	s.timeoutTimer = time.AfterFunc(p.limits.timeout, func() {
 		p.Lock()
 		defer p.Unlock()
@@ -272,7 +292,7 @@ func (s *play) begin(size int64, h http.Header, end int64, prefix []byte) bool {
 	p := s.pool
 	p.Lock()
 	defer p.Unlock()
-	if s.retired || size <= 0 || size > p.limits.clip || size > p.limits.total-p.reserved {
+	if s.brief || s.retired || size <= 0 || size > p.limits.clip || size > p.limits.total-p.reserved {
 		return false
 	}
 	s.size = size
@@ -295,6 +315,14 @@ func (s *play) begin(size int64, h http.Header, end int64, prefix []byte) bool {
 // Stop coordinating immediately on native 206 or a response that cannot
 // be buffered. Do not serialize unrelated native ranges behind a slow body.
 // The proxy takes ownership of the live transport and its cancellation.
+func (s *play) releaseSlotLocked() {
+	if s.brief {
+		delete(s.pool.brief, s.key.user)
+	} else {
+		delete(s.pool.fetching, s.key.user)
+	}
+}
+
 func (s *play) handoff() {
 	p := s.pool
 	p.Lock()
@@ -303,8 +331,10 @@ func (s *play) handoff() {
 	s.timeoutTimer.Stop()
 	s.loading = false
 	s.retired = true
-	delete(p.sessions, s.key)
-	delete(p.fetching, s.key.user)
+	if p.sessions[s.key] == s {
+		delete(p.sessions, s.key)
+	}
+	s.releaseSlotLocked()
 	close(s.ready)
 }
 
@@ -312,7 +342,7 @@ func (s *play) finish(ok bool) {
 	p := s.pool
 	p.Lock()
 	defer p.Unlock()
-	delete(p.fetching, s.key.user)
+	s.releaseSlotLocked()
 	s.timeoutTimer.Stop()
 	s.loading = false
 	if s.data == nil {

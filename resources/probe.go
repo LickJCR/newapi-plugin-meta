@@ -83,7 +83,7 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 		return probeSent
 	}
 	channel := s.key.channel
-	if p.routes == nil {
+	if p.routes == nil && p.resolver == nil {
 		channel = a.probeChannel(s.ctx, s.key)
 	}
 	if channel == 0 {
@@ -98,6 +98,7 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 			return reject(503)
 		}
 		if origin == nil {
+			p.count("probe_no_origin", 1)
 			return probeFallback
 		}
 	}
@@ -120,6 +121,7 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 	}
 	head.Body.Close()
 	if head.StatusCode == 405 || head.StatusCode == 501 {
+		p.count("probe_head_unsupported", 1)
 		return probeFallback
 	}
 	if head.StatusCode != 200 {
@@ -137,6 +139,7 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 		return reject(503)
 	}
 	if status == 0 || status == 405 || status == 501 {
+		p.count("probe_metadata_unavailable", 1)
 		return probeFallback
 	}
 	if status != 200 {
@@ -144,6 +147,7 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 	}
 	if r.Context().Err() != nil && !s.hasFollowers() {
 		p.count("client_stops", 1)
+		p.count("probe_client_stops", 1)
 		s.finish(false)
 		return probeSent
 	}
@@ -194,15 +198,63 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 	if status := a.owns(r.Context(), c, s.key.task); status != 0 {
 		return reject(status)
 	}
+	if s.ctx.Err() != nil || origin.retired.Load() {
+		return reject(503)
+	}
+	s.prefix = &probePrefix{body: prefix, h: h, size: head.ContentLength, origin: origin}
 	s.handoff()
 	s.cancel()
+	p.count("probe_oneshot", 1)
+	s.prefix.write(w, p)
+	return probeSent
+}
+
+type probePrefix struct {
+	body   []byte
+	h      http.Header
+	size   int64
+	origin *probeOrigin
+}
+
+// Followers still need independent task, owner and original media validation.
+// Only an already attached request can see the prefix, never another Key.
+func (a *app) sharePrefix(w http.ResponseWriter, r *http.Request, c caller, s *play) {
+	q := s.prefix
+	head := a.playbackHead(r, s)
+	if head.err != nil || head.res == nil {
+		fail(w, 503)
+		return
+	}
+	if n := head.res.StatusCode; n == 401 || n == 403 || n == 404 || n == 410 || n == 429 {
+		fail(w, n)
+		return
+	}
+	if !videoRepresentation(head.res) || head.res.ContentLength != q.size || sha256.Sum256([]byte(videoName(head.res.Header))) != s.originTag || q.origin.retired.Load() {
+		fail(w, 503)
+		return
+	}
+	for _, k := range []string{"Content-Type", "ETag", "Last-Modified"} {
+		if head.res.Header.Get(k) != q.h.Get(k) {
+			fail(w, 503)
+			return
+		}
+	}
+	if status := a.owns(r.Context(), c, s.key.task); status != 0 {
+		fail(w, status)
+		return
+	}
+	q.write(w, s.pool)
+}
+
+func (q *probePrefix) write(w http.ResponseWriter, p *playPool) {
+	h, prefix := q.h, q.body
 	for k := range h {
 		w.Header().Set(k, h.Get(k))
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Length", "2")
 	w.Header().Set("Accept-Ranges", "bytes")
-	w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-1/%d", head.ContentLength))
+	w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-1/%d", q.size))
 	w.WriteHeader(206)
 	n, e := w.Write(prefix)
 	p.count("served_bytes", int64(n))
@@ -210,8 +262,8 @@ func (a *app) openProbe(w http.ResponseWriter, r *http.Request, c caller, s *pla
 		p.count("old_prefix_bytes", 2)
 	} else {
 		p.count("client_stops", 1)
+		p.count("probe_client_stops", 1)
 	}
-	return probeSent
 }
 
 func (s *play) hasFollowers() bool {
