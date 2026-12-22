@@ -2,9 +2,28 @@
 
 适用于 2.3.13 完整版。客户仍按原方式对 `/v1/videos/{任务编号}/content` 发起 GET，包括单段 Range。只上传 JS 的站点继续使用宿主下载能力。下文的追踪、分段校验与封存渠道复用依赖已有 Resources 和受管 Caddy。开启播放优化时生效，关闭后 `playback-stats` 保留旧的关闭状态。升级不创建数据库表，不增加常驻容器。
 
-[2.3.11 双线路实测与复算](history/55-双线路并发与续传验收.md)
+[2.3.13 已授权渠道的双域名实测](history/58-短读授权与双域名下载验收.md) · [2.3.11 双线路实测与复算](history/55-双线路并发与续传验收.md)
 
 [2.3.12 慢请求与退役渠道现场核对](history/56-慢续传与退役渠道短读.md)
+
+## 判断短读是否生效
+
+先[按原渠道编号授权](channel-management.md#从原版渠道页面接入已有渠道)，再用[两字节命令](usage.md#验证两字节短读)测试。在服务器上执行 `sudo ./meta playback-stats | python3 -m json.tool`。按客户端响应头 `X-Meta-Download-Id` 的值搜索 `downloads.recent` 里的 `id`，不要拿站内任务号搜索。两个域名各发一次，要分别看两个编号。
+
+| 看到的结果 | 含义和下一步 |
+|---|---|
+| 在用渠道 `source_path=official`、`origin_bytes=2`、`status=206`、`written=2` | 独立读取成功。确认入口 `edge_status=206`、`edge_bytes=2` 和客户端实收 2 字节。即使 `source_status=200` 也能成功 |
+| `source_path=host` 或 `forward` | 本次经过宿主。检查是否只发了无条件的 `GET` 和 `Range: bytes=0-1`，以及该视频的原渠道是否授权。`HEAD`、`bytes=0-`、整片下载不能代替此测试 |
+| `source_path=history` 或 `result=verified_prefix` | 退役渠道历史读取或已核验前缀复用。查看[退役渠道规则](#封存渠道如何处理两字节探测) |
+| `probe_reused` 增加，或 `opened_by` 指向另一笔下载 | 可能共用正在读取的原片。等播放结束后用无其他访问的成片再试。不要将同一 `origin_id` 的累计值相加 |
+| `probe_enabled=false` 或 `enabled=false` | [在服务器开启探测及播放缓冲](channel-management.md#首次开启独立探测)，保留已有可用出口 |
+| `probe_unknown_channel` 增加 | 核对原任务的真实渠道编号，点「同步渠道与历史」。新任务经常遇到时查[自动核对与只读令牌](channel-management.md#管理令牌与授权) |
+| `probe_key_missing` 增加 | 对照**原编号**检查「待授权」或「已封存」。只同步历史、只点「核对模型」或只给当前优先渠道授权都不够 |
+| `probe_no_origin` 或 `proxy_errors` 增加 | 检查[代理继承及授权](playback-routing.md#如何让-resources-读取渠道代理)。`inherit` 下空代理会交回原版，代理故障不会改走直连 |
+| `probe_stock_fallbacks` 增加 | 回到普通读取。若 Key、归属和出口都正常，再看 `probe_head_unsupported`、`probe_unknown_media` 和 `probe_metadata_unavailable` |
+| 没有下载编号或找不到记录 | 核对该域名是否经本站完整版入口、是否查询了同一个站点。等几秒再查。重启或超过最近 128 条后，旧记录可能已不可见 |
+
+`probe_body_bytes` 和 `probe_transport_bytes` 是全站累计量，分别看请求前后的差值。在没有其他访问的窗口，一次独立短读应增加 2 字节视频正文，网络接收还包含元数据、协议开销和已经发出的数据。流量费用请以服务商账单为准。
 
 ## 站长先查哪里
 

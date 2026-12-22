@@ -88,6 +88,10 @@ printf 'Authorization: Bearer %s\n' "$NEW_API_TOKEN" |
 
 ### 启用步骤
 
+**2.3.13 完整版优先使用网页。** 在主站 `/meta-admin/users#channels` 给[原版已有渠道补授权](channel-management.md#从原版渠道页面接入已有渠道)，无须重建。已显示「独立探测已配置」时直接[验证两字节短读](usage.md#验证两字节短读)。显示「未开启」时只需[选一次出口](channel-management.md#首次开启独立探测)。网页已同步的渠道跳过下面的文件操作。
+
+#### 旧站使用独立文件时
+
 先在 New API 后台的渠道列表找到 **Meta 官方渠道的数字编号**。以下用 `7` 举例，请替换为自己的编号。准备这条渠道对应的官方 Key，不能用客户的站内 Key。不要在命令行参数、聊天窗口或 Git 文件中写入密钥。
 
 ```bash
@@ -107,17 +111,15 @@ sudo ./meta check
 sudo ./meta playback-stats
 ```
 
-看到 `probe_enabled` 为 true 说明入口已开启。还要用一条已有成片验证授权和网络。按本文第一节设置站内 Key、地址及任务号。对照用的 MP4 要来自同一任务。测试地址使用自己的域名。
+看到 `probe_enabled` 为 true 说明入口已开启。还要用一条已有成片验证授权和网络。按本文第一节设置站内 Key、地址及任务号。对照用的 MP4 要来自同一任务。测试地址使用自己的域名。下面的 `curl` 在客户终端执行，`playback-stats` 在站点服务器执行。
 
 ```bash
 printf 'Authorization: Bearer %s\n' "$NEW_API_TOKEN" |
   curl -fsS -H @- --range 0-1 -D - -o /dev/null \
   "$NEW_API_BASE_URL/v1/videos/$TASK/content"
-sleep 3
-sudo ./meta playback-stats
 ```
 
-检查 `206`、`Content-Length: 2`、`Content-Range: bytes 0-1/文件长度`。在没有其他播放且无缓冲的测试中，`probe_body_bytes` 增加 2，`probe_native` 或 `probe_stops` 增加 1，未出错且没有回退。实际网络还包括 TLS、元数据、原版 HEAD 和预读。详见[统计说明](#查看效果)及[双域测试](../tests/README.md#复测两个字节)。
+检查 `206`、`Content-Length: 2`、`Content-Range: bytes 0-1/文件长度`。等约 3 秒在服务器上运行 `sudo ./meta playback-stats`，按[下载编号核对来源](download-check.md#判断短读是否生效)。在没有其他播放且无缓冲的测试中，`probe_body_bytes` 增加 2，`probe_native` 或 `probe_stops` 增加 1，未出错且没有回退。实际网络还包括 TLS、元数据、原版 HEAD 和预读。详见[统计说明](#查看效果)及[双域测试](../tests/README.md#复测两个字节)。
 
 ### 运行规则
 
@@ -131,7 +133,7 @@ sudo ./meta playback-stats
 
 ### 轮换与停用
 
-- 用相同的 `sudo ./meta probe-key --channel 7` 替换凭据。新探测重新读取文件，已打开的流可能持续到结束。原版后台轮换 Key 后需同步更新这个文件。避免在已有任务仍未完成时轮换。
+- 更换官方 Key 时请用[接替渠道](channel-management.md#更换密钥和历史视频)，保留原编号及密钥供历史任务使用。网页记录优先，不要通过覆盖原文件换钥。仍用旧文件方式的站点应按**新编号**单独配置。
 - 配置在原站重启后保留。配套 `./meta backup` 不含探测密钥，原版本身的业务数据库备份仍可能含原渠道凭据，两者均须安全保管。空目录恢复默认关闭专用探测，重新授权后再开启。卸载会保留独立密钥文件，永久停用后由站长核对站点编号单独移除。不要把这个密钥目录复制进源码、资源目录或公开备份。
 - 要停用专用探测并撤销资源容器的密钥挂载，运行下面的命令。普通短时播放缓冲保留。此操作不撤销 Meta 官方 Key，也不删除服务器保管的密钥文件。
 

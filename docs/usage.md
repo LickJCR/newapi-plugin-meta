@@ -4,7 +4,9 @@
 
 将客户端指向自己的 New API 站点。请求头使用 `Authorization: Bearer <本站令牌>`。OpenAI 风格 SDK 通常将 Base URL 设到 `https://你的站点/v1`，直接发 HTTP 时使用下表的完整路径，避免拼出两个 `/v1`。上游渠道单独填官方根地址。示例请求放在 [examples](../examples/README.md)。
 
-如果客户的程序只接受一个 Base URL，希望在标准路径拿到增强创建响应，先看[官方 JSON 客户端迁移指南](official-api-compatibility.md)。下表列出原版宿主和已激活插件直接提供的路径。专用 Caddy 站点只对外开放[列明的标准路径](caddy-docker.md)，不开放文件、共享历史和管理接口。
+如果客户的程序只接受一个 Base URL，希望在标准路径拿到增强创建响应，先看[官方 JSON 客户端迁移指南](official-api-compatibility.md)。下表列出原版宿主和已激活插件直接提供的路径。仅加 Caddy 的兼容版只对外开放[列明的标准路径](caddy-docker.md)。完整版在兼容域名提供文件和历史，管理入口只放在主站。
+
+**视频下载快速入口**　[给已有渠道补授权](#已有渠道如何启用短读) · [用自己的成片检查两个字节](#验证两字节短读) · [对比双域名整片](#核对两个域名的原片) · [2.3.13 现场结果](#双域名验收结果)
 
 ## 接口对照
 
@@ -111,6 +113,85 @@ python3 scripts/muse.py get --id "$TASK_ID" --out result.mp4
 - `seconds` 表示成片时长。若上游缺少有效的顶层秒数，插件尝试用有效的 `usage.output_video_seconds` 补充。计费优先级和[单价说明](billing.md#视频)一致。
 - 成功响应只展示上述三种经过校验的用量。上游缺少某一项时，对应字段可能不存在。历史记录如果没有保存上游用量，客户端需兼容没有 `usage` 的响应。失败任务不返回用量。
 - 不要在建任务时传入 `usage`。用量里不含客户折扣和实扣金额。查本站消费日志时按任务合并预扣、补扣和退款，不要把预扣或第一次查询结果当成最终实扣。
+
+## 已有渠道如何启用短读
+
+**拿到站内 Key 的客户无需配置短读。** 继续用同一把站内 Key 请求 `GET /v1/videos/{id}/content` 即可。播放器有时先请求前两个字节。开启短读后，Resources 可以在上游准备发送整片时提前结束读取，节省服务器接收流量。下载整片仍会传输完整视频。
+
+**已用原版后台添加渠道的站长**按下面的顺序操作。需要原版 rc.53 完整版，只有插件或只配了路径改写时没有下面的站长页。
+
+1. 在主站「渠道」记下原编号，确认使用 Meta 任务插件、单把官方 Key、正确的[两个下载域名](download-origins.md)。保留原 Key 和渠道编号。
+2. 超级管理员在同一浏览器打开主站 `/meta-admin/users#channels`，点「读取渠道与授权」。找到原编号的「待授权」行，选「验证码同步」或「通行密钥同步」，完成站长二次验证。站内用户 Key 不能用来授权。**不需要重建渠道。**
+3. 重新读取，确认「启用 · 已同步」和「独立探测已配置」。若只有密码、找不到渠道或显示「已封存」，见[授权状态排查表](channel-management.md#看不到按钮或授权后仍有问题)。若显示「独立探测未开启」，请服务器管理员[先选出口](channel-management.md#首次开启独立探测)。
+4. 在同一页下方点「同步渠道与历史」补齐旧任务的归属。希望新任务也能自动核对时，确认「任务核对已配置」和「管理令牌 可用」。[只读管理令牌](channel-management.md#管理令牌与授权)只用来确认任务归哪个渠道，不能替代第 2 步的授权。
+
+## 验证两字节短读
+
+选一条**由目标渠道生成、已完成、仍可下载**的视频。站长可在 New API 任务记录中核对渠道编号。准备创建它的站内 Key 和 `task_` 开头的本站任务 ID。先做短读，再下载整片，避免把已缓存的内容当成首次读取。
+
+**第一步，在服务器上记下当前计数。** 进入完整版项目目录（默认 `/opt/newapi-plugin-meta`），运行 `sudo ./meta playback-stats`。自定义站点附加原来的 `--home`。没有服务器权限时，可把下一步的下载编号和时间交给站长核对，不要发送 Key。
+
+**第二步，在 Mac 终端执行下面整段。** 把 `site` 和 `task` 换成你信任的本站根地址和任务 ID。域名末尾不加 `/v1` 或斜杠。提示后输入站内 Key，屏幕不会显示。命令不创建新视频，不跟随跳转。检查兼容站时只改 `site`，保留同一任务和 Key。
+
+```bash
+(
+  site='https://gateway.example.com'
+  task='task_示例'
+  set -o pipefail
+  case "$site" in https://*.example.com) echo '请先换成你自己的域名'; exit 1 ;; esac
+  if [ "$task" = 'task_示例' ]; then echo '请先换成自己的任务 ID'; exit 1; fi
+  printf '请输入创建视频的站内 Key '
+  read -r -s video_key
+  printf '\n'
+  printf 'Authorization: Bearer %s\n' "$video_key" |
+    curl -q -fsS --proto '=https' --max-time 45 --max-filesize 2 \
+      -H @- --range 0-1 -D - -o /dev/null -w 'received=%{size_download}\n' \
+      "$site/v1/videos/$task/content" |
+    awk 'tolower($0) ~ /^(http\/|content-length:|content-range:|x-meta-download-id:|received=)/'
+)
+```
+
+成功时会看到类似下面的结果。文件总长度因视频而异，每次请求都有自己的下载编号。只看到 `206` 还不能确认上游读了多少。
+
+```text
+HTTP/2 206
+Content-Length: 2
+Content-Range: bytes 0-1/6422081
+X-Meta-Download-Id: <本次下载编号>
+received=2
+```
+
+**第三步，在服务器上核实。** 等约 3 秒再运行 `sudo ./meta playback-stats | python3 -m json.tool`，搜索刚才的 `X-Meta-Download-Id` 值，在 `downloads.recent` 找到 `id` 相同的记录。对在用渠道的一次独立短读，看下面三项。
+
+| 看哪里 | 预期结果 |
+|---|---|
+| Resources 从哪里读 | `source_path` 为 `official`，本次新读取的 `origin_bytes` 为 `2`。上游 `source_status` 可以是 `200`，表示上游原本准备发送整片 |
+| 对客户发了多少 | `status=206`、`written=2`。受管 Caddy 的 `edge_status=206`、`edge_bytes=2`，客户端也收到 2 字节 |
+| 有无回退 | 无其他播放干扰时，`probe_body_bytes` 增加 2，`probe_stock_fallbacks` 不增加。`probe_transport_bytes` 通常大于 2，包含协议、元数据和在途数据 |
+
+如果没有对应回执，或者看到 `host`、`forward`、`history`，按[下载排查表](download-check.md#判断短读是否生效)核对。不要先重新生成视频或换 Key。
+
+## 核对两个域名的原片
+
+使用同一个任务和同一把站内 Key，按[下载已有视频](video-range.md#用现有任务继续下载)分别从主站、兼容站下载，输出文件名改为 `main.mp4` 和 `compat.mp4`。不要拿浏览器转码后的播放副本做对照。若客户端采用查询返回的 `data.url`，先核对 HTTPS、本站域名和任务路径。完整版可能带 `?mvplay=…&mvlink=1` 播放提示，普通 API 下载仍可获取原片。
+
+在 Mac 上进入这两个文件所在的目录，执行以下命令。两份文件的字节数应相同，并与 `Content-Range` 斜杠后的总数一致。第二条命令输出每行开头的 64 位摘要，两个摘要相同才通过。
+
+```bash
+wc -c main.mp4 compat.mp4
+shasum -a 256 main.mp4 compat.mp4
+```
+
+## 双域名验收结果
+
+2026-12-22，正式站 2.3.13 完整版，Mac 实际访问两个公网域名。独立测试渠道已授权。两条新视频各 4 秒，4 份整片都能完整解码，同一视频在两站的 SHA-256 一致。
+
+| 样本 | 每份原片字节数 | 主站整片 | 兼容站整片 | 创建 Key 读前两字节，主站 / 兼容站 |
+|---|---:|---:|---:|---:|
+| A | 6,422,081 | 4.181 秒 | 20.143 秒 | 1,936 / 2,438 毫秒 |
+| B | 3,146,070 | 3.161 秒 | 4.505 秒 | 1,318 / 1,764 毫秒 |
+
+密钥级跨 Key 的 4 次请求均为 `404`。账号级同账号跨 Key 的 4 次请求和上表 4 次本人请求均为 `206`。8 次合计读取视频正文 16 字节，专用连接接收 275,515 字节，宿主回退 0 次。4 次整片合计 19,136,302 字节。验收窗口内 `broken pipe` 和 `context canceled` 均为 0。两笔生成合计扣 320,000 站内额度，下载未增加扣费。详见[逐项测量、网卡流量和验收边界](history/58-短读授权与双域名下载验收.md)。
 
 ## 不可直接替换的部分
 

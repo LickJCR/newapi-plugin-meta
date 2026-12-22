@@ -1,10 +1,10 @@
-# Meta Resources 2.3.1 安装与使用
+# Meta Resources 手工安装与使用
 
 站长可在主站 `/meta-admin/users` 设置[浏览器播放副本](playback-previews.md)。向导负责创建独立缓存目录。手工 Compose 使用新版镜像并取消 `./previews:/previews` 那一行的注释，须先准备权限 0700、属主 65532:65532 的独立空目录。旧版纯 Go 精简镜像不含编码器，不要为它挂载此目录。
 
 **初次部署的站长**　推荐从[完整版安装和维护](full-install.md)开始。下文保留独立 Compose 和已有 Caddy 的手工做法。两套方式请选择一套管理同一站点。
 
-**只取前两个字节**　完整版可以额外启用[按渠道授权的探测](video-range.md#只取前两个字节)。这项功能默认关闭。启用后，资源服务会从宿主机只读目录读取对应的官方 Key，独立连接 Meta。原版渠道上的 SOCKS5H 可以[授权自动继承或手动同步](playback-routing.md)。管理令牌与官方 Key 分目录保管，不属于 SQLite、资源备份或插件安装包。
+**只取前两个字节**　一键管理的 2.3.13 完整版可以在主站[按原渠道补授权](channel-management.md#从原版渠道页面接入已有渠道)，选择出口后[验证短读](usage.md#验证两字节短读)。独立探测默认关闭。网页凭据加密保存，兼容旧版独立只读文件。原版渠道上的 SOCKS5H 可以[授权自动继承或手动同步](playback-routing.md)。下文的[手工 Compose 模板](../deploy/resources/compose.yaml)默认没有挂载网页凭据目录或启用独立探测。不要对同一站点同时运行两套安装方式。
 
 **视频分段与短时播放缓冲**　[同一份镜像](video-range.md#播放缓冲)在两个域名间合并同一把站内 Key 的分段请求。独立 Compose 部署在资源服务的 `environment` 下设置 `META_PLAYBACK: "on"` 或 `"off"`，按原编排重新构建和创建资源容器。查看统计请在同一 Compose 目录执行 `docker compose exec -T meta-resources /meta-resources playback-stats`。一键管理的站点请用 `./meta`，勿直接改生成的 Compose。
 
@@ -20,7 +20,7 @@
 
 ## 1. 设置原版后台
 
-1. 保留插件内部标识 `meta-muse-video`。按[安装说明](installation.md)上传、激活 2.3.1。保留原渠道和价格，确认测试令牌有权使用 `muse-video-2.0`。上游填 Meta 官方地址和官方 Key。下载域名在[渠道配置](download-origins.md)填写。
+1. 保留插件内部标识 `meta-muse-video`。按[安装说明](installation.md)上传并激活与本版配套的插件。保留原渠道和价格，确认测试令牌有权使用 `muse-video-2.0`。上游填 Meta 官方地址和官方 Key。下载域名在[渠道配置](download-origins.md)填写。
 2. 新安装无需为身份校验添加「请求处理」实例。从 2.3.0 升级时按[原地升级步骤](upgrade.md#从-230-升级资源版)操作。原有实例与配置可以原样保留，兼容钩子只放行。
 3. 确认站长可在主域名登录，反代 HTTPS 的站点应已将其完整源加入原版 `SESSION_COOKIE_TRUSTED_URL`。保留现有可信域名和 Cookie 安全策略。请使用原版控制台的 Bearer 会话，令牌管理页必须经主站 Caddy 访问。
 

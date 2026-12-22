@@ -150,6 +150,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://meta.example.com/api/status
 2. 站长访问 `https://gateway.example.com/meta-admin/users`。配置变更后点「同步渠道与历史」。输入用户编号，核对用户名。默认账号级，同一个用户的 Key 共享个人资源。切换密钥级后各自只能访问自己创建的个人资源。显式项目授权单独管理，详见[权限说明](resources.md)。
 3. 已有任务和日志可以确认身份的原 Key 直接试用，其他情况在主站「API 密钥」`/keys` 查看或复制站内 Key 一次，系统自动完成绑定。客户端用兼容域名和站内 Key。遇到 `428 key_binding_required`，先回主站重新查看一次，核对复制请求是否走了完整入口。
 4. 按[文件和历史示例](files-and-history.md)检查上传、列表、下载，再用同一账户下第二把 Key 确认隔离效果。确认价格后，按[视频调用](usage.md)发实际生成请求会产生费用。安装、升级和 `check` 都不会主动发付费生成。
+5. 可选的两字节短读需要**按原渠道授权**。原版后台已建的渠道不用重建。主站 `/meta-admin/users#channels` →「读取渠道与授权」→ 目标编号的「验证码同步」或「通行密钥同步」。确认「启用 · 已同步」，再[确认探测出口](channel-management.md#首次开启独立探测)并[验证已有视频](usage.md#验证两字节短读)。同步历史本身不授予读取上游 Key 的权限。
 
 ## 6. 常用操作速查
 
@@ -164,7 +165,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://meta.example.com/api/status
 | 拉最新主分支升级 | `sudo ./meta upgrade --latest` | 确认后临时克隆指定仓库 main，打印提交并升级 |
 | 按本地代码升级 | `sudo ./meta upgrade` | 校验本地包后升级，适合固定版本 |
 | [启用渠道代理继承](playback-routing.md) | `sudo ./meta proxy-token` | 保存专用管理令牌后，用 `upgrade --manual --probe-origin inherit` 选择出口。需先为对应渠道配置官方 Key |
-| [授权双字节探测](video-range.md#只取前两个字节) | `sudo ./meta probe-key --channel 7` | 可选。把 7 换成站长自己的 Meta 官方渠道编号，按提示输入同一官方 Key。存放在资源目录外，普通备份不包含它 |
+| [给已有渠道授权短读](channel-management.md#从原版渠道页面接入已有渠道) | 主站 `/meta-admin/users#channels` | 网页按原编号验证即可。仅旧文件方式用 `sudo ./meta probe-key --channel 7`，换成自己的编号。已在网页同步的渠道不要重复写文件 |
 | 开启独立 IPv6 探测 | `sudo ./meta upgrade --manual --playback on --probe-origin ipv6` | 先授权并确认资源容器能走 IPv6。允许容器自行直连时可用 direct，关闭用 off。不会继承原版渠道代理 |
 | 看播放缓冲 | `sudo ./meta playback-stats` | 只读进程统计。重启后归零，详见[字段说明](video-range.md#查看效果) |
 | 关闭播放缓冲 | `sudo ./meta upgrade --manual --playback off` | 沿用当前代码重建配套服务，保留后台和单段下载。重新开启把 `off` 换成 `on` |
@@ -279,7 +280,7 @@ sudo ./meta check
 
 只有 IPv4 时，先在 New API 官方渠道配置 SOCKS5H，再按[继承代理教程](playback-routing.md)给当前 Resources 授权。菜单 10 写入渠道官方 Key，11 写入管理令牌，4 选择出口 1。自动模式的 `proxy-token` 保存在单独的 `/etc/newapi-meta-route-auth/<站点标识>/`，通过只读目录挂载。凭据不随资源备份导出，停用后需核实已卸载挂载并在原版撤销专用令牌。
 
-`probe-key` 的文件保存在宿主机 `/etc/newapi-meta-probes/<站点标识>/`。仅当开启专用探测时才挂给 Resources。凭据不会随资源备份导出。原站升级沿用开关，空目录恢复需重新授权、指定出口和验证。要保留站点但移除授权，先执行 `sudo ./meta upgrade --manual --probe-origin off`，再检查该容器不再挂载 `/run/meta-probes`。卸载也会保留外部密钥文件。请从密钥管理器保管原件，按需单独清理这个站点的密钥。参见[启用、验证与停用步骤](video-range.md#只取前两个字节)。
+网页同步的凭据由[独立加密目录](channel-management.md#运维迁移和恢复)保管。旧版 `probe-key` 的文件在宿主机 `/etc/newapi-meta-probes/<站点标识>/`，仅当开启专用探测时才挂给 Resources。两类凭据都不会随资源备份导出。原站升级沿用开关，空目录恢复需重新授权、指定出口和验证。要保留站点但关闭独立探测，执行 `sudo ./meta upgrade --manual --probe-origin off`，再检查容器不再挂载 `/run/meta-probes`。这不会删除已保管的密钥。卸载也会保留独立授权目录。参见[启用、验证与停用步骤](video-range.md#只取前两个字节)。
 
 ### 卸载与装回
 

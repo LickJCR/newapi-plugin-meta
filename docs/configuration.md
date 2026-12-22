@@ -1,6 +1,6 @@
 # 渠道配置与型号表
 
-**完整版 2.3.13**　请先看[网页管理官方渠道与只读授权](channel-management.md)。已选好播放出口的站点，以后可在主站 /meta-admin/users#channels 新增和接替渠道，维护任务授权。原有命令继续兼容旧文件，网页存储优先。
+**完整版 2.3.13**　已经在原版后台加过渠道，想减少播放器探测时的流量？先在主站 `/meta-admin/users#channels` [按原编号补授权](channel-management.md#从原版渠道页面接入已有渠道)，再用[已有成片确认效果](usage.md#验证两字节短读)。已有渠道无需重建。网页记录优先，旧版独立文件继续兼容。
 
 默认使用自动识别。定制宿主误判时请参阅[手动指定、兼容性检查与回退](host-modes.md)。
 
@@ -29,7 +29,7 @@
 
 **保留客户提供的字段**　自 2.0.5 起在 Responses 和 Images 上使用原版插件的转换钩子。原版 rc.53 [不允许这些路由同时声明透传](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/pluginkit/v1.md#converters)。由[渠道开关](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/relay/common/relay_info.go#L326-L344)保留原始请求体。关闭时可能过滤 `safety_identifier` 等参数。本版使用原模型名和官方协议，打开前请确认这个渠道不依赖重定向、参数覆盖或其他格式转换，保持其他渠道和全局设置原样。该设置不会改变上游认证或分组倍率。仍需客户端提供不含个人信息的稳定标识。
 
-**编辑已有渠道**　普通插件渠道的「从上游获取」读取服务器已保存的连接参数。在弹窗新填 Key 后直接点获取仍可能读到旧值。确实更换时先保存，关闭后重开再取。没有更换时无需重填。新建渠道用当前表单预览。见[原版表单逻辑](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/web/src/features/channels/components/drawers/channel-mutate-drawer.tsx#L1304-L1356)。
+**编辑已有渠道**　普通插件渠道的「从上游获取」读取服务器已保存的连接参数。在弹窗新填 Key 后直接点获取仍可能读到旧值。补授权时原 Key 留空。完整版要换官方 Key 时用[接替渠道](channel-management.md#更换密钥和历史视频)，避免覆盖旧任务所需的凭据。新建渠道用当前表单预览。见[原版表单逻辑](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/web/src/features/channels/components/drawers/channel-mutate-drawer.tsx#L1304-L1356)。
 
 ## 12 个曾在真实目录中出现的型号
 
