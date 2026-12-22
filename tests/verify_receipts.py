@@ -268,3 +268,29 @@ for row in rows:
 total = sum(charge(row) for row in rows)
 assert total == 342968 == 1200000 - 857032
 print('PASS 238, 9 models, 12 debits, both domains, net', total, 'USD', total/units)
+
+# 2.3.13. Both receipts are billable after completion. Record actual transfers
+# separately so a missing comparison is never counted as two identical files.
+with (root / 'evidence/live-2313.csv').open(encoding='utf-8') as f:
+    current = list(csv.DictReader(f))
+assert len(current) == 12
+assert sorted((r['case'], r['model'], r['path'], r['entry'], r['stream']) for r in current) == sorted(
+    (r['case'], r['model'], r['path'], r['entry'], r['stream']) for r in rows
+)
+for row in current:
+    assert charge(row) == int(row['charged_quota'])
+    assert row['search_queries'] == row['search_actions'] == '0'
+    if row['model'] in images:
+        assert int(row['bytes']) > 0 and row['images'] == '1'
+    if row['model'] == video:
+        assert row['output_seconds'] == '4' and row['input_seconds'] == '0'
+        assert row['range_both_entries'] == row['full_main'] == '1'
+        assert row['full_compat'] == ('1' if row['entry'] == 'main' else '0')
+    else:
+        assert row['range_both_entries'] == row['full_main'] == row['full_compat'] == '0'
+assert sum(int(r['bytes']) for r in current if r['model'] == video) == 9990759
+for entry, remaining in [('main', 678853), ('compat', 678761)]:
+    assert sum(charge(r) for r in current if r['entry'] == entry) == 850000 - remaining
+total = sum(charge(r) for r in current)
+assert total == 342386 == 2000000 - 1657614
+print('PASS 2313, 9 models, 12 debits, 2 keys, 3 full transfers, net', total, 'USD', total/units)

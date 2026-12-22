@@ -5,6 +5,7 @@ import http.client
 import ipaddress
 import json
 import os
+import re
 import secrets
 import socket
 import ssl
@@ -19,6 +20,17 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "deploy/full"))
 from edge import CADDY, compose, docker, owned, render
 from native import MODEL, Client
+
+
+def original_or_ready_link(url, host, path):
+    """Accept only this site's original URL or its exact, versioned playback hint."""
+    assert re.fullmatch(r"/v1/videos/task_[A-Za-z0-9_-]{1,180}", path)
+    expected = "https://" + host + path + "/content"
+    assert isinstance(url, str) and (
+        url == expected
+        or re.fullmatch(re.escape(expected) + r"\?mvplay=[a-f0-9]{64}&mvlink=1", url)
+    ), "unexpected video origin, task, path or version parameters"
+    return url[len("https://" + host):]
 
 
 def port():
@@ -255,7 +267,7 @@ class Customer:
                 assert r.headers.get("X-Meta-Binding") == "bound"
             if byte_range is not None:
                 return r.headers, body
-            if status != 200 or path.endswith("/content"):
+            if status != 200 or path.partition("?")[0].endswith("/content"):
                 return body
             return json.loads(body)
 
@@ -358,7 +370,7 @@ class Customer:
         for _ in range(75):
             result = self.request(path, a)
             if result["status"] == "completed":
-                assert result["data"]["url"] == "https://" + self.compat + path + "/content"
+                original_or_ready_link(result["data"]["url"], self.compat, path)
                 assert result["usage"]["output_video_seconds"] == 4
                 return path
             assert result["status"] != "failed"

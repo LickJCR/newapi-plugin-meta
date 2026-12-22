@@ -1,0 +1,13 @@
+case,model,path,stream,input_tokens,cached_tokens,output_tokens,search_actions,search_queries,images,input_seconds,output_seconds,charged_quota,entry,bytes,range_both_entries,full_main,full_compat
+chat,muse-ember-1.0,chat/completions,0,17,0,125,0,0,0,0,0,32,main,0,0,0,0
+chat,muse-ember-1.1,chat/completions,1,17,0,86,0,0,0,0,0,16,compat,0,0,0,0
+chat,muse-spark-1.1,chat/completions,0,17,0,245,0,0,0,0,0,531,main,0,0,0,0
+chat,muse-spark-1.2,chat/completions,1,17,0,258,0,0,0,0,0,559,compat,0,0,0,0
+chat,muse-spark-1.3,chat/completions,0,17,0,270,0,0,0,0,0,584,main,0,0,0,0
+chat,muse-wonder-1.0,chat/completions,1,17,0,63,0,0,0,0,0,664,compat,0,0,0,0
+edit,muse-image-1.0,images/edits,0,12222,0,999,0,0,1,0,0,5000,compat,1459389,0,0,0
+edit,muse-image-2.0,images/edits,0,12740,0,10712,0,0,1,0,0,5000,main,1015225,0,0,0
+generate,muse-image-1.0,images/generations,0,9819,0,715,0,0,1,0,0,5000,main,305937,0,0,0
+generate,muse-image-2.0,images/generations,0,2363,0,10617,0,0,1,0,0,5000,compat,341365,0,0,0
+video,muse-video-2.0,videos,0,0,0,0,0,0,0,0,4,160000,compat,4216756,1,1,0
+video,muse-video-2.0,videos,0,0,0,0,0,0,0,0,4,160000,main,5774003,1,1,1
