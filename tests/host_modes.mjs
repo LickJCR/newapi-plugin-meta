@@ -39,7 +39,7 @@ try {
     const provider = expected === 'provider';
     const tasks = expected === 'images';
     assert.equal(p.meta.key, 'meta-muse-video', name);
-    assert.equal(p.meta.version, '2.3.12', name);
+    assert.equal(p.meta.version, '2.3.13', name);
     assert.deepEqual(p.meta.models, tasks ? [model, ...images] : [model], name);
     assert.equal(p.meta.relay?.length ?? 0, provider ? 7 : 0, name);
     assert.equal(!!p.meta.channelConfig, provider, name);
@@ -74,12 +74,21 @@ try {
   globalThis.utils=new Proxy({}, {get(){reads++; throw Error('unexpected host probe')}});
   for(const m of ['images','video','provider']) {
     const p=await forced(m);
-    assert.equal(p.meta.version,'2.3.12-'+m+'.1');
+    assert.equal(p.meta.version,'2.3.13-'+m+'.1');
     assert.match(p.meta.description.zh,/^手动指定为/);
     assert.equal(p.meta.key,'meta-muse-video');
     assert.equal(p.meta.relay?.length??0,m==='provider'?7:0);
     assert.equal(!!p.protocols.openai_image,m==='images');
     assert.ok(p.protocols.openai_video);
+    if(m==='images') for(const model of ['muse-image-1.0','muse-image-2.0']) {
+      for(const operation of ['generate','edit']) {
+        const value={model,prompt:'test'};
+        if(operation==='edit') value.image='data:image/png;base64,YQ==';
+        const result=p.protocols.openai_image.decodeRequest({operation,model,body:{kind:'json',value}});
+        assert.equal(result.requestBody.response_format,'b64_json');
+        assert.deepEqual(p.extractUsage({...result}),{image_count:1});
+      }
+    }
     assert.equal(reads,0);
     console.log('PASS forced',m,'zero probes');
   }

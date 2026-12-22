@@ -93,7 +93,7 @@ def fetch(host, dial, item, lane, run, kind, span=None, digest=None, verify=None
             row["route_checked"] = True
             mark()
         stage = "headers"
-        headers = {"User-Agent":"Meta-Delivery-Check/2.3.12", "Accept-Encoding":"identity",
+        headers = {"User-Agent":"Meta-Delivery-Check/2.3.13", "Accept-Encoding":"identity",
                    "Authorization":"Bearer " + (wrong or item["key"])}
         if span:
             lo, hi = span

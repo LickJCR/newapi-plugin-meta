@@ -206,7 +206,8 @@ func (a *app) sync(ctx context.Context, reader io.Reader) error {
 			t.kind = "video"
 		case t.Action == "muse_upload":
 			t.kind = "file"
-		case t.Action == "muse_check":
+		// Sync images have no video history or reusable file.
+		case t.Action == "muse_check", t.Action == "image_generation", t.Action == "image_edit":
 			return nil
 		default:
 			return errors.New("unrecognized Meta task type, no updates written")

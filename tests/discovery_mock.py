@@ -82,7 +82,7 @@ class Catalog(service):
       req=json.loads(data)
       assert req['model'] in ('muse-image-1.0','muse-image-2.0')
       assert not req.get('stream') and req['n'] in (1,2)
-      if req['model']=='muse-image-2.0':assert req['response_format']=='b64_json'
+      assert req['response_format']=='b64_json'
       if self.path.endswith('/edits'):
        assert all(i['image_url'].startswith('data:image/png;base64,') for i in req['images'])
        if b'pair' in data:assert len(req['images'])==2

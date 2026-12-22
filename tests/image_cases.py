@@ -39,7 +39,7 @@ def convert(label, op, req, result, hook="convertRequest", **context):
 for model in ("muse-image-1.0", "muse-image-2.0"):
     v2 = model.endswith("2.0")
     body = dict(model=model, prompt="A paper flower")
-    out = dict(body, n=1, response_format="b64_json" if v2 else "url")
+    out = dict(body, n=1, response_format="b64_json")
     ctx = dict(
         model=model,
         upstreamModel=model,
@@ -137,6 +137,10 @@ for model in ("muse-image-1.0", "muse-image-2.0"):
             "Unsupported Image 2",
         )
     else:
+        case("explicit url", decode, [request(dict(body, response_format="url"))],
+             job(dict(out, response_format="url")))
+        case("edit explicit url", decode, [request(dict(body, response_format="url", image=image), "edit")],
+             job(dict(out, response_format="url", images=[dict(image_url=image)]), "image_edit"))
         tool = dict(tool_enablement=dict(enable_image_search=False))
         case(
             "tool options",

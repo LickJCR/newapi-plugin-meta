@@ -63,8 +63,8 @@ def test_site(q):
         assert state(q) == old
         for _ in range(2):
             q.run("upgrade", auth=True)
-            assert q.service()["version"] == "2.3.12-provider.1"
-            assert c.plugin()["meta"]["version"] == "2.3.12-provider.1"
+            assert q.service()["version"] == "2.3.13-provider.1"
+            assert c.plugin()["meta"]["version"] == "2.3.13-provider.1"
             assert state(q) == old and owned(q.service()) == proc
             assert (
                 'const RUN_MODE = "provider";'
@@ -74,9 +74,9 @@ def test_site(q):
             "PASS repeated upgrades preserve manual choice, containers, channel, tokens, price"
         )
         select("auto")
-        assert state(q) == old and c.plugin()["meta"]["version"] == "2.3.12"
+        assert state(q) == old and c.plugin()["meta"]["version"] == "2.3.13"
         q.run("upgrade", auth=True)
-        assert q.service()["version"] == "2.3.12" and owned(q.service()) == proc
+        assert q.service()["version"] == "2.3.13" and owned(q.service()) == proc
         print("PASS rollback to auto retained")
     q.run("check")
     uid, a, b = q.issue()
@@ -85,7 +85,8 @@ def test_site(q):
     # Official scoped read, no channel:read and no browser headers on lookup.
     with closing(q.admin()) as c:
         c.login(q.auth)
-        ctx = dict(scopes=["log:read"], expires_at=int(time.time())+3600)
+        # rc.53 checks a full remaining hour again after password proof.
+        ctx = dict(scopes=["log:read"], expires_at=int(time.time())+3900)
         proof = c.api("POST","verify",dict(method="password", scope="access_token.generate",
             context=ctx, password=q.auth["password"]))
         c.headers["X-Security-Proof"] = proof["proof_token"]
@@ -109,6 +110,30 @@ def test_site(q):
     q.access(a, b, file, video, share=True)
     q.billing_errors(a)
     print("PASS existing features and history")
+    # Stock /api/task omits data. Verify selection with real consumption logs.
+    ids=[]
+    for k, prompt in [(a, "https-late"), (b, "https-missing")]:
+        body=dict(model="muse-video-2.0",prompt=prompt,duration=4,
+                  previous_video={"video_url":"https://media.example.org/video.mp4"})
+        ids.append(q.request("/v1/videos",k,"POST",body)["id"])
+    for key,tid in zip((a,b),ids):
+        for _ in range(80):
+            status=q.request("/v1/videos/"+tid,key)["status"]
+            if status=="completed":
+                break
+            assert status!="failed"
+            time.sleep(2)
+        else:
+            raise AssertionError("review fixture timed out")
+    with closing(q.admin()) as client:
+        session=client.login(q.auth)
+        result=q.request("/meta-admin/users",session,"POST",
+                         {"review":{"action":"video_extension","page":1}},True)
+        assert result["scanned"]==2 and len(result["items"])==1, result
+        item=result["items"][0]
+        assert item["task_id"]==ids[1] and item["reason"]=="30 秒预扣未变", item
+        assert item["quota"]==1360000 and not result["more"]
+    print("PASS review separated incomplete from late usage on stock rc.53")
 
 
 if __name__ == "__main__":

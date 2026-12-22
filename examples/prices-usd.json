@@ -16,6 +16,8 @@
     "muse-video-2.0": "tier(\"720p\", (u(\"seconds\") + u(\"input_video_seconds\")) * 0.08)"
   },
   "plugin_expressions": {
+    "meta-muse-video::muse-image-1.0": "tier(\"image\", u(\"image_count\") * 0.01)",
+    "meta-muse-video::muse-image-2.0": "tier(\"image\", u(\"image_count\") * 0.01)",
     "meta-muse-video::muse-video-2.0": "tier(\"720p\", (u(\"seconds\") + u(\"input_video_seconds\")) * 0.08)"
   },
   "single_image_only": {

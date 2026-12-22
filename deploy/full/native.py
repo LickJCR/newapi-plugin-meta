@@ -7,6 +7,9 @@ import json
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from math import ceil
 
 from archive import require
 
@@ -70,11 +73,36 @@ for line in sys.stdin:
    payload=json.loads(r.read(16777216))
   except ValueError:
    payload={}
-  print(json.dumps([r.status,payload]),flush=True)
+  delay=r.getheader("Retry-After") if r.status==429 else None
+  print(json.dumps([r.status,payload,delay if delay and len(delay)<=64 else None]),flush=True)
   conn.close()
  except Exception:
-  print('[0,{}]',flush=True)
+  print('[0,{},null]',flush=True)
 """
+
+
+class RateLimited(ValueError):
+    """Only include a known route and a validated delay in CLI diagnostics."""
+
+
+def retry_hint(value, now=None):
+    fallback = "请等限流窗口结束后再试"
+    if not isinstance(value, str) or len(value) > 64:
+        return fallback
+    value = value.strip()
+    if re.fullmatch(r"[0-9]+", value):
+        seconds = int(value)
+    else:
+        try:
+            if not value.endswith(" GMT"):
+                return fallback
+            when = parsedate_to_datetime(value)
+            seconds = ceil((when - (now or datetime.now(timezone.utc))).total_seconds())
+        except (OverflowError, TypeError, ValueError):
+            return fallback
+    if seconds <= 0:
+        return fallback
+    return f"建议等待 {seconds} 秒后再试"
 
 
 class Client:
@@ -120,8 +148,12 @@ class Client:
         self.proc.stdin.flush()
         result = self.proc.stdout.readline()
         require(result, "临时检测容器无法运行，请检查 Docker 网络和 Python 镜像")
-        status, value = json.loads(result)
-        require(status != 429, "原版接口请求过于频繁，HTTP 429。请等限流窗口结束后再试")
+        status, value, delay = json.loads(result)
+        if status == 429:
+            raise RateLimited(
+                f"原版接口 {method} /api/{path.split('?')[0]} 请求过于频繁，HTTP 429。"
+                f"{retry_hint(delay)}。未自动重试。"
+            )
         require(
             status == 200 and isinstance(value, dict) and value.get("success") is True,
             f"原版接口 {method} /api/{path.split('?')[0]} 未通过，HTTP {status}。请检查账号、权限、站点来源和宿主版本。",
@@ -382,10 +414,31 @@ class Client:
             require(not self.plugin()["enabled"], "请在原版后台核对停用状态")
 
     def close(self):
-        if self.login_session:
-            with contextlib.suppress(Exception):
-                self.api("POST", "user/auth/logout", {})
-        with contextlib.suppress(OSError):
-            self.proc.stdin.close()
-        self.proc.wait(timeout=30)
-        self.proc.stdout.close()
+        if getattr(self, "_closed", False):
+            return
+        self._closed = True
+        try:
+            if self.login_session:
+                self.login_session = False
+                try:
+                    self.api("POST", "user/auth/logout", {})
+                except Exception as exc:
+                    # A transport error can contain credentials. Never echo it.
+                    hint = str(exc) if isinstance(exc, RateLimited) else "退出请求失败或未收到有效响应。"
+                    print("警告，管理员会话未确认注销。"+hint+"请在原版后台核对会话。", file=sys.stderr)
+                else:
+                    print("已确认本次管理员会话注销。", file=sys.stderr)
+        finally:
+            self.headers.pop("Authorization", None)
+            with contextlib.suppress(OSError, ValueError):
+                self.proc.stdin.close()
+            try:
+                self.proc.wait(timeout=30)
+            except (OSError, subprocess.SubprocessError):
+                with contextlib.suppress(OSError, subprocess.SubprocessError):
+                    self.proc.kill()
+                    self.proc.wait(timeout=5)
+                print("警告，临时检测进程未正常退出，请核对 Docker 状态。", file=sys.stderr)
+            finally:
+                with contextlib.suppress(OSError, ValueError):
+                    self.proc.stdout.close()

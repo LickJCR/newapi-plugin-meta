@@ -49,10 +49,10 @@ from native import Client, selected_upload
 REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "plugin.js"
 # Plugin-only patches can keep this service release and its image unchanged.
-RESOURCE_VERSION = "2.3.12"
+RESOURCE_VERSION = "2.3.13"
 UPSTREAM = "https://github.com/LickJCR/newapi-plugin-meta.git"
 DEFAULT = "/opt/newapi-meta"
-ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall", "playback-stats", "probe-key", "proxy-token", "task-token", "playback-diagnose")
+ACTIONS = ("detect", "install", "check", "upgrade", "backup", "verify", "restore", "uninstall", "playback-stats", "probe-key", "proxy-token", "task-token", "playback-diagnose", "billing-review")
 
 
 def parser():
@@ -79,6 +79,7 @@ def parser():
     p.add_argument("--probe-origin", choices=("ipv6", "direct", "off", "inherit", "inherit-ipv6", "manual"),
                    help="探测出口。inherit 跟随 SOCKS5H，inherit-ipv6 无代理时允许 IPv6，manual 由站长同步")
     p.add_argument("--manual", action="store_true", help="只部署配套服务，原版后台由站长自行设置")
+    p.add_argument("--evidence", help="billing-review 可选的人工核对凭证 CSV 路径")
     p.add_argument("--credentials-stdin", action="store_true", help="从标准输入读取临时认证 JSON")
     p.add_argument("--latest", action="store_true", help="从固定官方项目的 main 拉取新安装包并升级")
     p.add_argument("--disable", action="store_true", help="卸载时一并停用向导新建的渠道和独占插件")
@@ -834,7 +835,7 @@ def main():
     try:
         args = parser().parse_args()
         if not args.action:
-            print("1 检测  2 安装  3 检查  4 升级  5 备份  6 验证备份  7 恢复  8 卸载  9 播放统计  10 渠道探测授权  11 自动代理授权  12 任务查询授权  13 播放诊断")
+            print("1 检测  2 安装  3 检查  4 升级  5 备份  6 验证备份  7 恢复  8 卸载  9 播放统计  10 渠道探测授权  11 自动代理授权  12 任务查询授权  13 播放诊断  14 用量核对（需输入 CSV）")
             num = int(ask("选择操作"))
             require(1 <= num <= len(ACTIONS), "无效选项")
             args.action = ACTIONS[num - 1]
@@ -855,6 +856,14 @@ def main():
                     args.adaptive = "on" if adaptive == "1" else "off"
                 args.manual = ask("仅升级配套服务并保留原版后台？yes / no", "yes").lower() == "yes"
         action = args.action
+        require(not args.evidence or action == "billing-review", "--evidence 仅用于用量核对")
+        if action == "billing-review":
+            require(not args.credentials_stdin and not args.archive and not args.latest, "只接受脱敏 CSV")
+            if sys.stdin.isatty():
+                print("请粘贴查询结果及 CSV 表头，另起一行按 Ctrl+D 结束。勿输入密钥。")
+            import review
+            review.run(args.evidence)
+            return
         require(
             sys.version_info >= (3, 9) and sqlite3.sqlite_version_info >= (3, 31, 0),
             "请使用 Python 3.9 和 SQLite 3.31 或更高版本",

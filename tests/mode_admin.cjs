@@ -26,6 +26,9 @@ const origin='https://gateway.example.com';
       catch{throw Error(id+' failed: '+await report.innerText())}
     }
     await click('pluginCheck','自动识别 · 当前生效 完整转发');
+    await page.click('#reviewStart');
+    await page.waitForFunction(()=>document.getElementById('reviewOut').textContent.includes('本页待核对 0 条'));
+    assert(await page.isDisabled('#reviewNext'));
     assert(await page.isDisabled('#pluginApply'));
     await page.selectOption('#pluginMode','images');
     await click('pluginCheck','暂不能切换');

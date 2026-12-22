@@ -263,7 +263,7 @@ class Customer:
         a = Client(self.host, 3000, self.main)
         return a
 
-    def issue(self, expected="2.3.12"):
+    def issue(self, expected="2.3.13"):
         (self.folder / "state-meta/full").touch()
         with closing(self.admin()) as a:
             session = a.login(self.auth)

@@ -56,9 +56,19 @@ func (a *app) admin(w http.ResponseWriter, r *http.Request) {
 		Config   previewConfig
 		Plugin   *modeCommand
 		Channels *channelCommand
+		Review   *reviewQuery
 	}
 	if e != nil || json.Unmarshal(b, &input) != nil {
 		fail(w, 400)
+		return
+	}
+	if input.Review != nil {
+		var request struct{ Review *reviewQuery }
+		if !strictBody(b, &request) || request.Review == nil {
+			fail(w, 400)
+			return
+		}
+		a.billingReview(w, r, *request.Review)
 		return
 	}
 	if input.Channels != nil {
@@ -195,6 +205,7 @@ const adminPage = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta
 body{font:16px/1.6 system-ui;margin:4vh auto;padding:0 20px 60px;max-width:48em;color:#182234}input,select,button{font:inherit;padding:.45em .7em;border:1px solid #bac6d5;border-radius:6px}label,input,select{display:block;margin:.6em 0}button{background:#154fbb;color:white;cursor:pointer}button:disabled{background:#697889}p{color:#435369}output{display:block;margin:1.2em 0;font-weight:600}section{border-top:1px solid #dce2ed;margin-top:2em;padding-top:.4em}h2{margin:.8em 0 .3em}
 #pluginReport{font-weight:400;white-space:pre-line;overflow-wrap:anywhere;background:#f1f6fd;border-left:3px solid #154fbb;padding:1em}
 #pluginReport[data-blocked=true]{border-color:#b14715;background:#fff6ed}
+#reviewOut{white-space:pre-line;overflow-wrap:anywhere}#reviewOut[data-alert=yes]{color:#932d00;background:#fff6ed}
 #pluginMode{width:100%;max-width:24em}
 .settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:0 1.25em}
 .settings input,.settings select{width:100%;box-sizing:border-box}fieldset{padding:0;border:none;margin:1em 0}
@@ -219,6 +230,13 @@ button{margin:.2em .35em .2em 0}button.secondary{background:white;color:#244563}
 ` + channelPage + `
 <h2>同步历史</h2><p>首次安装、修改渠道域名或补录旧任务时使用。只读取原版管理接口。不会发起生成请求。</p>
 <button id="sync">同步渠道与历史</button><output id="counts" aria-live="polite"></output>
+<section id="billing">
+<h2>视频用量核对</h2>
+<p>只读筛查成功任务，每页 20 条。对照最近的提交日志，标出 30 秒输入预扣未变或凭证不足的任务。实际用满、等额结算和旧任务也可能入列。请用站内任务号核对预扣、官方用量和历史退款，勿重复提交或直接按列表退款。</p>
+<label>任务类型<select id="reviewKind"><option value="video_edit">视频编辑</option><option value="video_extension">视频续写</option></select></label>
+<button id="reviewStart">检查最新一页</button><button id="reviewNext" disabled>检查下一页</button>
+<output id="reviewOut" aria-live="polite"></output>
+</section>
 <section id="plugin">
 <h2>插件运行模式</h2>
 <p>适用于本站全部 Meta 渠道。正常站点保持自动识别。手动指定会跳过能力探测，不能添加宿主缺少的协议。</p>
@@ -306,6 +324,27 @@ async function run(action){
  finally{for(const id of ['load','sync','uid'])el(id).disabled=false}
 }
 for(const id of ['load','save','sync'])el(id).onclick=()=>run(id);
+let reviewPage=0;
+const reviewOut=el('reviewOut'),reviewKind=el('reviewKind'),first=el('reviewStart'),nextReview=el('reviewNext');
+reviewKind.onchange=()=>{reviewPage=0;reviewOut.textContent='';nextReview.disabled=true};
+async function review(page){
+ first.disabled=nextReview.disabled=reviewKind.disabled=true;
+ reviewOut.textContent='正在检查第 '+page+' 页…';
+ try{
+  const auth=await (navigator.locks?navigator.locks.request('new-api:auth-refresh',refresh):refresh());
+  const res=await fetch('/meta-admin/users',{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',
+   headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},
+   body:JSON.stringify({review:{action:reviewKind.value,page}})});
+  if(!res.ok)throw Error();
+  const d=await res.json();
+  reviewOut.textContent=['成功任务共 '+d.total+' 条，第 '+page+' 页检查 '+d.scanned+' 条，本页待核对 '+d.items.length+' 条。',
+   ...d.items.map(t=>t.task_id+'　渠道 '+t.channel+'　任务额度 '+t.quota+'　'+t.reason)].join('\n');
+  reviewOut.dataset.alert=d.items.length?'yes':'no';
+  reviewPage=page;nextReview.disabled=!d.more;
+ }catch{forget();reviewOut.textContent='本页未完成，请核对站长权限和任务接口。未改动账单。'}
+ finally{first.disabled=reviewKind.disabled=false}
+}
+first.onclick=()=>review(1);nextReview.onclick=()=>review(reviewPage+1);
 const registrationNames={auto:'自动识别',images:'图片和视频任务',video:'仅视频任务',provider:'完整转发'};
 let plan=null,priorMode='';
 const pluginSelect=el('pluginMode'),pluginApply=el('pluginApply'),pluginReport=el('pluginReport');

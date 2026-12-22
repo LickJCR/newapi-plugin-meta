@@ -1,6 +1,6 @@
-// 仅在自动识别有误时修改下一行。auto 自动 / images 图片及视频任务 / video 仅视频 / provider 完整转发
+// 定制宿主已有图片任务协议但识别失败？上传前将下一行的 auto 改为 images，跳过全部能力探测。原版保留 auto。
 const RUN_MODE = "auto";
-// 所有绑定此插件的渠道共用该模式。切换前检查路由、图片定价和在途任务，保留原版本。
+// images 仅同步图片及视频任务，video 仅视频，provider 完整转发。所有绑定渠道共用，切换前核对路由、任务价格和在途任务。
 // Meta Model API. New API v1 task + provider hooks. One upload, no external dependencies.
 const MODEL = "muse-video-2.0";
 const BASE = "https://api.meta.ai";
@@ -84,11 +84,11 @@ const providerMeta = providerHost ? {
     STANDARD.map(([path,models])=>({incoming_path:path,upstream_path:path,models,converter:"plugin"}))),
 } : {};
 export const meta = {
-  apiVersion: 1, key: "meta-muse-video", version: "2.3.12"+(automatic?"":"-"+mode+".1"),
+  apiVersion: 1, key: "meta-muse-video", version: "2.3.13"+(automatic?"":"-"+mode+".1"),
   name: "Meta", author: {name: "Muse integration"},
   description: providerHost ? {en:labelEn+"Meta relay and video tasks. Choose priced models from the live catalog. Voice models are catalog only.",zh:labelZh+"转发模式。支持动态目录、文字、图片和视频。语音仅展示。"} :
     imageTasks ? {en:labelEn+"Meta video and synchronous image tasks. Set per-model task prices.",zh:labelZh+"图片与视频任务模式。图片按张、视频按秒配置任务价格。"} :
-    {en:labelEn+"Video tasks only. Save the video model manually.",zh:labelZh+"仅视频模式。只添加 muse-video-2.0，保存后通过 /muse/v1/check 检查上游。"},
+    {en:labelEn+"Video tasks only. On a fork with openai_image support, set RUN_MODE to images before upload.",zh:labelZh+"仅视频模式。只添加 muse-video-2.0。定制版已支持图片任务时，上传前将第二行 RUN_MODE 设为 images。"},
   website: "https://dev.meta.ai/docs/models",
   baseUrl: BASE, models: imageTasks?[MODEL].concat(IMAGE_MODELS):[MODEL], auth: "api_key",
   ...(providerHost?{upstreams:["vendor"]}:{}),
@@ -930,7 +930,8 @@ function imageTaskBody(ctx,raw,files,action,ingress) {
   check((typeof n==="number" || typeof n==="string") && /^([1-9]|10)$/.test(String(n)),"Use n from 1 to 10");
   out.n=Number(n);
   const second=ctx.model==="muse-image-2.0";
-  if(out.response_format===undefined) out.response_format=second?"b64_json":"url";
+  // Both Meta Images endpoints default to Base64. Keep explicit Image 1 URL requests.
+  if(out.response_format===undefined) out.response_format="b64_json";
   check(out.response_format==="b64_json" || (!second && out.response_format==="url"),"Use b64_json for Muse Image 2");
   check(out.size===undefined || (typeof out.size==="string" && /^(auto|[1-9]\d{0,4}x[1-9]\d{0,4})$/.test(out.size)),"Invalid image size");
   if(has(out,"output_format")) {

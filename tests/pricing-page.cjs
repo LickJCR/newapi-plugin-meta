@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const read = name => fs.readFileSync(path.join(__dirname, '..', 'examples', name), 'utf8');
 const html = read('pricing.html');
-const elements = {};
+const elements = {}, created = [];
 const element = () => ({
   append() {}, selectedIndex: 0,
   get valueAsNumber() { return this.value === '' ? NaN : Number(this.value); }
@@ -20,7 +20,7 @@ assert.deepEqual(JSON.parse(elements.spec.textContent), JSON.parse(read('prices-
 const buttons = [...html.matchAll(/data-rate="([^"]+)"/g)].map(m => ({dataset: {rate: m[1]}}));
 let change;
 const document = {
-  getElementById: id => elements[id], createElement: element,
+  getElementById: id => elements[id], createElement: tag => { const e = element(); created.push(e); return e; },
   querySelectorAll(selector) { assert.equal(selector, '[data-rate]'); return buttons; },
   addEventListener(type, handler) { assert.equal(type, 'input'); change = handler; }
 };
@@ -65,3 +65,13 @@ elements.nine.onclick();
 assert.equal(elements.ids.value.split(',').length, 9);
 assert.ok(!elements.ids.value.includes('sam-3.1'));
 console.log('PASS pricing spec, text and video, presets, adjustments, invalid inputs and model selection');
+
+const taskButtons = created.filter(e=>e.textContent==='复制图片任务表达式');
+assert.equal(taskButtons.length, 2);
+const spec=JSON.parse(elements.spec.textContent);
+for (const id of ['muse-image-1.0','muse-image-2.0']) {
+ const task=spec.plugin_expressions['meta-muse-video::'+id];
+ assert.equal(task,'tier("image", u("image_count") * 0.01)');
+ assert.notEqual(task,spec.model_expressions[id]);
+ assert.ok(created.some(e=>e.textContent===task));
+}
